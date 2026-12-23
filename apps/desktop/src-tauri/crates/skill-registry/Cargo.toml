@@ -1,0 +1,14 @@
+[package]
+name = "skill-registry"
+version = "0.1.0"
+edition = "2021"
+description = "Skill registry with 6 built-in core skills and .super-agent/skills/ repo overrides"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

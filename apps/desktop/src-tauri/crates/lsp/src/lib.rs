@@ -170,7 +170,7 @@ impl LspClient {
                     "uri": root_uri,
                     "name": self.root.file_name().and_then(|n| n.to_str()).unwrap_or("workspace")
                 }],
-                "clientInfo": { "name": "aix", "version": env!("CARGO_PKG_VERSION") }
+                "clientInfo": { "name": "super-agent", "version": env!("CARGO_PKG_VERSION") }
             }),
         )
         .await?;

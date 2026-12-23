@@ -1,9 +1,9 @@
 {
-  "name": "@aix/desktop",
+  "name": "@super-agent/desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "aix \u2014 speckit-native desktop AI agent",
+  "description": "super-agent \u2014 speckit-native desktop AI agent",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

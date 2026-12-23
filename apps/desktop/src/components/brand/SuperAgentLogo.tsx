@@ -1,6 +1,6 @@
-import logoUrl from "../../assets/aix-logo.png";
+import logoUrl from "../../assets/super-agent-logo.png";
 
-export function AixLogo({ size = 30 }: { size?: number }) {
+export function SuperAgentLogo({ size = 30 }: { size?: number }) {
   return (
     <img
       src={logoUrl}

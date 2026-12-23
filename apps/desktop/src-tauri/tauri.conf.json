@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AIX",
+  "productName": "Super Agent",
   "version": "0.1.0",
-  "identifier": "com.aix.desktop",
+  "identifier": "com.superagent.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "AIX",
+        "title": "Super Agent",
         "width": 1440,
         "height": 900,
         "minWidth": 960,

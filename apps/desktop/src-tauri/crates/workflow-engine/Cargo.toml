@@ -1,0 +1,16 @@
+[package]
+name = "workflow-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Declarative YAML workflow engine wrapping speckit-core and skill-registry"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+thiserror = { workspace = true }
+speckit-core = { path = "../speckit-core" }
+skill-registry = { path = "../skill-registry" }
+
+[dev-dependencies]
+tempfile = "3"

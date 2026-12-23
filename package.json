@@ -1,15 +1,15 @@
 {
-  "name": "aix",
+  "name": "super-agent",
   "private": true,
   "version": "0.1.0",
-  "description": "aix \u2014 speckit-native AI desktop app (Tauri)",
+  "description": "super-agent \u2014 speckit-native AI desktop app (Tauri)",
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @aix/desktop tauri dev",
-    "build": "pnpm --filter @aix/desktop build",
+    "dev": "pnpm --filter @super-agent/desktop tauri dev",
+    "build": "pnpm --filter @super-agent/desktop build",
     "lint": "eslint .",
-    "test": "pnpm --filter @aix/desktop test:ui-conventions && pnpm --filter @aix/desktop test:regression",
-    "desktop:build": "pnpm --filter @aix/desktop tauri build"
+    "test": "pnpm --filter @super-agent/desktop test:ui-conventions && pnpm --filter @super-agent/desktop test:regression",
+    "desktop:build": "pnpm --filter @super-agent/desktop tauri build"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

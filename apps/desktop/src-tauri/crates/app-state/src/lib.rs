@@ -34,7 +34,7 @@ mod tests {
     fn provider_account_holds_ref_not_secret() {
         let acc = ProviderAccount {
             provider_id: "anthropic".into(),
-            credential_ref: "keychain:aix/anthropic".into(),
+            credential_ref: "keychain:super-agent/anthropic".into(),
             default_model: Some("claude-sonnet-4-5".into()),
         };
         let json = serde_json::to_string(&acc).unwrap();

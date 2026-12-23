@@ -164,7 +164,7 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
         header={
           <DialogHeader
             title="Connect a provider"
-            subtitle="Pick a vendor, paste its API key, save. Keys stay local in ~/.config/aix/credentials.json."
+            subtitle="Pick a vendor, paste its API key, save. Keys stay local in ~/.config/super-agent/credentials.json."
             onOpenChange={(open) => { if (!open) onClose(); }}
           />
         }
@@ -296,7 +296,7 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
                   />
                 </HStack>
                 <Text type="supporting" size="xsm" color="secondary">
-                  Blank means automatic provider/model selection. Environment variables AIX_EMBEDDING_PROVIDER and AIX_EMBEDDING_MODEL take precedence when set.
+                  Blank means automatic provider/model selection. Environment variables SUPER_AGENT_EMBEDDING_PROVIDER and SUPER_AGENT_EMBEDDING_MODEL take precedence when set.
                 </Text>
               </VStack>
 

@@ -310,7 +310,7 @@ function ReadyState({
             <button
               key={prompt}
               type="button"
-              className="aix-starter-prompt"
+              className="super-agent-starter-prompt"
               onClick={() => onUsePrompt(prompt)}
               style={{
                 display: "block",
@@ -394,7 +394,7 @@ function StepNavigator({
     <div ref={ref} style={{ position: "relative", flexShrink: 0 }}>
       {open && (
         <div
-          className="aix-menu-pop"
+          className="super-agent-menu-pop"
           style={{
             position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30,
             width: 232, borderRadius: 12, overflow: "hidden",
@@ -516,9 +516,9 @@ export function ChatPanel({
   const toast = useAppToast();
   const workspaces = useWorkspaces();
   const stepGates = useStepGates(projectRoot, featureSlug, pipeline);
-  const [providerId, setProviderId] = useState(() => localStorage.getItem("aix-provider") ?? "anthropic");
-  const [model, setModel] = useState(() => localStorage.getItem("aix-model") ?? "claude-sonnet-4-5");
-  const [approvalMode, setApprovalMode] = useState(() => localStorage.getItem("aix-approval-mode") ?? "ask");
+  const [providerId, setProviderId] = useState(() => localStorage.getItem("super-agent-provider") ?? "anthropic");
+  const [model, setModel] = useState(() => localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5");
+  const [approvalMode, setApprovalMode] = useState(() => localStorage.getItem("super-agent-approval-mode") ?? "ask");
   const keyStatus = useKeyStatus();
   const vendorConfigs = useVendorConfigs();
   const providerHasKey = !!keyStatus[providerId];
@@ -557,7 +557,7 @@ export function ChatPanel({
   };
 
   useEffect(() => {
-    const CACHE_KEY = "aix-openrouter-catalog-v2";
+    const CACHE_KEY = "super-agent-openrouter-catalog-v2";
     const derive = (ids: string[]): Record<string, string[]> => {
       const strip = (vendor: string) =>
         ids
@@ -594,7 +594,7 @@ export function ChatPanel({
   // cached per vendor for an hour so the picker doesn't spam the API
   useEffect(() => {
     if (providerId === "openrouter" || !keyStatus[providerId]) return;
-    const cacheKey = `aix-vendor-models-${providerId}`;
+    const cacheKey = `super-agent-vendor-models-${providerId}`;
     const applyIds = (ids: string[]) => {
       if (ids.length > 0) setLiveModels((m) => ({ ...m, [providerId]: ids }));
     };
@@ -614,9 +614,9 @@ export function ChatPanel({
       .catch(() => { /* static fallback or manual entry */ });
   }, [providerId, keyStatus]);
 
-  useEffect(() => { localStorage.setItem("aix-provider", providerId); }, [providerId]);
-  useEffect(() => { localStorage.setItem("aix-model", model); }, [model]);
-  useEffect(() => { localStorage.setItem("aix-approval-mode", approvalMode); }, [approvalMode]);
+  useEffect(() => { localStorage.setItem("super-agent-provider", providerId); }, [providerId]);
+  useEffect(() => { localStorage.setItem("super-agent-model", model); }, [model]);
+  useEffect(() => { localStorage.setItem("super-agent-approval-mode", approvalMode); }, [approvalMode]);
 
   useEffect(() => {
     if (!projectRoot) return;
@@ -870,7 +870,7 @@ export function ChatPanel({
           {featureSlug && <Badge variant="neutral" label={featureSlug} />}
         </HStack>
       </VStack>
-      <div key={step} className="aix-step-content" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <div key={step} className="super-agent-step-content" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
       <ChatLayout
         density="compact"
           emptyState={

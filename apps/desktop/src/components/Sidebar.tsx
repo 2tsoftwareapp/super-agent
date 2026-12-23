@@ -15,7 +15,7 @@ import { getRecents } from "../lib/recents";
 import { chooseProjectDirectory } from "../lib/projectDialog";
 import type { PipelineState } from "../types";
 import { useWorkspaces } from "../lib/workspaceStore";
-import { AixLogo } from "./brand/AixLogo";
+import { SuperAgentLogo } from "./brand/SuperAgentLogo";
 
 type Feature = PipelineState["features"][number];
 type Workspaces = ReturnType<typeof useWorkspaces>;
@@ -224,9 +224,9 @@ function BrandHeader() {
   }
   return (
     <HStack gap={2} vAlign="center" padding={3} width="100%">
-      <AixLogo size={30} />
+      <SuperAgentLogo size={30} />
       <VStack gap={0} style={{ minWidth: 0 }}>
-        <Text type="large" weight="semibold" maxLines={1}>AIX</Text>
+        <Text type="large" weight="semibold" maxLines={1}>Super Agent</Text>
         <Text type="supporting" size="xsm" color="secondary" maxLines={1}>speckit agent</Text>
       </VStack>
       <StackItem size="fill" />
@@ -266,7 +266,7 @@ export function Sidebar({
   return (
     <SideNav
       aria-label="Pipeline navigation"
-      resizable={{ defaultWidth: 280, minWidth: 220, maxWidth: 420, autoSaveId: "aix-sidebar-width" }}
+      resizable={{ defaultWidth: 280, minWidth: 220, maxWidth: 420, autoSaveId: "super-agent-sidebar-width" }}
       collapsible={{ hasButton: false }}
       header={<BrandHeader />}
       footer={<SidebarFooter onOpenSetup={onOpenSetup} onOpenMemory={onOpenMemory} memoryEnabled={!!projectRoot} />}

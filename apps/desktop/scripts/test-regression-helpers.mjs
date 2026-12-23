@@ -142,7 +142,7 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
 {
   assert.match(providerSetupSource, /get_embedding_settings/, "provider settings load persisted embedding overrides");
   assert.match(providerSetupSource, /save_embedding_settings/, "provider settings save embedding overrides");
-  assert.match(providerSetupSource, /AIX_EMBEDDING_PROVIDER/, "embedding settings document environment precedence");
+  assert.match(providerSetupSource, /SUPER_AGENT_EMBEDDING_PROVIDER/, "embedding settings document environment precedence");
   assert.match(commandsSource, /embedding-settings\.json/, "embedding overrides persist in app data");
   assert.match(commandsSource, /embedding_capable/, "embedding provider validation rejects non-embedding vendors");
 }

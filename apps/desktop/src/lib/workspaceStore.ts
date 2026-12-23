@@ -122,7 +122,7 @@ export type { ApprovalReq, Msg, WorkspaceContext, WorkspaceState };
 // Development-only handle used by native WebKit inspector regression tests.
 // Production builds eliminate this branch, so it is not a runtime API surface.
 if (import.meta.env.DEV) {
-  (window as unknown as { __AIX_WORKSPACE_DEV__?: unknown }).__AIX_WORKSPACE_DEV__ = {
+  (window as unknown as { __SUPER_AGENT_WORKSPACE_DEV__?: unknown }).__SUPER_AGENT_WORKSPACE_DEV__ = {
     workspaceKey,
     registerRun,
     rekeyRunWorkspace,

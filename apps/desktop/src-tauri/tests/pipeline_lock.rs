@@ -10,7 +10,7 @@ use speckit_core::{PipelineState, Step, TemplateStore};
 use std::path::{Path, PathBuf};
 
 fn template_root() -> PathBuf {
-    if let Ok(p) = std::env::var("AIX_SPECKIT_CONTENT") {
+    if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         return p.into();
     }
     // tests run with cwd = crate root (src-tauri)

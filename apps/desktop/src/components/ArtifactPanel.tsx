@@ -300,7 +300,7 @@ export function ArtifactPanel({
     if (content !== null && isChecklist) return renderChecklist();
     if (content !== null && editing) {
       return (
-        <VStack height="100%" padding={3} isScrollable aria-label="Artifact editor" className="aix-artifact-editor">
+        <VStack height="100%" padding={3} isScrollable aria-label="Artifact editor" className="super-agent-artifact-editor">
           <TextArea
             label="Artifact content"
             isLabelHidden

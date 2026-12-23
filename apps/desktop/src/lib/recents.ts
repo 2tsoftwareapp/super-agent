@@ -1,5 +1,5 @@
-const KEY = "aix.recentProjects";
-const LAST_KEY = "aix.lastProject";
+const KEY = "super-agent.recentProjects";
+const LAST_KEY = "super-agent.lastProject";
 
 export function getRecents(): string[] {
   try {

@@ -5,6 +5,11 @@ use commands::{
     get_embedding_settings,
     list_models,
     list_vendor_configs,
+    get_agents_config,
+    save_agents_config,
+    test_acp_agent,
+    list_skills,
+    list_workflows,
     cancel_run, check_gate, flip_checklist_item, has_provider_key, read_artifact, respond_approval,
     read_memory_page, run_step, scan_pipeline, save_embedding_settings, search_memory_pages,
     store_provider_key, write_artifact, ApprovalRegistry, RunCancellation,
@@ -15,7 +20,7 @@ use tauri::Manager as _;
 
 #[tauri::command]
 fn template_count() -> Result<usize, String> {
-    let root = if let Ok(p) = std::env::var("AIX_SPECKIT_CONTENT") {
+    let root = if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         p.into()
     } else {
         std::path::PathBuf::from("../speckit-templates")
@@ -35,7 +40,7 @@ pub fn run() {
             let dir = app
                 .path()
                 .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("aix-memory-fallback"))
+                .unwrap_or_else(|_| std::env::temp_dir().join("super-agent-memory-fallback"))
                 .join("memory");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let bridge = memory_bridge::MemoryBridge::open(&dir).map_err(|e| e.to_string())?;
@@ -64,8 +69,13 @@ pub fn run() {
             save_embedding_settings,
             list_models,
             list_vendor_configs,
+            get_agents_config,
+            save_agents_config,
+            test_acp_agent,
+            list_skills,
+            list_workflows,
             commands::is_git_repo,
             close_project_lsp,])
         .run(tauri::generate_context!())
-        .expect("error while running aix desktop");
+        .expect("error while running super-agent desktop");
 }

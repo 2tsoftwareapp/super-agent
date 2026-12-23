@@ -19,7 +19,7 @@ import { chooseProjectDirectory } from "./lib/projectDialog";
 
 export function App() {
   const toast = useAppToast();
-  const [activeStep, setActiveStep] = useState<StepId>((localStorage.getItem("aix-step") as never) ?? "specify");
+  const [activeStep, setActiveStep] = useState<StepId>((localStorage.getItem("super-agent-step") as never) ?? "specify");
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   const [pipeline, setPipeline] = useState<PipelineState | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
@@ -30,9 +30,9 @@ export function App() {
     defaultSize: 430,
     minSize: 320,
     maxSize: 720,
-    autoSaveId: "aix-artifact-panel",
+    autoSaveId: "super-agent-artifact-panel",
   });
-  const [artifactCollapsed, setArtifactCollapsed] = useState(() => localStorage.getItem("aix-artifact-collapsed") === "1");
+  const [artifactCollapsed, setArtifactCollapsed] = useState(() => localStorage.getItem("super-agent-artifact-collapsed") === "1");
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   useEffect(() => {
     const onResize = () => setWindowWidth(window.innerWidth);
@@ -44,7 +44,7 @@ export function App() {
   const artifactOverlay = windowWidth < 1150;
   const toggleArtifact = () => {
     setArtifactCollapsed((prev) => {
-      localStorage.setItem("aix-artifact-collapsed", prev ? "0" : "1");
+      localStorage.setItem("super-agent-artifact-collapsed", prev ? "0" : "1");
       return !prev;
     });
   };
@@ -60,7 +60,7 @@ export function App() {
         setActiveFeature((current) => {
           if (!selectNewest && current && state.features.some((f) => f.slug === current)) return current;
           if (selectNewest) return state.features[state.features.length - 1]?.slug ?? null;
-          const remembered = localStorage.getItem("aix-feature");
+          const remembered = localStorage.getItem("super-agent-feature");
           const valid = remembered && state.features.some((f) => f.slug === remembered);
           return valid ? remembered : state.features[state.features.length - 1]?.slug ?? null;
         });
@@ -71,8 +71,8 @@ export function App() {
     [toast]
   );
 
-  useEffect(() => { localStorage.setItem("aix-step", activeStep); }, [activeStep]);
-  useEffect(() => { if (activeFeature) localStorage.setItem("aix-feature", activeFeature); }, [activeFeature]);
+  useEffect(() => { localStorage.setItem("super-agent-step", activeStep); }, [activeStep]);
+  useEffect(() => { if (activeFeature) localStorage.setItem("super-agent-feature", activeFeature); }, [activeFeature]);
   useEffect(() => {
     const last = getLastProject();
     if (last) setProjectRoot(last);
@@ -169,7 +169,7 @@ export function App() {
             </StackItem>
           ) : artifactOverlay ? (
             <div
-              className="aix-artifact-overlay"
+              className="super-agent-artifact-overlay"
               style={{
                 position: "absolute", top: 0, right: 0, bottom: 0, zIndex: 20,
                 width: Math.min(artifactResize.size, Math.max(320, windowWidth - 240)),
@@ -190,7 +190,7 @@ export function App() {
               </Card>
             </div>
           ) : (
-            <StackItem size="static" className="aix-artifact-panel" style={{ width: artifactResize.size }}>
+            <StackItem size="static" className="super-agent-artifact-panel" style={{ width: artifactResize.size }}>
               <Card variant="transparent" padding={0} width="100%" height="100%">
                 <ArtifactPanel
                   step={activeStep}

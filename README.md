@@ -1,8 +1,8 @@
-# aix
+# super-agent
 
 A speckit-native AI desktop app built with Tauri (Rust + React).
 
-aix turns the [spec-kit](https://github.com/github/spec-kit) methodology into a
+super-agent turns the [spec-kit](https://github.com/github/spec-kit) methodology into a
 desktop workflow: open a project, run the specify → clarify → plan → tasks →
 implement pipeline with an AI agent, with human approval gates at every step.
 
@@ -26,7 +26,7 @@ implement pipeline with an AI agent, with human approval gates at every step.
 
 ## Trust boundary
 
-Open only projects and code you trust. aix is not an OS sandbox: approved
+Open only projects and code you trust. super-agent is not an OS sandbox: approved
 shell commands and project language servers run with your user account's
 filesystem, environment, and network access. Review commands and the project
 code they execute before approving them. Approval is not containment.

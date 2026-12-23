@@ -10,8 +10,8 @@
       "placeholder": "sk-or-…",
       "source": "openrouter.ai/keys",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/truongnat/aix",
-        "X-Title": "aix"
+        "HTTP-Referer": "https://github.com/truongnat/super-agent",
+        "X-Title": "super-agent"
       },
       "note": "Meta-provider — one key reaches every vendor's models."
     },

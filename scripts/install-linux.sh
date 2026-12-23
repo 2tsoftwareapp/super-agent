@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# User-local Linux install for AIX: binary, icons, and desktop entry.
+# User-local Linux install for Super Agent: binary, icons, and desktop entry.
 # No sudo needed — everything lands in ~/.local.
 #
 # Usage:
@@ -7,21 +7,21 @@
 #
 # Binary resolution order:
 #   1. explicit argument
-#   2. $CARGO_TARGET_DIR/release/aix-desktop
-#   3. /data/cargo-target/release/aix-desktop (this repo's CI target dir)
-#   4. apps/desktop/src-tauri/target/release/aix-desktop (cargo default)
+#   2. $CARGO_TARGET_DIR/release/super-agent-desktop
+#   3. /data/cargo-target/release/super-agent-desktop (this repo's CI target dir)
+#   4. apps/desktop/src-tauri/target/release/super-agent-desktop (cargo default)
 set -euo pipefail
 
-APP_NAME="AIX"
-APP_ID="aix-desktop"
+APP_NAME="Super Agent"
+APP_ID="super-agent-desktop"
 COMMENT="speckit-native desktop AI agent"
 
 BINARY="${1:-}"
 if [[ -z "$BINARY" ]]; then
   for candidate in \
-    "${CARGO_TARGET_DIR:-/nonexistent}/release/aix-desktop" \
-    /data/cargo-target/release/aix-desktop \
-    "$(dirname "$0")/../apps/desktop/src-tauri/target/release/aix-desktop"; do
+    "${CARGO_TARGET_DIR:-/nonexistent}/release/super-agent-desktop" \
+    /data/cargo-target/release/super-agent-desktop \
+    "$(dirname "$0")/../apps/desktop/src-tauri/target/release/super-agent-desktop"; do
     if [[ -x "$candidate" ]]; then
       BINARY="$candidate"
       break

@@ -47,7 +47,7 @@ pub struct MemoryBridge {
     scopes: Mutex<HashMap<String, (WorkspaceId, ProjectId)>>,
 }
 
-const WORKSPACE_NAME: &str = "aix-harness";
+const WORKSPACE_NAME: &str = "super-agent-harness";
 
 impl MemoryBridge {
     /// Open (or create) the embedded memory store under `data_dir`.
@@ -117,7 +117,7 @@ impl MemoryBridge {
                 admission_ctx: None,
                 author_id: None,
                 actor: ActorContext {
-                    agent: Some("aix-desktop".to_string()),
+                    agent: Some("super-agent-desktop".to_string()),
                     ..ActorContext::default()
                 },
                 evidence: Vec::new(),
@@ -197,7 +197,7 @@ mod tests {
     use super::*;
 
     fn tempdir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("aix-membridge-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("super-agent-membridge-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

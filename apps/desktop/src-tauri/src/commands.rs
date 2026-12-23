@@ -163,7 +163,7 @@ pub struct RunStepInput {
 }
 
 fn template_root() -> PathBuf {
-    if let Ok(p) = std::env::var("AIX_SPECKIT_CONTENT") {
+    if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         return p.into();
     }
     // dev fallback: speckit-templates bundled inside the desktop app
@@ -1032,13 +1032,13 @@ pub async fn run_step(
     let search_data_dir = app
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("aix-memory-fallback"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("super-agent-memory-fallback"));
     let saved_embedding_settings = load_embedding_settings_from(&search_data_dir)?;
-    let embedding_provider = std::env::var("AIX_EMBEDDING_PROVIDER")
+    let embedding_provider = std::env::var("SUPER_AGENT_EMBEDDING_PROVIDER")
         .ok()
         .filter(|v| !v.trim().is_empty())
         .or(saved_embedding_settings.provider_id);
-    let embedding_model = std::env::var("AIX_EMBEDDING_MODEL")
+    let embedding_model = std::env::var("SUPER_AGENT_EMBEDDING_MODEL")
         .ok()
         .filter(|v| !v.trim().is_empty())
         .or(saved_embedding_settings.model);
@@ -1483,11 +1483,62 @@ pub fn list_vendor_configs() -> Vec<VendorInfo> {
         .collect()
 }
 
+#[tauri::command]
+pub fn get_agents_config() -> acp_client::AgentsConfig {
+    acp_client::AgentsConfig::load()
+}
+
+#[tauri::command]
+pub fn save_agents_config(config: acp_client::AgentsConfig) -> Result<(), String> {
+    config.save()
+}
+
+#[tauri::command]
+pub async fn test_acp_agent(agent_id: String) -> acp_client::HandshakeResult {
+    let cfg = acp_client::AgentsConfig::load();
+    let Some(agent) = cfg.agents.into_iter().find(|a| a.id == agent_id) else {
+        return acp_client::HandshakeResult {
+            ok: false,
+            latency_ms: 0,
+            detail: format!("unknown agent `{agent_id}`"),
+        };
+    };
+    match agent.kind {
+        acp_client::AgentKind::Builtin => acp_client::HandshakeResult {
+            ok: true,
+            latency_ms: 1,
+            detail: "Built-in ACP Adapter ready (in-process)".into(),
+        },
+        acp_client::AgentKind::ExternalStdio => {
+            let Some(cmd) = agent.command else {
+                return acp_client::HandshakeResult {
+                    ok: false,
+                    latency_ms: 0,
+                    detail: "no command configured for external ACP agent".into(),
+                };
+            };
+            acp_client::test_stdio_handshake(&cmd, &agent.args, 3000).await
+        }
+    }
+}
+
+#[tauri::command]
+pub fn list_skills(project_root: Option<String>) -> Vec<skill_registry::SkillDef> {
+    let root = project_root.as_deref().map(PathBuf::from);
+    skill_registry::SkillRegistry::load(root.as_deref(), None).list()
+}
+
+#[tauri::command]
+pub fn list_workflows(project_root: Option<String>) -> Vec<workflow_engine::WorkflowDef> {
+    let root = project_root.as_deref().map(PathBuf::from);
+    workflow_engine::WorkflowRegistry::load(root.as_deref()).list()
+}
+
 #[cfg(test)]
 mod tests {
     fn memory_bridge_in_tempdir() -> memory_bridge::MemoryBridge {
         let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("aix-cmd-mem-{}-{nonce}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("super-agent-cmd-mem-{}-{nonce}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         memory_bridge::MemoryBridge::open(&dir).unwrap()
@@ -1499,7 +1550,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("aix-settings-{nonce}"));
+        let dir = std::env::temp_dir().join(format!("super-agent-settings-{nonce}"));
         let settings = super::EmbeddingSettings {
             provider_id: Some("openrouter".into()),
             model: Some("openai/text-embedding-3-large".into()),
@@ -1520,7 +1571,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("aix-settings-error-{nonce}"));
+        let dir = std::env::temp_dir().join(format!("super-agent-settings-error-{nonce}"));
         std::fs::create_dir_all(dir.join("embedding-settings.json")).unwrap();
         assert!(super::load_embedding_settings_from(&dir).is_err());
         let _ = std::fs::remove_dir_all(&dir);

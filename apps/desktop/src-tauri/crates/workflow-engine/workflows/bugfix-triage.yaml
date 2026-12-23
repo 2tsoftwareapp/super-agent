@@ -1,0 +1,40 @@
+id: bugfix-triage
+name: Bugfix Triage (Evidence-First)
+version: 1
+description: Reproduce bugs from issue/logs, confirm root cause with a failing regression test, implement minimal fix, and verify.
+presets:
+  default:
+    - investigate
+    - repro_gate
+    - fix
+    - verify
+    - publish
+steps:
+  - id: investigate
+    label: Investigate & Repro
+    kind: agent
+    skill: bug-investigator
+    agent_profile: coder
+    workspace: current
+  - id: repro_gate
+    label: Root Cause Gate
+    kind: human_gate
+    require_distinct_reviewer: false
+  - id: fix
+    label: Implement Fix
+    kind: agent
+    skill: task-implementer
+    agent_profile: coder
+    workspace: worktree
+  - id: verify
+    label: Review & Verify
+    kind: agent
+    skill: team-reviewer
+    agent_profile: reviewer
+    workspace: current
+  - id: publish
+    label: Open PR & Handoff
+    kind: agent
+    skill: team-handoff
+    agent_profile: handoff
+    workspace: current

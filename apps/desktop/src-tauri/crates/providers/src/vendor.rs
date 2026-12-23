@@ -1,7 +1,7 @@
 //! Vendor catalog — JSON-driven provider definitions.
 //!
 //! The embedded default ships with the app; a user-written
-//! ~/.config/aix/vendors.json takes precedence so vendors can be added,
+//! ~/.config/super-agent/vendors.json takes precedence so vendors can be added,
 //! removed, or re-pointed (e.g. a corporate proxy base_url) without
 //! rebuilding. The file is the single source of truth for both the
 //! backend (execution, model listing) and the settings UI.
@@ -57,7 +57,7 @@ fn user_override_path() -> std::path::PathBuf {
             let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
             std::path::PathBuf::from(home).join(".config")
         });
-    base.join("aix").join("vendors.json")
+    base.join("super-agent").join("vendors.json")
 }
 
 fn parse(json: &str) -> Vec<VendorConfig> {

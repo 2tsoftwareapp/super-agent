@@ -18,7 +18,7 @@ fn store_path() -> std::path::PathBuf {
             let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
             std::path::PathBuf::from(home).join(".config")
         });
-    base.join("aix").join("credentials.json")
+    base.join("super-agent").join("credentials.json")
 }
 
 fn read_store() -> serde_json::Map<String, serde_json::Value> {
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn json_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("aix-cred-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("super-agent-cred-test-{}", std::process::id()));
         std::env::set_var("XDG_CONFIG_HOME", &dir);
         super::store("roundtripprov", "sk-roundtrip").unwrap();
         assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-roundtrip");

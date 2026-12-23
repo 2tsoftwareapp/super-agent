@@ -1,0 +1,238 @@
+//! Machine-local ACP agent registry and role profile mapping (~/.config/super-agent/agents.yaml).
+//! Repo workflows only reference abstract role profiles (`coder`, `reasoning`, `reviewer`, `handoff`);
+//! each developer's machine maps those profiles to their preferred local ACP CLI or Built-in Adapter.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentKind {
+    Builtin,
+    ExternalStdio,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpAgentEntry {
+    pub id: String,
+    pub display: String,
+    pub kind: AgentKind,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub default_model: Option<String>,
+    #[serde(default)]
+    pub detected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoleProfileTarget {
+    pub agent_id: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardPreferences {
+    #[serde(default = "default_true")]
+    pub acp_permission_intercept: bool,
+    #[serde(default = "default_true")]
+    pub post_turn_diff_guard: bool,
+    #[serde(default = "default_true")]
+    pub spec_drift_warning: bool,
+    #[serde(default = "default_true")]
+    pub require_distinct_reviewer: bool,
+    #[serde(default = "default_worktree_policy")]
+    pub worktree_policy: String,
+    #[serde(default = "default_true")]
+    pub share_build_cache: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_worktree_policy() -> String {
+    "on-demand".into()
+}
+
+impl Default for GuardPreferences {
+    fn default() -> Self {
+        Self {
+            acp_permission_intercept: true,
+            post_turn_diff_guard: true,
+            spec_drift_warning: true,
+            require_distinct_reviewer: true,
+            worktree_policy: default_worktree_policy(),
+            share_build_cache: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentsConfig {
+    pub agents: Vec<AcpAgentEntry>,
+    pub profiles: BTreeMap<String, RoleProfileTarget>,
+    #[serde(default)]
+    pub guards: GuardPreferences,
+}
+
+impl Default for AgentsConfig {
+    fn default() -> Self {
+        let mut profiles = BTreeMap::new();
+        profiles.insert(
+            "coder".into(),
+            RoleProfileTarget {
+                agent_id: "builtin".into(),
+                model: Some("claude-sonnet-4-5".into()),
+                mode: Some("code".into()),
+            },
+        );
+        profiles.insert(
+            "reasoning".into(),
+            RoleProfileTarget {
+                agent_id: "builtin".into(),
+                model: Some("claude-sonnet-4-5".into()),
+                mode: Some("plan".into()),
+            },
+        );
+        profiles.insert(
+            "reviewer".into(),
+            RoleProfileTarget {
+                agent_id: "builtin".into(),
+                model: Some("claude-sonnet-4-5".into()),
+                mode: Some("read-only".into()),
+            },
+        );
+        profiles.insert(
+            "handoff".into(),
+            RoleProfileTarget {
+                agent_id: "builtin".into(),
+                model: Some("claude-sonnet-4-5".into()),
+                mode: Some("fast".into()),
+            },
+        );
+
+        Self {
+            agents: default_agents(),
+            profiles,
+            guards: GuardPreferences::default(),
+        }
+    }
+}
+
+pub fn default_agents() -> Vec<AcpAgentEntry> {
+    vec![
+        AcpAgentEntry {
+            id: "builtin".into(),
+            display: "Built-in Super Agent Adapter".into(),
+            kind: AgentKind::Builtin,
+            command: None,
+            args: vec![],
+            default_model: Some("claude-sonnet-4-5".into()),
+            detected: true,
+        },
+        AcpAgentEntry {
+            id: "claude-code".into(),
+            display: "Claude Code".into(),
+            kind: AgentKind::ExternalStdio,
+            command: Some("claude".into()),
+            args: vec!["--acp".into()],
+            default_model: Some("claude-sonnet-4-5".into()),
+            detected: false,
+        },
+        AcpAgentEntry {
+            id: "codex".into(),
+            display: "Codex CLI".into(),
+            kind: AgentKind::ExternalStdio,
+            command: Some("codex".into()),
+            args: vec!["--acp".into()],
+            default_model: Some("gpt-5.4".into()),
+            detected: false,
+        },
+        AcpAgentEntry {
+            id: "gemini".into(),
+            display: "Gemini CLI".into(),
+            kind: AgentKind::ExternalStdio,
+            command: Some("gemini".into()),
+            args: vec!["--experimental-acp".into()],
+            default_model: Some("gemini-2.5-pro".into()),
+            detected: false,
+        },
+        AcpAgentEntry {
+            id: "opencode".into(),
+            display: "OpenCode".into(),
+            kind: AgentKind::ExternalStdio,
+            command: Some("opencode".into()),
+            args: vec!["acp".into()],
+            default_model: None,
+            detected: false,
+        },
+    ]
+}
+
+pub fn config_path() -> PathBuf {
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+            PathBuf::from(home).join(".config")
+        });
+    base.join("super-agent").join("agents.yaml")
+}
+
+pub fn is_command_on_path(cmd: &str) -> bool {
+    let path_var = std::env::var_os("PATH").unwrap_or_default();
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(cmd);
+        if candidate.is_file() {
+            return true;
+        }
+    }
+    false
+}
+
+impl AgentsConfig {
+    pub fn load_from(path: &Path) -> Self {
+        let mut cfg = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_yaml::from_str::<AgentsConfig>(&s).ok())
+            .unwrap_or_default();
+        cfg.refresh_detected();
+        cfg
+    }
+
+    pub fn load() -> Self {
+        Self::load_from(&config_path())
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let yaml = serde_yaml::to_string(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, yaml).map_err(|e| e.to_string())
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        self.save_to(&config_path())
+    }
+
+    pub fn refresh_detected(&mut self) {
+        for agent in &mut self.agents {
+            agent.detected = match agent.kind {
+                AgentKind::Builtin => true,
+                AgentKind::ExternalStdio => agent
+                    .command
+                    .as_deref()
+                    .map(is_command_on_path)
+                    .unwrap_or(false),
+            };
+        }
+    }
+}

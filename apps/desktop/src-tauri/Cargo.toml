@@ -9,6 +9,9 @@ members = [
     "crates/memory-bridge",
     "crates/search",
     "crates/lsp",
+    "crates/acp-client",
+    "crates/skill-registry",
+    "crates/workflow-engine",
 ]
 resolver = "2"
 
@@ -22,13 +25,13 @@ sha2 = "0.10"
 tracing = "0.1"
 
 [package]
-name = "aix-desktop"
+name = "super-agent-desktop"
 version = "0.1.0"
 edition = "2021"
-description = "aix — speckit-native desktop AI agent"
+description = "super-agent — speckit-native desktop AI agent"
 
 [lib]
-name = "aix_desktop_lib"
+name = "super_agent_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -51,6 +54,9 @@ app-state = { path = "crates/app-state" }
 memory-bridge = { path = "crates/memory-bridge" }
 search = { path = "crates/search" }
 lsp = { path = "crates/lsp" }
+acp-client = { path = "crates/acp-client" }
+skill-registry = { path = "crates/skill-registry" }
+workflow-engine = { path = "crates/workflow-engine" }
 tauri-plugin-dialog = "2.8.4"
 similar = "3.2.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

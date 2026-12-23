@@ -1,0 +1,100 @@
+id: feature-delivery
+name: Feature Delivery (SpecKit + PR/MR)
+version: 1
+description: Full or Lite SpecKit delivery pipeline with human spec gate, worktree implementation, and team convergence review.
+presets:
+  full:
+    - constitution
+    - specify
+    - clarify
+    - spec_gate
+    - plan
+    - checklist
+    - tasks
+    - analyze
+    - implement
+    - converge
+    - publish
+  lite:
+    - specify
+    - plan
+    - tasks
+    - implement
+    - converge
+    - publish
+steps:
+  - id: constitution
+    label: Constitution
+    kind: agent
+    skill: spec-author
+    speckit_step: constitution
+    agent_profile: reasoning
+    workspace: current
+  - id: specify
+    label: Specify
+    kind: agent
+    skill: spec-author
+    speckit_step: specify
+    agent_profile: reasoning
+    workspace: current
+  - id: clarify
+    label: Clarify
+    kind: agent
+    skill: spec-author
+    speckit_step: clarify
+    agent_profile: reasoning
+    workspace: current
+  - id: spec_gate
+    label: Spec Gate
+    kind: human_gate
+    require_distinct_reviewer: true
+  - id: plan
+    label: Plan
+    kind: agent
+    skill: spec-author
+    speckit_step: plan
+    agent_profile: reasoning
+    workspace: current
+  - id: checklist
+    label: Checklist
+    kind: agent
+    skill: spec-author
+    speckit_step: checklist
+    agent_profile: reasoning
+    workspace: current
+  - id: tasks
+    label: Tasks
+    kind: agent
+    skill: spec-author
+    speckit_step: tasks
+    agent_profile: reasoning
+    workspace: current
+  - id: analyze
+    label: Analyze
+    kind: agent
+    skill: team-reviewer
+    speckit_step: analyze
+    agent_profile: reviewer
+    workspace: current
+  - id: implement
+    label: Implement
+    kind: agent
+    skill: task-implementer
+    speckit_step: implement
+    agent_profile: coder
+    workspace: worktree
+  - id: converge
+    label: Converge
+    kind: agent
+    skill: team-reviewer
+    speckit_step: converge
+    agent_profile: reviewer
+    workspace: current
+    loop_back_to: implement
+    max_iterations: 3
+  - id: publish
+    label: Publish & Handoff
+    kind: agent
+    skill: team-handoff
+    agent_profile: handoff
+    workspace: current
