@@ -161,9 +161,13 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn loads_all_six_builtin_core_skills() {
+    fn loads_all_six_builtin_core_skills_with_locked_permission_profiles() {
         let reg = SkillRegistry::load(None, None);
         assert_eq!(reg.list().len(), 6);
+        assert_eq!(
+            reg.get("codebase-navigator").unwrap().permission_profile,
+            PermissionProfile::ReadOnly
+        );
         assert_eq!(
             reg.get("team-reviewer").unwrap().permission_profile,
             PermissionProfile::ReadOnly
@@ -172,6 +176,55 @@ mod tests {
             reg.get("spec-author").unwrap().permission_profile,
             PermissionProfile::ScopedWrite
         );
+        assert!(!reg.get("spec-author").unwrap().allowed_write_globs.is_empty());
+        assert_eq!(
+            reg.get("team-handoff").unwrap().permission_profile,
+            PermissionProfile::ScopedWrite
+        );
+        assert!(!reg.get("team-handoff").unwrap().allowed_write_globs.is_empty());
+        assert_eq!(
+            reg.get("task-implementer").unwrap().permission_profile,
+            PermissionProfile::Standard
+        );
+        assert_eq!(
+            reg.get("bug-investigator").unwrap().permission_profile,
+            PermissionProfile::Standard
+        );
+    }
+
+    #[test]
+    fn precedence_is_builtin_then_repo_then_user_and_corrupt_files_are_skipped() {
+        let repo = tempdir().unwrap();
+        let user = tempdir().unwrap();
+
+        let repo_override = repo.path().join(".super-agent/skills/team-reviewer");
+        fs::create_dir_all(&repo_override).unwrap();
+        fs::write(
+            repo_override.join("SKILL.md"),
+            "---\nid: team-reviewer\nname: Repo Reviewer\npermission_profile: read-only\n---\nRepo rules\n",
+        )
+        .unwrap();
+
+        let corrupt_dir = repo.path().join(".super-agent/skills/corrupt");
+        fs::create_dir_all(&corrupt_dir).unwrap();
+        fs::write(corrupt_dir.join("SKILL.md"), "not valid frontmatter").unwrap();
+
+        let user_override = user.path().join("team-reviewer");
+        fs::create_dir_all(&user_override).unwrap();
+        fs::write(
+            user_override.join("SKILL.md"),
+            "---\nid: team-reviewer\nname: User Reviewer\npermission_profile: read-only\n---\nUser rules\n",
+        )
+        .unwrap();
+
+        let reg_repo_only = SkillRegistry::load(Some(repo.path()), None);
+        assert_eq!(reg_repo_only.list().len(), 6);
+        assert_eq!(reg_repo_only.get("team-reviewer").unwrap().source, SkillSource::Repo);
+        assert_eq!(reg_repo_only.get("team-reviewer").unwrap().name, "Repo Reviewer");
+
+        let reg_with_user = SkillRegistry::load(Some(repo.path()), Some(user.path()));
+        assert_eq!(reg_with_user.get("team-reviewer").unwrap().source, SkillSource::UserOverride);
+        assert_eq!(reg_with_user.get("team-reviewer").unwrap().name, "User Reviewer");
     }
 
     #[test]

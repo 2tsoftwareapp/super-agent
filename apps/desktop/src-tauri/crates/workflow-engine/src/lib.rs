@@ -200,6 +200,53 @@ mod tests {
     }
 
     #[test]
+    fn all_presets_reference_valid_steps_and_all_skills_exist_in_registry() {
+        let wf_reg = WorkflowRegistry::load(None);
+        let skill_reg = skill_registry::SkillRegistry::load(None, None);
+
+        for wf in wf_reg.list() {
+            let step_ids: std::collections::HashSet<&str> =
+                wf.steps.iter().map(|s| s.id.as_str()).collect();
+            for (preset_name, preset_steps) in &wf.presets {
+                assert!(!preset_steps.is_empty(), "preset {preset_name} must not be empty");
+                for sid in preset_steps {
+                    assert!(
+                        step_ids.contains(sid.as_str()),
+                        "workflow {} preset {} references missing step {}",
+                        wf.id,
+                        preset_name,
+                        sid
+                    );
+                }
+            }
+            for step in &wf.steps {
+                if step.kind == StepKind::Agent {
+                    let skill_id = step
+                        .skill
+                        .as_deref()
+                        .expect("agent workflow step must declare a skill");
+                    assert!(
+                        skill_reg.get(skill_id).is_some(),
+                        "workflow {} step {} references unknown skill {}",
+                        wf.id,
+                        step.id,
+                        skill_id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn implement_step_delegates_hard_block_to_speckit_gate_engine() {
+        let reg = WorkflowRegistry::load(None);
+        let fd = reg.get("feature-delivery").unwrap();
+        let impl_step = fd.steps.iter().find(|s| s.id == "implement").unwrap();
+        let verdict = evaluate_workflow_step(impl_step, None, true);
+        assert!(verdict.is_blocked(), "implement without feature/tasks must hard-block");
+    }
+
+    #[test]
     fn human_gate_requires_confirmation() {
         let reg = WorkflowRegistry::load(None);
         let fd = reg.get("feature-delivery").unwrap();

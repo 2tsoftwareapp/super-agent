@@ -2,7 +2,7 @@
 id: bug-investigator
 version: 1
 name: Bug Investigator
-description: Evidence-first debugging: reproduce failures, isolate root cause, and write a failing regression test before fixing.
+description: "Evidence-first debugging: reproduce failures, isolate root cause, and write a failing regression test before fixing."
 permission_profile: standard
 allowed_write_globs: []
 required_capabilities:

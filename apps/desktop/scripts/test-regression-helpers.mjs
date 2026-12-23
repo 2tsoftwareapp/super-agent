@@ -154,5 +154,20 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(commandsSource, /search_memory_pages/, "backend exposes memory page search");
   assert.match(commandsSource, /read_memory_page/, "backend exposes memory page reads");
 }
+{
+  const settingsViewSource = readFileSync(new URL("../src/components/SettingsView.tsx", import.meta.url), "utf8");
+  const customSelectSource = readFileSync(new URL("../src/components/CustomSelect.tsx", import.meta.url), "utf8");
+  assert.match(appSource, /ActivityRail/, "app mounts the v4 ActivityRail");
+  assert.match(appSource, /SettingsView/, "app wires the v4 SettingsView");
+  assert.match(settingsViewSource, /get_agents_config/, "settings loads local ACP agents.yaml");
+  assert.match(settingsViewSource, /save_agents_config/, "settings persists local ACP agents.yaml");
+  assert.match(settingsViewSource, /test_acp_agent/, "settings supports live ACP handshake testing");
+  assert.match(settingsViewSource, /list_skills/, "settings displays loaded skills");
+  assert.match(settingsViewSource, /list_workflows/, "settings displays loaded YAML workflows");
+  assert.doesNotMatch(settingsViewSource, /<select[\s>]/, "settings uses CustomSelect instead of raw native <select>");
+  assert.match(customSelectSource, /role="combobox"/, "CustomSelect exposes combobox accessibility role");
+  assert.match(customSelectSource, /role="listbox"/, "CustomSelect exposes listbox accessibility role");
+  assert.match(customSelectSource, /Escape/, "CustomSelect dismisses on Escape");
+}
 
 console.log("regression helper tests passed");

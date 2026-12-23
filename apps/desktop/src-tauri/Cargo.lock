@@ -9,6 +9,7 @@ dependencies = [
  "agent-loop",
  "async-trait",
  "executor",
+ "futures-util",
  "providers",
  "serde",
  "serde_json",
