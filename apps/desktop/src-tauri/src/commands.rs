@@ -1678,6 +1678,32 @@ pub fn init_team_config(project_root: String) -> Result<Vec<String>, String> {
     team_sync::init_team_config(Path::new(&project_root))
 }
 
+#[tauri::command]
+pub fn get_git_branch(project_root: String) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(&project_root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+#[tauri::command]
+pub fn get_working_diff(project_root: String) -> String {
+    let out = std::process::Command::new("git")
+        .args(["diff", "HEAD"])
+        .current_dir(&project_root)
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     fn memory_bridge_in_tempdir() -> memory_bridge::MemoryBridge {

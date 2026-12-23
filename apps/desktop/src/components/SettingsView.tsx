@@ -106,10 +106,13 @@ export function SettingsView({
     { value: "neo4j", label: "External Neo4j (Bolt + Vector)", sub: "Shared team Neo4j instance" },
   ];
 
-  const navItems: Array<{ id: SettingsSection; title: string; sub: string }> = [
+  const runtimeNav: Array<{ id: SettingsSection; title: string; sub: string }> = [
     { id: "acp", title: "ACP Agents & Profiles", sub: "Claude, Codex, Gemini, Built-in" },
     { id: "providers", title: "Providers & Embeddings", sub: "API keys & vector model" },
     { id: "mcp", title: "MCP Servers", sub: `Built-in + ${externalMcp.length} external` },
+  ];
+
+  const teamNav: Array<{ id: SettingsSection; title: string; sub: string }> = [
     { id: "forge", title: "GitHub & GitLab Forge", sub: forgeInfo ? `${forgeInfo.kind} · ${worktrees.length} worktree(s)` : "gh / glab CLI" },
     { id: "guards", title: "Guards, Gates & Worktrees", sub: "Host Guard, CODEOWNERS, cache" },
     { id: "knowledge", title: "Knowledge Graph & Vector", sub: config?.knowledge?.backend === "neo4j" ? "Neo4j Bolt" : "Embedded Local Graph" },
@@ -124,7 +127,20 @@ export function SettingsView({
           <Text type="supporting" size="xsm" color="secondary">Local</Text>
         </div>
         <div className="sa-subnav-group">
-          {navItems.map((item) => (
+          <div className="sa-nav-label"><span>Runtime</span></div>
+          {runtimeNav.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`sa-subnav-row${section === item.id ? " active" : ""}`}
+              onClick={() => setSection(item.id)}
+            >
+              <span className="sa-subnav-title">{item.title}</span>
+              <span className="sa-subnav-sub">{item.sub}</span>
+            </button>
+          ))}
+          <div className="sa-nav-label" style={{ marginTop: 12 }}><span>Team &amp; Safety</span></div>
+          {teamNav.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -182,7 +198,13 @@ export function SettingsView({
                         </span>
                       </div>
                       <Button
-                        label={testingId === agent.id ? "Testing..." : "Test ACP"}
+                        label={
+                          testingId === agent.id
+                            ? "Testing..."
+                            : res?.ok
+                              ? `OK · ${res.latency_ms}ms`
+                              : "Test ACP"
+                        }
                         size="sm"
                         variant="secondary"
                         isLoading={testingId === agent.id}
@@ -500,20 +522,59 @@ export function SettingsView({
                     <span className="sa-setting-name">Auto-index on git pull</span>
                     <span className="sa-setting-desc">Rebuild nodes, edges, and vector chunks whenever HEAD advances.</span>
                   </div>
-                  <label className="sa-switch">
-                    <input
-                      type="checkbox"
-                      checked={config.knowledge.auto_index_on_pull}
-                      onChange={(e) => {
-                        const next: AgentsConfig = {
-                          ...config,
-                          knowledge: { ...config.knowledge, auto_index_on_pull: e.target.checked },
-                        };
-                        void persistConfig(next, "Updated auto-index on git pull");
-                      }}
-                    />
-                    <span className="sa-slider" />
-                  </label>
+                    <label className="sa-switch">
+                      <input
+                        type="checkbox"
+                        checked={config.knowledge.auto_index_on_pull}
+                        onChange={(e) => {
+                          const next: AgentsConfig = {
+                            ...config,
+                            knowledge: { ...config.knowledge, auto_index_on_pull: e.target.checked },
+                          };
+                          void persistConfig(next, "Updated auto-index on git pull");
+                        }}
+                      />
+                      <span className="sa-slider" />
+                    </label>
+                  </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Vector Similarity Threshold (%)</span>
+                    <span className="sa-setting-desc">Minimum cosine score (0–100) when agents call graph_search.</span>
+                  </div>
+                  <input
+                    className="sa-kb-input sa-mono"
+                    type="number"
+                    min={10}
+                    max={99}
+                    style={{ width: 84, textAlign: "right" }}
+                    value={config.knowledge.similarity_threshold_pct}
+                    onChange={(e) => {
+                      const val = Math.min(99, Math.max(10, Number(e.target.value) || 72));
+                      setConfig({
+                        ...config,
+                        knowledge: { ...config.knowledge, similarity_threshold_pct: val },
+                      });
+                    }}
+                    onBlur={() => void persistConfig(config, "Saved similarity threshold")}
+                  />
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Rebuild Knowledge Index</span>
+                    <span className="sa-setting-desc">Re-scan .super-agent/memory/ and specs/ right now.</span>
+                  </div>
+                  <Button
+                    label="Rebuild Index"
+                    size="sm"
+                    variant="primary"
+                    clickAction={() => {
+                      if (!projectRoot) return;
+                      invoke("get_knowledge_graph", { projectRoot })
+                        .then(() => toast.success("Index rebuilt", "Knowledge graph & vector index updated"))
+                        .catch((err) => toast.error("Rebuild failed", String(err)));
+                    }}
+                  />
                 </div>
               </div>
             </section>

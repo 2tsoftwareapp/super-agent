@@ -4,13 +4,15 @@ import type { PrimaryView } from "../types";
 export function ActivityRail({
   activeView,
   onSelectView,
+  reviewBadge = 0,
 }: {
   activeView: PrimaryView;
   onSelectView: (view: PrimaryView) => void;
+  reviewBadge?: number;
 }) {
-  const topItems: Array<{ id: PrimaryView; label: string; icon: typeof LayoutGrid }> = [
+  const topItems: Array<{ id: PrimaryView; label: string; icon: typeof LayoutGrid; badge?: number }> = [
     { id: "work", label: "Work · Author Workflows", icon: LayoutGrid },
-    { id: "reviews", label: "Reviews · GitHub / GitLab PRs", icon: GitPullRequest },
+    { id: "reviews", label: "Reviews · GitHub / GitLab PRs", icon: GitPullRequest, badge: reviewBadge },
     { id: "knowledge", label: "Knowledge Base · Graph + Vector", icon: Share2 },
   ];
 
@@ -30,6 +32,9 @@ export function ActivityRail({
             onClick={() => onSelectView(item.id)}
           >
             <Icon size={18} strokeWidth={1.75} />
+            {item.badge != null && item.badge > 0 && (
+              <span className="sa-rail-count">{item.badge}</span>
+            )}
           </button>
         );
       })}

@@ -8,6 +8,8 @@ import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { STEPS, STEP_ICONS, stepStatus } from "../lib/steps";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
 import { useAppToast } from "../lib/toast";
+import { WorkflowStepper } from "./WorkflowStepper";
+import { WorkBanners } from "./WorkBanners";
 import {
   sortCatalog, formatContextLength, vendorOf,
   type CatalogEntry,
@@ -499,6 +501,7 @@ export function ChatPanel({
   pipeline,
   projectRoot,
   featureSlug,
+  injectedPrompt,
   onSelectStep,
   onStepDone,
   onOpenProject,
@@ -508,6 +511,7 @@ export function ChatPanel({
   pipeline: PipelineState | null;
   projectRoot: string | null;
   featureSlug: string | null;
+  injectedPrompt?: { id: number; text: string } | null;
   onSelectStep: (s: StepId) => void;
   onStepDone: (context: WorkspaceContext | null, completedFeatureSlug: string | null) => void;
   onOpenProject: () => Promise<void>;
@@ -546,6 +550,14 @@ export function ChatPanel({
     if (!key || !context) return;
     updateWorkspace(key, context, (current) => ({ ...current, draft: value }));
   };
+
+  useEffect(() => {
+    if (!injectedPrompt || !key || !context) return;
+    updateWorkspace(key, context, (current) => ({
+      ...current,
+      draft: current.draft ? `${current.draft}\n\n${injectedPrompt.text}` : injectedPrompt.text,
+    }));
+  }, [injectedPrompt?.id]);
 
   const applyToRoutedWorkspace = (
     runId: string | null | undefined,
@@ -846,10 +858,10 @@ export function ChatPanel({
           ? { type: "warning" as const, message: "Last run failed — the prompt can be restored below." }
           : undefined;
 
-  const stepIndex = STEPS.findIndex((s2) => s2.id === step);
-
   return (
     <VStack height="100%" width="100%" gap={0} style={{ position: "relative" }}>
+      <WorkflowStepper projectRoot={projectRoot} activeStep={step} onSelectStep={onSelectStep} />
+      <WorkBanners projectRoot={projectRoot} featureSlug={featureSlug} onResumeHandoff={setInput} />
       <VStack gap={0} width="100%" style={{ borderBottom: "1px solid var(--color-border)" }}>
         <HStack padding={3} vAlign="center" gap={3} width="100%">
           <HStack gap={2} vAlign="center" style={{ minWidth: 0 }}>

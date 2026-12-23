@@ -215,7 +215,26 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(knowledgeSource, /search_knowledge_graph/, "KnowledgeView runs hybrid vector + graph search");
   assert.match(knowledgeSource, /promote_to_team_memory/, "KnowledgeView supports promoting notes to .super-agent/memory/");
   assert.match(knowledgeSource, /init_team_config/, "KnowledgeView supports zero-config team repo bootstrap");
+  assert.match(knowledgeSource, /Cite in Chat/, "KnowledgeView supports citing ADR/Gotcha directly into Work chat");
   assert.match(settingsSource, /Knowledge Graph & Vector/, "SettingsView exposes Knowledge Graph & Neo4j configuration");
+
+  const topBarSource = readFileSync(new URL("../src/components/TopBar.tsx", import.meta.url), "utf8");
+  const paletteSource = readFileSync(new URL("../src/components/CommandPalette.tsx", import.meta.url), "utf8");
+  const stepperSource = readFileSync(new URL("../src/components/WorkflowStepper.tsx", import.meta.url), "utf8");
+  const bannersSource = readFileSync(new URL("../src/components/WorkBanners.tsx", import.meta.url), "utf8");
+  const inspectorSource = readFileSync(new URL("../src/components/WorkInspector.tsx", import.meta.url), "utf8");
+  assert.match(appSource, /TopBar/, "App mounts TopBar global chrome");
+  assert.match(appSource, /CommandPalette/, "App mounts zero-animation CommandPalette");
+  assert.match(appSource, /WorkInspector/, "App mounts 3-tab WorkInspector");
+  assert.match(appSource, /onFixWithAgent/, "App connects ReviewsView Fix with Agent to Work chat");
+  assert.match(appSource, /onCiteInChat/, "App connects KnowledgeView Cite in Chat to Work chat");
+  assert.match(topBarSource, /get_git_branch/, "TopBar displays live git branch");
+  assert.match(paletteSource, /Escape/, "CommandPalette closes on Escape");
+  assert.match(stepperSource, /list_workflows/, "WorkflowStepper loads dynamic YAML workflows");
+  assert.match(bannersSource, /get_latest_handoff/, "WorkBanners shows teammate handoff resume strip");
+  assert.match(bannersSource, /check_feature_spec_drift/, "WorkBanners shows spec-drift warning");
+  assert.match(inspectorSource, /get_working_diff/, "WorkInspector Diff tab shows live working tree diff");
+  assert.match(inspectorSource, /write_team_handoff/, "WorkInspector Checks tab writes file-per-item handoff");
 }
 
 console.log("regression helper tests passed");

@@ -18,13 +18,16 @@ const NODE_TYPES: Array<{ id: "ALL" | KnowledgeNodeType; label: string }> = [
 export function KnowledgeView({
   projectRoot,
   onOpenLocalMemory,
+  onCiteInChat,
 }: {
   projectRoot: string | null;
   onOpenLocalMemory: () => void;
+  onCiteInChat: (citation: string) => void;
 }) {
   const toast = useAppToast();
   const [graph, setGraph] = useState<KnowledgeGraph>({ nodes: [], edges: [] });
   const [query, setQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"hybrid" | "vector" | "cypher">("hybrid");
   const [typeFilter, setTypeFilter] = useState<"ALL" | KnowledgeNodeType>("ALL");
   const [displayMode, setDisplayMode] = useState<"graph" | "doc">("graph");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -144,7 +147,12 @@ export function KnowledgeView({
               className={`sa-subnav-row${selectedNode?.id === node.id ? " active" : ""}`}
               onClick={() => setSelectedId(node.id)}
             >
-              <span className="sa-subnav-title">{node.title}</span>
+              <div className="sa-settings-group-head">
+                <span className="sa-subnav-title">{node.title}</span>
+                <span className="sa-sim-bar" title={`${node.score.toFixed(2)} cosine`}>
+                  <span style={{ width: `${Math.round(node.score * 100)}%` }} />
+                </span>
+              </div>
               <span className="sa-subnav-sub">
                 {node.node_type} · {node.score.toFixed(2)} sim
               </span>
@@ -180,17 +188,40 @@ export function KnowledgeView({
             <Button label="Local Memory" size="sm" variant="secondary" clickAction={onOpenLocalMemory} />
           </div>
 
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-            {NODE_TYPES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`sa-file-pill${typeFilter === t.id ? " active" : ""}`}
-                onClick={() => setTypeFilter(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              {NODE_TYPES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`sa-file-pill${typeFilter === t.id ? " active" : ""}`}
+                  onClick={() => setTypeFilter(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <div className="sa-seg-control" role="tablist" aria-label="Search mode">
+                {(["hybrid", "vector", "cypher"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`sa-seg-btn${searchMode === m ? " active" : ""}`}
+                    onClick={() => setSearchMode(m)}
+                  >
+                    {m === "cypher" ? "Graph" : m[0].toUpperCase() + m.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <span className="sa-mono sa-subnav-sub">
+                {searchMode === "hybrid"
+                  ? "MATCH (n)-[r]->(m) WHERE vec.sim >= 0.72"
+                  : searchMode === "vector"
+                    ? 'CALL db.index.vector.queryNodes("kb_vec")'
+                    : "MATCH p=(a:ADR)-[*1..2]-(b) RETURN p"}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -316,7 +347,17 @@ export function KnowledgeView({
                   {e.relation} → {e.from === selectedNode.id ? e.to : e.from}
                 </div>
               ))}
-              <Button label="Open Markdown" size="sm" variant="primary" clickAction={() => setDisplayMode("doc")} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <Button label="Open Markdown" size="sm" variant="primary" clickAction={() => setDisplayMode("doc")} />
+                <Button
+                  label="Cite in Chat"
+                  size="sm"
+                  variant="secondary"
+                  clickAction={() =>
+                    onCiteInChat(`Reference ${selectedNode.node_type} (${selectedNode.rel_path}):\n${selectedNode.summary}`)
+                  }
+                />
+              </div>
             </>
           ) : (
             <div className="sa-subnav-sub">Select a node in the graph to inspect its relations.</div>

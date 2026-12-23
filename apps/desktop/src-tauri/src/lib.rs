@@ -25,6 +25,8 @@ use commands::{
     get_latest_handoff,
     check_feature_spec_drift,
     init_team_config,
+    get_git_branch,
+    get_working_diff,
     cancel_run, check_gate, flip_checklist_item, has_provider_key, read_artifact, respond_approval,
     read_memory_page, run_step, scan_pipeline, save_embedding_settings, search_memory_pages,
     store_provider_key, write_artifact, ApprovalRegistry, RunCancellation,
@@ -104,6 +106,8 @@ pub fn run() {
             get_latest_handoff,
             check_feature_spec_drift,
             init_team_config,
+            get_git_branch,
+            get_working_diff,
             commands::is_git_repo,
             close_project_lsp,])
         .run(tauri::generate_context!())

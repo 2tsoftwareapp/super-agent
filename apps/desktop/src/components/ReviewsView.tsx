@@ -18,7 +18,13 @@ const DEFAULT_CHECKLIST: ChecklistSignOffItem[] = [
   { label: "Unit & regression tests cover the change", checked: false },
 ];
 
-export function ReviewsView({ projectRoot }: { projectRoot: string | null }) {
+export function ReviewsView({
+  projectRoot,
+  onFixWithAgent,
+}: {
+  projectRoot: string | null;
+  onFixWithAgent: (prompt: string) => void;
+}) {
   const toast = useAppToast();
   const [forge, setForge] = useState<ForgeInfo | null>(null);
   const [prs, setPrs] = useState<PullRequestSummary[]>([]);
@@ -73,6 +79,20 @@ export function ReviewsView({ projectRoot }: { projectRoot: string | null }) {
     () => parsedFiles.find((f) => f.path === activeFile) ?? parsedFiles[0] ?? null,
     [parsedFiles, activeFile],
   );
+
+  const currentUser = forge?.authenticated_user?.toLowerCase() ?? "";
+  const myPrs = useMemo(
+    () => prs.filter((p) => currentUser && p.author.toLowerCase() === currentUser),
+    [prs, currentUser],
+  );
+  const needsReviewPrs = useMemo(
+    () => prs.filter((p) => !currentUser || p.author.toLowerCase() !== currentUser),
+    [prs, currentUser],
+  );
+  const contextualRole =
+    detail && currentUser && detail.summary.author.toLowerCase() === currentUser
+      ? "Author"
+      : "Reviewer";
 
   const addDraft = () => {
     if (!composerLine || !composerText.trim()) return;
@@ -151,17 +171,38 @@ export function ReviewsView({ projectRoot }: { projectRoot: string | null }) {
               No open pull requests found.
             </div>
           )}
-          {prs.map((pr) => (
-            <button
-              key={pr.number}
-              type="button"
-              className={`sa-subnav-row${selectedPr === pr.number ? " active" : ""}`}
-              onClick={() => setSelectedPr(pr.number)}
-            >
-              <span className="sa-subnav-title">#{pr.number} {pr.title}</span>
-              <span className="sa-subnav-sub">@{pr.author} · {pr.is_draft ? "Draft" : pr.review_decision}</span>
-            </button>
-          ))}
+          {needsReviewPrs.length > 0 && (
+            <>
+              <div className="sa-nav-label"><span>Needs my review</span><span>{needsReviewPrs.length}</span></div>
+              {needsReviewPrs.map((pr) => (
+                <button
+                  key={pr.number}
+                  type="button"
+                  className={`sa-subnav-row${selectedPr === pr.number ? " active" : ""}`}
+                  onClick={() => setSelectedPr(pr.number)}
+                >
+                  <span className="sa-subnav-title">#{pr.number} {pr.title}</span>
+                  <span className="sa-subnav-sub">@{pr.author} · {pr.is_draft ? "Draft" : pr.review_decision}</span>
+                </button>
+              ))}
+            </>
+          )}
+          {myPrs.length > 0 && (
+            <>
+              <div className="sa-nav-label" style={{ marginTop: 10 }}><span>My open PRs</span><span>{myPrs.length}</span></div>
+              {myPrs.map((pr) => (
+                <button
+                  key={pr.number}
+                  type="button"
+                  className={`sa-subnav-row${selectedPr === pr.number ? " active" : ""}`}
+                  onClick={() => setSelectedPr(pr.number)}
+                >
+                  <span className="sa-subnav-title">#{pr.number} {pr.title}</span>
+                  <span className="sa-subnav-sub">@{pr.author} · {pr.is_draft ? "Draft" : pr.review_decision}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       </aside>
 
@@ -170,7 +211,10 @@ export function ReviewsView({ projectRoot }: { projectRoot: string | null }) {
           <>
             <div className="sa-pr-head">
               <div>
-                <Text type="body" weight="semibold">#{detail.summary.number} · {detail.summary.title}</Text>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Text type="body" weight="semibold">#{detail.summary.number} · {detail.summary.title}</Text>
+                  <span className="sa-chip">Role: {contextualRole}</span>
+                </div>
                 <div className="sa-subnav-sub">
                   @{detail.summary.author} · {detail.summary.base_ref} ← {detail.summary.head_ref}
                   {detail.linked_spec ? ` · Spec: ${detail.linked_spec}` : ""}
@@ -245,6 +289,25 @@ export function ReviewsView({ projectRoot }: { projectRoot: string | null }) {
                   </div>
                 </div>
               )}
+
+              {detail.comments.map((c) => (
+                <div key={c.id} className="sa-thread">
+                  <div className="sa-settings-group-head">
+                    <span className="sa-setting-name">@{c.author}</span>
+                    <Button
+                      label="Fix with Agent"
+                      size="sm"
+                      variant="primary"
+                      clickAction={() =>
+                        onFixWithAgent(
+                          `Address review comment from @${c.author} on PR #${detail.summary.number}${c.path ? ` (${c.path}${c.line ? `:${c.line}` : ""})` : ""}:\n\n> ${c.body}`,
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="sa-setting-desc">{c.body}</div>
+                </div>
+              ))}
 
               {drafts.map((d, i) => (
                 <div key={i} className="sa-thread draft">
