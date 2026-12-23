@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { layoutGraphNodes } from "../lib/graphLayout";
+import { useAppToast } from "../lib/toast";
+import type { KnowledgeGraph, KnowledgeNodeType } from "../types";
+
+const NODE_TYPES: Array<{ id: "ALL" | KnowledgeNodeType; label: string }> = [
+  { id: "ALL", label: "All" },
+  { id: "ADR", label: "ADR" },
+  { id: "SPEC", label: "Spec" },
+  { id: "GOTCHA", label: "Gotcha" },
+  { id: "POLICY", label: "Policy" },
+  { id: "HANDOFF", label: "Handoff" },
+];
+
+export function KnowledgeView({
+  projectRoot,
+  onOpenLocalMemory,
+}: {
+  projectRoot: string | null;
+  onOpenLocalMemory: () => void;
+}) {
+  const toast = useAppToast();
+  const [graph, setGraph] = useState<KnowledgeGraph>({ nodes: [], edges: [] });
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | KnowledgeNodeType>("ALL");
+  const [displayMode, setDisplayMode] = useState<"graph" | "doc">("graph");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [showPromote, setShowPromote] = useState(false);
+  const [promoteTitle, setPromoteTitle] = useState("");
+  const [promoteSlug, setPromoteSlug] = useState("");
+  const [promoteBody, setPromoteBody] = useState("");
+
+  const refreshGraph = useCallback(async () => {
+    if (!projectRoot) return;
+    try {
+      const result = await invoke<KnowledgeGraph>("search_knowledge_graph", {
+        projectRoot,
+        query,
+        nodeType: typeFilter === "ALL" ? null : typeFilter,
+        minScore: 0.15,
+      });
+      setGraph(result);
+      setSelectedId((prev) =>
+        prev && result.nodes.some((n) => n.id === prev) ? prev : result.nodes[0]?.id ?? null,
+      );
+    } catch (e) {
+      toast.error("Knowledge graph load failed", String(e));
+    }
+  }, [projectRoot, query, typeFilter, toast]);
+
+  useEffect(() => {
+    void refreshGraph();
+  }, [refreshGraph]);
+
+  const positions = useMemo(
+    () => layoutGraphNodes(graph.nodes.map((n) => n.id)),
+    [graph.nodes],
+  );
+
+  const selectedNode = useMemo(
+    () => graph.nodes.find((n) => n.id === selectedId) ?? graph.nodes[0] ?? null,
+    [graph.nodes, selectedId],
+  );
+
+  const selectedEdges = useMemo(
+    () =>
+      selectedNode
+        ? graph.edges.filter((e) => e.from === selectedNode.id || e.to === selectedNode.id)
+        : [],
+    [graph.edges, selectedNode],
+  );
+
+  const handleInitTeamConfig = async () => {
+    if (!projectRoot) return;
+    try {
+      const created = await invoke<string[]>("init_team_config", { projectRoot });
+      toast.success(
+        "Team Config Ready",
+        created.length > 0 ? `Created ${created.join(", ")}` : ".super-agent/ already initialized",
+      );
+      void refreshGraph();
+    } catch (e) {
+      toast.error("Init failed", String(e));
+    }
+  };
+
+  const handlePromote = async () => {
+    if (!projectRoot || !promoteTitle.trim() || !promoteSlug.trim()) return;
+    try {
+      const path = await invoke<string>("promote_to_team_memory", {
+        projectRoot,
+        category: "decisions",
+        slug: promoteSlug.trim(),
+        title: promoteTitle.trim(),
+        body: promoteBody.trim() || promoteTitle.trim(),
+      });
+      toast.success("Promoted to Team Memory", path);
+      setShowPromote(false);
+      setPromoteTitle("");
+      setPromoteSlug("");
+      setPromoteBody("");
+      void refreshGraph();
+    } catch (e) {
+      toast.error("Promote failed", String(e));
+    }
+  };
+
+  if (!projectRoot) {
+    return (
+      <div className="sa-phase-placeholder">
+        <div className="sa-settings-inner">
+          <Text type="large" weight="semibold">Knowledge Base · Graph + Vector</Text>
+          <Text type="supporting" color="secondary">Open a repository in Work to index .super-agent/memory/ and specs/.</Text>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sa-settings-shell">
+      <aside className="sa-subnav" aria-label="Matched knowledge nodes">
+        <div className="sa-subnav-head">
+          <Text type="body" weight="semibold">Knowledge</Text>
+          <Button label="Promote" size="sm" variant="primary" clickAction={() => setShowPromote((v) => !v)} />
+        </div>
+        <div className="sa-subnav-group">
+          <div className="sa-subnav-sub" style={{ padding: "4px 10px 8px" }}>
+            {graph.nodes.length} nodes · {graph.edges.length} edges
+          </div>
+          {graph.nodes.length === 0 && (
+            <div style={{ padding: "8px 10px", display: "flex", flexDirection: "column", gap: 8 }}>
+              <span className="sa-subnav-sub">No .super-agent/ memory or specs indexed yet.</span>
+              <Button label="Init Team Config" size="sm" variant="secondary" clickAction={() => void handleInitTeamConfig()} />
+            </div>
+          )}
+          {graph.nodes.map((node) => (
+            <button
+              key={node.id}
+              type="button"
+              className={`sa-subnav-row${selectedNode?.id === node.id ? " active" : ""}`}
+              onClick={() => setSelectedId(node.id)}
+            >
+              <span className="sa-subnav-title">{node.title}</span>
+              <span className="sa-subnav-sub">
+                {node.node_type} · {node.score.toFixed(2)} sim
+              </span>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      <main className="sa-reviews-center">
+        <div className="sa-kb-toolbar">
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              className="sa-kb-input"
+              aria-label="Search knowledge graph"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search semantic vector or entity (e.g. oauth, ADR, constitution, gotcha)..."
+            />
+            <button
+              type="button"
+              className={`sa-file-pill${displayMode === "graph" ? " active" : ""}`}
+              onClick={() => setDisplayMode("graph")}
+            >
+              Graph
+            </button>
+            <button
+              type="button"
+              className={`sa-file-pill${displayMode === "doc" ? " active" : ""}`}
+              onClick={() => setDisplayMode("doc")}
+            >
+              Markdown
+            </button>
+            <Button label="Local Memory" size="sm" variant="secondary" clickAction={onOpenLocalMemory} />
+          </div>
+
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            {NODE_TYPES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`sa-file-pill${typeFilter === t.id ? " active" : ""}`}
+                onClick={() => setTypeFilter(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {showPromote && (
+          <div className="sa-promote-box">
+            <div className="sa-settings-group-head">
+              <Text type="body" weight="semibold">Promote Note to .super-agent/memory/decisions/</Text>
+              <Button label="Cancel" size="sm" variant="secondary" clickAction={() => setShowPromote(false)} />
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                className="sa-kb-input"
+                placeholder="Slug (e.g. adr-004-caching)"
+                value={promoteSlug}
+                onChange={(e) => setPromoteSlug(e.target.value)}
+              />
+              <input
+                className="sa-kb-input"
+                placeholder="Title (e.g. ADR-004: Caching Policy)"
+                value={promoteTitle}
+                onChange={(e) => setPromoteTitle(e.target.value)}
+              />
+            </div>
+            <textarea
+              className="sa-textarea"
+              placeholder="Markdown decision or gotcha..."
+              value={promoteBody}
+              onChange={(e) => setPromoteBody(e.target.value)}
+            />
+            <div>
+              <Button label="Save Markdown to Repo" size="sm" variant="primary" clickAction={() => void handlePromote()} />
+            </div>
+          </div>
+        )}
+
+        {displayMode === "graph" ? (
+          <div className="sa-graph-canvas">
+            <svg
+              className="sa-graph-svg"
+              viewBox="0 0 760 440"
+              style={{ transform: `scale(${zoom})` }}
+              aria-label="Knowledge Graph"
+            >
+              {graph.edges.map((edge, idx) => {
+                const a = positions[edge.from];
+                const b = positions[edge.to];
+                if (!a || !b) return null;
+                const x1 = a.x + a.width / 2;
+                const y1 = a.y + a.height / 2;
+                const x2 = b.x + b.width / 2;
+                const y2 = b.y + b.height / 2;
+                const hi = selectedNode && (edge.from === selectedNode.id || edge.to === selectedNode.id);
+                return (
+                  <g key={idx}>
+                    <line x1={x1} y1={y1} x2={x2} y2={y2} className={`sa-g-edge${hi ? " hi" : ""}`} />
+                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className="sa-g-edge-label">
+                      {edge.relation}
+                    </text>
+                  </g>
+                );
+              })}
+              {graph.nodes.map((node) => {
+                const pos = positions[node.id];
+                if (!pos) return null;
+                const selected = selectedNode?.id === node.id;
+                return (
+                  <g
+                    key={node.id}
+                    className={`sa-g-node${selected ? " selected" : ""}`}
+                    onClick={() => setSelectedId(node.id)}
+                  >
+                    <rect x={pos.x} y={pos.y} width={pos.width} height={pos.height} rx={9} />
+                    <text x={pos.x + 10} y={pos.y + 17} className="sa-g-node-type">
+                      {node.node_type} · {node.score.toFixed(2)}
+                    </text>
+                    <text x={pos.x + 10} y={pos.y + 33} className="sa-g-node-title">
+                      {node.title.slice(0, 18)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+            <div className="sa-graph-zoom">
+              <Button label="+" size="sm" variant="secondary" clickAction={() => setZoom((z) => Math.min(1.4, z + 0.1))} />
+              <Button label="−" size="sm" variant="secondary" clickAction={() => setZoom((z) => Math.max(0.7, z - 0.1))} />
+              <Button label="Fit" size="sm" variant="secondary" clickAction={() => setZoom(1)} />
+            </div>
+          </div>
+        ) : (
+          <div className="sa-settings-main">
+            {selectedNode ? (
+              <div className="sa-settings-inner">
+                <div className="sa-settings-group-head">
+                  <Text type="large" weight="semibold">{selectedNode.title}</Text>
+                  <span className="sa-chip">{selectedNode.node_type}</span>
+                </div>
+                <span className="sa-setting-desc sa-mono">{selectedNode.rel_path}</span>
+                <pre className="sa-code-pre">{selectedNode.body}</pre>
+              </div>
+            ) : (
+              <Text type="supporting" color="secondary">Select a node to read its Markdown.</Text>
+            )}
+          </div>
+        )}
+      </main>
+
+      <aside className="sa-review-inspector">
+        <div className="sa-subnav-head">
+          <Text type="body" weight="semibold">Node Inspector</Text>
+        </div>
+        <div className="sa-subnav-group" style={{ padding: 14, gap: 12 }}>
+          {selectedNode ? (
+            <>
+              <div className="sa-settings-group-head">
+                <Text type="body" weight="semibold">{selectedNode.title}</Text>
+                <span className="sa-chip">{selectedNode.node_type}</span>
+              </div>
+              <div className="sa-setting-desc sa-mono">{selectedNode.rel_path}</div>
+              <div className="sa-setting-desc">{selectedNode.summary}</div>
+              <div className="sa-subnav-sub" style={{ marginTop: 6 }}>1-hop Relations ({selectedEdges.length})</div>
+              {selectedEdges.map((e, i) => (
+                <div key={i} className="sa-setting-desc sa-mono">
+                  {e.relation} → {e.from === selectedNode.id ? e.to : e.from}
+                </div>
+              ))}
+              <Button label="Open Markdown" size="sm" variant="primary" clickAction={() => setDisplayMode("doc")} />
+            </>
+          ) : (
+            <div className="sa-subnav-sub">Select a node in the graph to inspect its relations.</div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

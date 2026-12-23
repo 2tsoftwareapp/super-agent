@@ -1,0 +1,26 @@
+id: team-handoff-sync
+name: Team Handoff & Memory Sync
+version: 1
+description: Capture git diff, completed/open tasks, technical decisions (ADRs), and write a file-per-item handoff brief for async teammates.
+presets:
+  default:
+    - snapshot
+    - synthesize
+    - review_gate
+steps:
+  - id: snapshot
+    label: Capture Diff & Tasks
+    kind: agent
+    skill: codebase-navigator
+    agent_profile: handoff
+    workspace: current
+  - id: synthesize
+    label: Write Handoff & ADRs
+    kind: agent
+    skill: team-handoff
+    agent_profile: handoff
+    workspace: current
+  - id: review_gate
+    label: Confirm & Commit Handoff
+    kind: human_gate
+    require_distinct_reviewer: false

@@ -17,7 +17,7 @@ import type {
   WorktreeInfo,
 } from "../types";
 
-type SettingsSection = "acp" | "providers" | "mcp" | "forge" | "guards" | "workflows";
+type SettingsSection = "acp" | "providers" | "mcp" | "forge" | "guards" | "knowledge" | "workflows";
 
 export function SettingsView({
   projectRoot,
@@ -101,12 +101,18 @@ export function SettingsView({
     { value: "disabled", label: "Disabled", sub: "Run directly on current checkout" },
   ];
 
+  const kbBackendOptions: SelectOption[] = [
+    { value: "local", label: "Embedded Local Graph (SQLite)", sub: "Zero-server · Vector + Graph + FTS5" },
+    { value: "neo4j", label: "External Neo4j (Bolt + Vector)", sub: "Shared team Neo4j instance" },
+  ];
+
   const navItems: Array<{ id: SettingsSection; title: string; sub: string }> = [
     { id: "acp", title: "ACP Agents & Profiles", sub: "Claude, Codex, Gemini, Built-in" },
     { id: "providers", title: "Providers & Embeddings", sub: "API keys & vector model" },
     { id: "mcp", title: "MCP Servers", sub: `Built-in + ${externalMcp.length} external` },
     { id: "forge", title: "GitHub & GitLab Forge", sub: forgeInfo ? `${forgeInfo.kind} · ${worktrees.length} worktree(s)` : "gh / glab CLI" },
     { id: "guards", title: "Guards, Gates & Worktrees", sub: "Host Guard, CODEOWNERS, cache" },
+    { id: "knowledge", title: "Knowledge Graph & Vector", sub: config?.knowledge?.backend === "neo4j" ? "Neo4j Bolt" : "Embedded Local Graph" },
     { id: "workflows", title: "Skills & YAML Workflows", sub: `${skills.length} skills · ${workflows.length} workflows` },
   ];
 
@@ -428,6 +434,82 @@ export function SettingsView({
                           guards: { ...config.guards, share_build_cache: e.target.checked },
                         };
                         void persistConfig(next, "Updated build cache sharing");
+                      }}
+                    />
+                    <span className="sa-slider" />
+                  </label>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {section === "knowledge" && config && (
+          <div className="sa-settings-inner">
+            <VStack gap={1}>
+              <Text type="large" weight="semibold">Knowledge Graph & Vector Index</Text>
+              <Text type="supporting" size="sm" color="secondary">
+                Indexes Git-first Markdown (.super-agent/memory/ and specs/) into a local entity graph with cosine vector search, or connects to an external Neo4j Bolt URI.
+              </Text>
+            </VStack>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">Storage & Retrieval</Text>
+              <div className="sa-settings-surface">
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Graph + Vector Backend</span>
+                    <span className="sa-setting-desc">Zero-server local graph by default, or point to a shared Neo4j instance.</span>
+                  </div>
+                  <CustomSelect
+                    ariaLabel="Knowledge graph backend"
+                    value={config.knowledge.backend}
+                    options={kbBackendOptions}
+                    onChange={(backend) => {
+                      const next: AgentsConfig = {
+                        ...config,
+                        knowledge: { ...config.knowledge, backend },
+                      };
+                      void persistConfig(next, `Knowledge backend: ${backend}`);
+                    }}
+                  />
+                </div>
+                {config.knowledge.backend === "neo4j" && (
+                  <div className="sa-setting-row">
+                    <div className="sa-setting-meta">
+                      <span className="sa-setting-name">Neo4j Bolt URI</span>
+                      <span className="sa-setting-desc">Credentials stay in machine-local storage.</span>
+                    </div>
+                    <input
+                      className="sa-kb-input sa-mono"
+                      style={{ width: 220 }}
+                      placeholder="bolt://localhost:7687"
+                      value={config.knowledge.neo4j_uri ?? ""}
+                      onChange={(e) => {
+                        const next: AgentsConfig = {
+                          ...config,
+                          knowledge: { ...config.knowledge, neo4j_uri: e.target.value || null },
+                        };
+                        setConfig(next);
+                      }}
+                      onBlur={() => void persistConfig(config, "Saved Neo4j URI")}
+                    />
+                  </div>
+                )}
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Auto-index on git pull</span>
+                    <span className="sa-setting-desc">Rebuild nodes, edges, and vector chunks whenever HEAD advances.</span>
+                  </div>
+                  <label className="sa-switch">
+                    <input
+                      type="checkbox"
+                      checked={config.knowledge.auto_index_on_pull}
+                      onChange={(e) => {
+                        const next: AgentsConfig = {
+                          ...config,
+                          knowledge: { ...config.knowledge, auto_index_on_pull: e.target.checked },
+                        };
+                        void persistConfig(next, "Updated auto-index on git pull");
                       }}
                     />
                     <span className="sa-slider" />

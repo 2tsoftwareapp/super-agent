@@ -85,10 +85,11 @@ fn default_source() -> WorkflowSource {
     WorkflowSource::BuiltIn
 }
 
-const BUILTIN_WORKFLOWS: [&str; 3] = [
+const BUILTIN_WORKFLOWS: [&str; 4] = [
     include_str!("../workflows/feature-delivery.yaml"),
     include_str!("../workflows/bugfix-triage.yaml"),
     include_str!("../workflows/pr-review-assist.yaml"),
+    include_str!("../workflows/team-handoff-sync.yaml"),
 ];
 
 pub fn parse_workflow_yaml(raw: &str, source: WorkflowSource) -> Result<WorkflowDef, WorkflowError> {
@@ -173,10 +174,11 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn loads_builtin_feature_delivery_bugfix_and_pr_review() {
+    fn loads_all_four_builtin_core_workflows() {
         let reg = WorkflowRegistry::load(None);
-        assert_eq!(reg.list().len(), 3);
+        assert_eq!(reg.list().len(), 4);
         assert!(reg.get("pr-review-assist").is_some());
+        assert!(reg.get("team-handoff-sync").is_some());
         let fd = reg.get("feature-delivery").unwrap();
         assert!(fd.presets.contains_key("full"));
         assert!(fd.presets.contains_key("lite"));
@@ -197,7 +199,7 @@ mod tests {
         .unwrap();
 
         let reg = WorkflowRegistry::load(Some(dir.path()));
-        assert_eq!(reg.list().len(), 4);
+        assert_eq!(reg.list().len(), 5);
         assert_eq!(reg.get("hotfix").unwrap().source, WorkflowSource::Repo);
     }
 

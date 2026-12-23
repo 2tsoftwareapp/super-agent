@@ -75,11 +75,44 @@ impl Default for GuardPreferences {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnowledgePreferences {
+    #[serde(default = "default_kb_backend")]
+    pub backend: String,
+    #[serde(default)]
+    pub neo4j_uri: Option<String>,
+    #[serde(default = "default_true")]
+    pub auto_index_on_pull: bool,
+    #[serde(default = "default_similarity_pct")]
+    pub similarity_threshold_pct: u32,
+}
+
+fn default_kb_backend() -> String {
+    "local".into()
+}
+
+fn default_similarity_pct() -> u32 {
+    72
+}
+
+impl Default for KnowledgePreferences {
+    fn default() -> Self {
+        Self {
+            backend: default_kb_backend(),
+            neo4j_uri: None,
+            auto_index_on_pull: true,
+            similarity_threshold_pct: default_similarity_pct(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentsConfig {
     pub agents: Vec<AcpAgentEntry>,
     pub profiles: BTreeMap<String, RoleProfileTarget>,
     #[serde(default)]
     pub guards: GuardPreferences,
+    #[serde(default)]
+    pub knowledge: KnowledgePreferences,
 }
 
 impl Default for AgentsConfig {
@@ -122,6 +155,7 @@ impl Default for AgentsConfig {
             agents: default_agents(),
             profiles,
             guards: GuardPreferences::default(),
+            knowledge: KnowledgePreferences::default(),
         }
     }
 }

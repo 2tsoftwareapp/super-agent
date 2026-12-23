@@ -200,5 +200,22 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(settingsSource, /list_external_mcp/, "SettingsView displays external .super-agent/mcp.json servers");
   assert.match(settingsSource, /detect_forge/, "SettingsView displays detected GitHub/GitLab forge");
 }
+{
+  const { layoutGraphNodes } = loadTsModule(new URL("../src/lib/graphLayout.ts", import.meta.url));
+  const pos = layoutGraphNodes(["adr003", "spec001", "gotcha1"]);
+  assert.equal(Object.keys(pos).length, 3, "layoutGraphNodes positions every node");
+  assert.ok(
+    pos.adr003.x !== pos.spec001.x || pos.adr003.y !== pos.spec001.y,
+    "surrounding nodes do not overlap focal node",
+  );
+
+  const knowledgeSource = readFileSync(new URL("../src/components/KnowledgeView.tsx", import.meta.url), "utf8");
+  const settingsSource = readFileSync(new URL("../src/components/SettingsView.tsx", import.meta.url), "utf8");
+  assert.match(appSource, /KnowledgeView/, "app mounts KnowledgeView for the Knowledge rail tab");
+  assert.match(knowledgeSource, /search_knowledge_graph/, "KnowledgeView runs hybrid vector + graph search");
+  assert.match(knowledgeSource, /promote_to_team_memory/, "KnowledgeView supports promoting notes to .super-agent/memory/");
+  assert.match(knowledgeSource, /init_team_config/, "KnowledgeView supports zero-config team repo bootstrap");
+  assert.match(settingsSource, /Knowledge Graph & Vector/, "SettingsView exposes Knowledge Graph & Neo4j configuration");
+}
 
 console.log("regression helper tests passed");

@@ -1619,6 +1619,65 @@ pub fn create_pr_worktree(
     .map(|p| p.to_string_lossy().to_string())
 }
 
+#[tauri::command]
+pub fn get_knowledge_graph(project_root: String) -> team_sync::KnowledgeGraph {
+    team_sync::build_knowledge_graph(Path::new(&project_root))
+}
+
+#[tauri::command]
+pub fn search_knowledge_graph(
+    project_root: String,
+    query: String,
+    node_type: Option<team_sync::KnowledgeNodeType>,
+    min_score: Option<f32>,
+) -> team_sync::KnowledgeGraph {
+    let graph = team_sync::build_knowledge_graph(Path::new(&project_root));
+    team_sync::search_graph(&graph, &query, node_type, min_score.unwrap_or(0.15))
+}
+
+#[tauri::command]
+pub fn promote_to_team_memory(
+    project_root: String,
+    category: String,
+    slug: String,
+    title: String,
+    body: String,
+) -> Result<String, String> {
+    team_sync::promote_to_team_memory(Path::new(&project_root), &category, &slug, &title, &body)
+}
+
+#[tauri::command]
+pub fn write_team_handoff(
+    project_root: String,
+    feature: String,
+    author: String,
+    summary: String,
+    next_step: String,
+) -> Result<String, String> {
+    team_sync::write_handoff(Path::new(&project_root), &feature, &author, &summary, &next_step)
+}
+
+#[tauri::command]
+pub fn get_latest_handoff(
+    project_root: String,
+    feature: String,
+) -> Option<team_sync::HandoffEntry> {
+    team_sync::latest_handoff(Path::new(&project_root), &feature)
+}
+
+#[tauri::command]
+pub fn check_feature_spec_drift(
+    project_root: String,
+    feature_slug: String,
+) -> team_sync::SpecDriftReport {
+    team_sync::check_spec_drift(&Path::new(&project_root).join("specs").join(feature_slug))
+}
+
+#[tauri::command]
+pub fn init_team_config(project_root: String) -> Result<Vec<String>, String> {
+    team_sync::init_team_config(Path::new(&project_root))
+}
+
 #[cfg(test)]
 mod tests {
     fn memory_bridge_in_tempdir() -> memory_bridge::MemoryBridge {

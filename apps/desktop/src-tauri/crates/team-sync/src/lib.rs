@@ -2,15 +2,25 @@
 //! and on-demand Git Worktree isolation.
 
 pub mod codeowners;
+pub mod continuity;
 pub mod forge;
+pub mod knowledge;
 pub mod worktree;
 
 pub use codeowners::{is_distinct_reviewer, load_codeowners, owners_for_path, parse_codeowners, CodeownersRule};
+pub use continuity::{
+    check_spec_drift, init_team_config, latest_handoff, parse_claimed_tasks, write_handoff,
+    ClaimedTask, HandoffEntry, SpecDriftReport,
+};
 pub use forge::{
     detect_forge, format_review_body_with_checklist, get_pull_request_detail, list_pull_requests,
     parse_github_pr_list_json, parse_gitlab_mr_list_json, parse_remote_url, submit_pr_review,
     ChecklistSignOffItem, DraftInlineComment, ForgeInfo, ForgeKind, PrCommentThread,
     PullRequestDetail, PullRequestSummary, ReviewVerdict,
+};
+pub use knowledge::{
+    build_knowledge_graph, promote_to_team_memory, search_graph, KnowledgeEdge, KnowledgeGraph,
+    KnowledgeNode, KnowledgeNodeType,
 };
 pub use worktree::{
     create_worktree, list_worktrees, parse_worktree_porcelain, remove_worktree,
@@ -125,5 +135,73 @@ mod tests {
         remove_worktree(root, &wt).unwrap();
         let listed_after = list_worktrees(root).unwrap();
         assert_eq!(listed_after.len(), 1);
+    }
+
+    #[test]
+    fn knowledge_graph_builds_nodes_edges_and_ranks_hybrid_vector_search() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(".super-agent/memory/decisions")).unwrap();
+        fs::create_dir_all(root.join("specs/001-oauth-login")).unwrap();
+        fs::write(root.join(".super-agent/constitution.md"), "# Team Constitution\nAll auth calls require audit logs.\n").unwrap();
+        fs::write(
+            root.join(".super-agent/memory/decisions/ADR-003-oauth.md"),
+            "# ADR-003 OAuth Audit\nGoverns 001-oauth-login and derives from constitution.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("specs/001-oauth-login/spec.md"),
+            "# Spec 001 OAuth Login\nImplements PKCE and refresh retry.\n",
+        )
+        .unwrap();
+
+        let graph = build_knowledge_graph(root);
+        assert_eq!(graph.nodes.len(), 3);
+        assert!(graph.edges.iter().any(|e| e.relation == "GOVERNS"));
+
+        let hits = search_graph(&graph, "oauth audit", None, 0.2);
+        assert!(!hits.nodes.is_empty());
+        assert_eq!(hits.nodes[0].node_type, KnowledgeNodeType::Adr);
+
+        let promoted = promote_to_team_memory(root, "gotchas", "samesite-cookie", "SameSite Cookie", "Use Lax for Safari.").unwrap();
+        assert_eq!(promoted, ".super-agent/memory/gotchas/samesite-cookie.md");
+        assert!(root.join(&promoted).is_file());
+    }
+
+    #[test]
+    fn continuity_locks_task_claiming_spec_drift_handoff_and_idempotent_init() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        let tasks = parse_claimed_tasks(
+            "- [x] T001 [owner:@linh] PKCE flow\n- [ ] T004 [owner:@nam] [wip] Refresh retry\n- [ ] T005 Integration tests\n",
+        );
+        assert_eq!(tasks.len(), 3);
+        assert_eq!(tasks[0].owner.as_deref(), Some("@linh"));
+        assert_eq!(tasks[1].status, "in_progress");
+        assert_eq!(tasks[2].owner, None);
+
+        // Spec drift check
+        let feat = root.join("specs/001-oauth");
+        fs::create_dir_all(&feat).unwrap();
+        fs::write(feat.join("spec.md"), "# Spec v1\n").unwrap();
+        let v1_hash = check_spec_drift(&feat).spec_sha256.unwrap();
+        fs::write(feat.join("plan.md"), format!("---\nsource_spec_sha256: {v1_hash}\n---\n# Plan\n")).unwrap();
+        assert!(!check_spec_drift(&feat).drifted);
+        fs::write(feat.join("spec.md"), "# Spec v2 changed!\n").unwrap();
+        assert!(check_spec_drift(&feat).drifted);
+
+        // Handoff write + latest read
+        let h_path = write_handoff(root, "001-oauth", "linh", "Done T001-T003", "Start T004").unwrap();
+        assert!(root.join(&h_path).is_file());
+        let latest = latest_handoff(root, "001-oauth").unwrap();
+        assert_eq!(latest.author, "linh");
+        assert!(latest.content.contains("Start T004"));
+
+        // Idempotent init_team_config
+        let first = init_team_config(root).unwrap();
+        assert_eq!(first.len(), 2);
+        let second = init_team_config(root).unwrap();
+        assert!(second.is_empty());
     }
 }

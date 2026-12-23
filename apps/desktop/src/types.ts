@@ -60,10 +60,18 @@ export interface GuardPreferences {
   share_build_cache: boolean;
 }
 
+export interface KnowledgePreferences {
+  backend: string;
+  neo4j_uri: string | null;
+  auto_index_on_pull: boolean;
+  similarity_threshold_pct: number;
+}
+
 export interface AgentsConfig {
   agents: AcpAgentEntry[];
   profiles: Record<string, RoleProfileTarget>;
   guards: GuardPreferences;
+  knowledge: KnowledgePreferences;
 }
 
 export interface HandshakeResult {
@@ -180,4 +188,42 @@ export interface WorktreeInfo {
   head: string;
   branch: string | null;
   is_main: boolean;
+}
+
+export type KnowledgeNodeType = "ADR" | "SPEC" | "GOTCHA" | "POLICY" | "HANDOFF" | "DOC";
+
+export interface KnowledgeNode {
+  id: string;
+  title: string;
+  node_type: KnowledgeNodeType;
+  rel_path: string;
+  summary: string;
+  body: string;
+  sha256: string;
+  score: number;
+}
+
+export interface KnowledgeEdge {
+  from: string;
+  to: string;
+  relation: string;
+}
+
+export interface KnowledgeGraph {
+  nodes: KnowledgeNode[];
+  edges: KnowledgeEdge[];
+}
+
+export interface SpecDriftReport {
+  drifted: boolean;
+  spec_sha256: string | null;
+  plan_recorded_sha256: string | null;
+  tasks_recorded_sha256: string | null;
+}
+
+export interface HandoffEntry {
+  rel_path: string;
+  feature: string;
+  author: string;
+  content: string;
 }

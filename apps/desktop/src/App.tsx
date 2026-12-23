@@ -10,6 +10,7 @@ import { Sidebar } from "./components/Sidebar";
 import { ActivityRail } from "./components/ActivityRail";
 import { SettingsView } from "./components/SettingsView";
 import { ReviewsView } from "./components/ReviewsView";
+import { KnowledgeView } from "./components/KnowledgeView";
 import { ChatPanel } from "./components/ChatPanel";
 import { ArtifactPanel } from "./components/ArtifactPanel";
 import { ProviderSetup } from "./components/ProviderSetup";
@@ -218,22 +219,10 @@ export function App() {
           {activeView === "reviews" && <ReviewsView projectRoot={projectRoot} />}
 
           {activeView === "knowledge" && (
-            <div className="sa-phase-placeholder">
-              <div className="sa-settings-inner">
-                <h2>Knowledge Base · Graph + Vector (Phase 3)</h2>
-                <p>Interactive Neo4j-style Knowledge Graph and Vector search over .super-agent/memory/ arrive in Phase 3.</p>
-                <div style={{ display: "flex", gap: 8 }}>
-                  {projectRoot && (
-                    <button type="button" className="sa-btn-primary" onClick={() => setShowMemory(true)}>
-                      Open Local Project Memory
-                    </button>
-                  )}
-                  <button type="button" className="sa-btn-secondary" onClick={() => setActiveView("work")}>
-                    Back to Work
-                  </button>
-                </div>
-              </div>
-            </div>
+            <KnowledgeView
+              projectRoot={projectRoot}
+              onOpenLocalMemory={() => setShowMemory(true)}
+            />
           )}
 
           {activeView === "settings" && (
