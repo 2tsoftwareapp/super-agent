@@ -1,0 +1,338 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { parseUnifiedDiff } from "../lib/diffParser";
+import { useAppToast } from "../lib/toast";
+import type {
+  ChecklistSignOffItem,
+  DraftInlineComment,
+  ForgeInfo,
+  PullRequestDetail,
+  PullRequestSummary,
+} from "../types";
+
+const DEFAULT_CHECKLIST: ChecklistSignOffItem[] = [
+  { label: "Matches acceptance criteria in linked spec.md", checked: false },
+  { label: "Complies with .super-agent/constitution.md", checked: false },
+  { label: "Unit & regression tests cover the change", checked: false },
+];
+
+export function ReviewsView({ projectRoot }: { projectRoot: string | null }) {
+  const toast = useAppToast();
+  const [forge, setForge] = useState<ForgeInfo | null>(null);
+  const [prs, setPrs] = useState<PullRequestSummary[]>([]);
+  const [selectedPr, setSelectedPr] = useState<number | null>(null);
+  const [detail, setDetail] = useState<PullRequestDetail | null>(null);
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<"reviewer" | "checklist">("reviewer");
+  const [drafts, setDrafts] = useState<DraftInlineComment[]>([]);
+  const [composerLine, setComposerLine] = useState<{ path: string; line: number } | null>(null);
+  const [composerText, setComposerText] = useState("");
+  const [checklist, setChecklist] = useState<ChecklistSignOffItem[]>(DEFAULT_CHECKLIST);
+  const [reviewSummary, setReviewSummary] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadPrs = useCallback(async () => {
+    if (!projectRoot) return;
+    setLoading(true);
+    try {
+      const info = await invoke<ForgeInfo>("detect_forge", { projectRoot });
+      setForge(info);
+      const list = await invoke<PullRequestSummary[]>("list_pull_requests", { projectRoot });
+      setPrs(list);
+      if (list.length > 0 && selectedPr === null) {
+        setSelectedPr(list[0].number);
+      }
+    } catch (e) {
+      toast.error("Forge sync failed", String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectRoot, selectedPr, toast]);
+
+  useEffect(() => {
+    void loadPrs();
+  }, [loadPrs]);
+
+  useEffect(() => {
+    if (!projectRoot || selectedPr === null) return;
+    invoke<PullRequestDetail>("get_pull_request_detail", { projectRoot, number: selectedPr })
+      .then((d) => {
+        setDetail(d);
+        setActiveFile(d.changed_files[0] ?? null);
+        setDrafts([]);
+        setComposerLine(null);
+      })
+      .catch((e) => toast.error("Failed to load PR detail", String(e)));
+  }, [projectRoot, selectedPr, toast]);
+
+  const parsedFiles = useMemo(() => (detail ? parseUnifiedDiff(detail.diff) : []), [detail]);
+  const visibleFile = useMemo(
+    () => parsedFiles.find((f) => f.path === activeFile) ?? parsedFiles[0] ?? null,
+    [parsedFiles, activeFile],
+  );
+
+  const addDraft = () => {
+    if (!composerLine || !composerText.trim()) return;
+    setDrafts((prev) => [
+      ...prev,
+      { path: composerLine.path, line: composerLine.line, body: composerText.trim() },
+    ]);
+    setComposerText("");
+    setComposerLine(null);
+    toast.success("Draft added", `Pending review comment on line ${composerLine.line}`);
+  };
+
+  const submitReview = async (verdict: "comment" | "approve" | "request_changes") => {
+    if (!projectRoot || selectedPr === null) return;
+    setSubmitting(true);
+    try {
+      await invoke("submit_pr_review", {
+        projectRoot,
+        number: selectedPr,
+        verdict,
+        summary: reviewSummary,
+        drafts,
+        checklist,
+      });
+      toast.success("Review submitted", `Posted ${verdict} to PR #${selectedPr}`);
+      setDrafts([]);
+      setReviewSummary("");
+    } catch (e) {
+      toast.error("Submit review failed", String(e));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const checkoutWorktree = async () => {
+    if (!projectRoot || !detail) return;
+    try {
+      const wtPath = await invoke<string>("create_pr_worktree", {
+        projectRoot,
+        slug: `pr-${detail.summary.number}`,
+        branchName: `review/pr-${detail.summary.number}`,
+        baseRef: detail.summary.head_ref || null,
+      });
+      toast.success("Worktree ready", wtPath);
+    } catch (e) {
+      toast.error("Worktree failed", String(e));
+    }
+  };
+
+  if (!projectRoot) {
+    return (
+      <div className="sa-phase-placeholder">
+        <div className="sa-settings-inner">
+          <Text type="large" weight="semibold">Team PR / MR Reviews</Text>
+          <Text type="supporting" color="secondary">Open a GitHub or GitLab repository in Work to load pull requests.</Text>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sa-settings-shell">
+      <aside className="sa-subnav" aria-label="Pull Requests">
+        <div className="sa-subnav-head">
+          <Text type="body" weight="semibold">Reviews</Text>
+          <Button label={loading ? "..." : "Sync"} size="sm" variant="secondary" clickAction={() => void loadPrs()} />
+        </div>
+        <div className="sa-subnav-group">
+          {forge && (
+            <div className="sa-subnav-sub" style={{ padding: "4px 10px 8px" }}>
+              {forge.kind.toUpperCase()} · {forge.owner}/{forge.repo}
+            </div>
+          )}
+          {prs.length === 0 && (
+            <div className="sa-subnav-sub" style={{ padding: "8px 10px" }}>
+              No open pull requests found.
+            </div>
+          )}
+          {prs.map((pr) => (
+            <button
+              key={pr.number}
+              type="button"
+              className={`sa-subnav-row${selectedPr === pr.number ? " active" : ""}`}
+              onClick={() => setSelectedPr(pr.number)}
+            >
+              <span className="sa-subnav-title">#{pr.number} {pr.title}</span>
+              <span className="sa-subnav-sub">@{pr.author} · {pr.is_draft ? "Draft" : pr.review_decision}</span>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      <main className="sa-reviews-center">
+        {detail ? (
+          <>
+            <div className="sa-pr-head">
+              <div>
+                <Text type="body" weight="semibold">#{detail.summary.number} · {detail.summary.title}</Text>
+                <div className="sa-subnav-sub">
+                  @{detail.summary.author} · {detail.summary.base_ref} ← {detail.summary.head_ref}
+                  {detail.linked_spec ? ` · Spec: ${detail.linked_spec}` : ""}
+                </div>
+              </div>
+              <Button label="Checkout Worktree" size="sm" variant="secondary" clickAction={() => void checkoutWorktree()} />
+            </div>
+
+            <div className="sa-file-strip" role="tablist" aria-label="Changed files">
+              {parsedFiles.map((f) => (
+                <button
+                  key={f.path}
+                  type="button"
+                  className={`sa-file-pill${visibleFile?.path === f.path ? " active" : ""}`}
+                  onClick={() => setActiveFile(f.path)}
+                >
+                  <span>{f.path}</span>
+                  <span style={{ color: "#34d399" }}>+{f.additions}</span>
+                  <span style={{ color: "#f43f5e" }}>-{f.deletions}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="sa-diff-stage">
+              {visibleFile ? (
+                <div className="sa-diff-card">
+                  <div className="sa-diff-head">
+                    <span>{visibleFile.path}</span>
+                    <span>Click + on a line to add a draft comment</span>
+                  </div>
+                  {visibleFile.lines.map((line, idx) => (
+                    <div key={idx} className={`sa-diff-row ${line.kind}`}>
+                      <span className="sa-diff-ln">{line.oldLine ?? ""}</span>
+                      <span className="sa-diff-ln">{line.newLine ?? ""}</span>
+                      {line.newLine !== null ? (
+                        <button
+                          type="button"
+                          className="sa-diff-add"
+                          aria-label={`Comment on line ${line.newLine}`}
+                          onClick={() => setComposerLine({ path: visibleFile.path, line: line.newLine! })}
+                        >
+                          +
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <span className="sa-diff-sign">
+                        {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
+                      </span>
+                      <span className="sa-diff-text">{line.text}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="sa-subnav-sub">No diff content available for this PR.</div>
+              )}
+
+              {composerLine && (
+                <div className="sa-thread draft">
+                  <div className="sa-settings-group-head">
+                    <Text type="body" weight="semibold">Draft comment · {composerLine.path}:{composerLine.line}</Text>
+                    <Button label="Cancel" size="sm" variant="secondary" clickAction={() => setComposerLine(null)} />
+                  </div>
+                  <textarea
+                    className="sa-textarea"
+                    value={composerText}
+                    onChange={(e) => setComposerText(e.target.value)}
+                    placeholder="Write inline review comment (held in local draft batch until submitted)..."
+                  />
+                  <div>
+                    <Button label="Add to Review Batch" size="sm" variant="primary" clickAction={addDraft} />
+                  </div>
+                </div>
+              )}
+
+              {drafts.map((d, i) => (
+                <div key={i} className="sa-thread draft">
+                  <div className="sa-settings-group-head">
+                    <span className="sa-chip">Draft · {d.path}:{d.line}</span>
+                    <Button
+                      label="Discard"
+                      size="sm"
+                      variant="secondary"
+                      clickAction={() => setDrafts((prev) => prev.filter((_, idx) => idx !== i))}
+                    />
+                  </div>
+                  <div className="sa-setting-desc">{d.body}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="sa-review-dock">
+              <span className="sa-subnav-sub">
+                {drafts.length} draft comment(s) · Checklist {checklist.filter((c) => c.checked).length}/{checklist.length} (PR Review Body)
+              </span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <Button label="Comment" size="sm" variant="secondary" isLoading={submitting} clickAction={() => void submitReview("comment")} />
+                <Button label="Request changes" size="sm" variant="secondary" isLoading={submitting} clickAction={() => void submitReview("request_changes")} />
+                <Button label="Approve PR" size="sm" variant="primary" isLoading={submitting} clickAction={() => void submitReview("approve")} />
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="sa-phase-placeholder">
+            <Text type="supporting" color="secondary">Select a pull request on the left to inspect its diff and checklist.</Text>
+          </div>
+        )}
+      </main>
+
+      <aside className="sa-review-inspector">
+        <div className="sa-subnav-head">
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className={`sa-file-pill${inspectorTab === "reviewer" ? " active" : ""}`}
+              onClick={() => setInspectorTab("reviewer")}
+            >
+              ACP Reviewer
+            </button>
+            <button
+              type="button"
+              className={`sa-file-pill${inspectorTab === "checklist" ? " active" : ""}`}
+              onClick={() => setInspectorTab("checklist")}
+            >
+              Checklist
+            </button>
+          </div>
+        </div>
+        <div className="sa-subnav-group" style={{ padding: 14, gap: 12 }}>
+          {inspectorTab === "reviewer" ? (
+            <>
+              <span className="sa-chip">Skill: team-reviewer · Read-only</span>
+              <textarea
+                className="sa-textarea"
+                value={reviewSummary}
+                onChange={(e) => setReviewSummary(e.target.value)}
+                placeholder="Overall review summary to submit with drafts and checklist sign-off..."
+              />
+            </>
+          ) : (
+            <>
+              <div className="sa-subnav-sub">
+                Sign-off is saved to the PR Review Body on GitHub/GitLab (no reverse commits).
+              </div>
+              {checklist.map((item, idx) => (
+                <label key={item.label} className="sa-check-row">
+                  <input
+                    type="checkbox"
+                    checked={item.checked}
+                    onChange={(e) =>
+                      setChecklist((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, checked: e.target.checked } : it)),
+                      )
+                    }
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

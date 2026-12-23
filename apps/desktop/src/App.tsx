@@ -9,6 +9,7 @@ import { PanelRightOpen } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { ActivityRail } from "./components/ActivityRail";
 import { SettingsView } from "./components/SettingsView";
+import { ReviewsView } from "./components/ReviewsView";
 import { ChatPanel } from "./components/ChatPanel";
 import { ArtifactPanel } from "./components/ArtifactPanel";
 import { ProviderSetup } from "./components/ProviderSetup";
@@ -214,19 +215,7 @@ export function App() {
             </AppShell>
           )}
 
-          {activeView === "reviews" && (
-            <div className="sa-phase-placeholder">
-              <div className="sa-settings-inner">
-                <h2>Team PR / MR Reviews (Phase 2)</h2>
-                <p>GitHub &amp; GitLab PR Inbox, Diff Viewer, Draft Inline Comments, and ACP Team Reviewer arrive in Phase 2.</p>
-                <div>
-                  <button type="button" className="sa-btn-primary" onClick={() => setActiveView("work")}>
-                    Back to Work
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+          {activeView === "reviews" && <ReviewsView projectRoot={projectRoot} />}
 
           {activeView === "knowledge" && (
             <div className="sa-phase-placeholder">

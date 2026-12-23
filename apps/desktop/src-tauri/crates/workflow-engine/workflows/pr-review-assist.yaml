@@ -1,0 +1,26 @@
+id: pr-review-assist
+name: PR / MR Review Assist (GitHub & GitLab)
+version: 1
+description: Read-only PR/MR diff review against constitution.md and linked spec.md, generating local draft inline comments for human submission.
+presets:
+  default:
+    - load_pr
+    - review
+    - submit_gate
+steps:
+  - id: load_pr
+    label: Load PR & Spec
+    kind: agent
+    skill: codebase-navigator
+    agent_profile: reviewer
+    workspace: current
+  - id: review
+    label: Analyze & Draft Comments
+    kind: agent
+    skill: team-reviewer
+    agent_profile: reviewer
+    workspace: current
+  - id: submit_gate
+    label: Human Review Submit
+    kind: human_gate
+    require_distinct_reviewer: true

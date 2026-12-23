@@ -1534,6 +1534,91 @@ pub fn list_workflows(project_root: Option<String>) -> Vec<workflow_engine::Work
     workflow_engine::WorkflowRegistry::load(root.as_deref()).list()
 }
 
+#[tauri::command]
+pub fn get_mcp_status() -> super_agent_mcp::BuiltinMcpStatus {
+    super_agent_mcp::BuiltinMcpStatus {
+        running: true,
+        endpoint: "http://127.0.0.1:<ephemeral>/mcp".into(),
+        transport: "Loopback Streamable HTTP + stdio shim".into(),
+        tool_groups: vec![
+            "lsp".into(),
+            "code_search".into(),
+            "memory".into(),
+            "speckit".into(),
+            "forge".into(),
+        ],
+    }
+}
+
+#[tauri::command]
+pub fn list_external_mcp(project_root: Option<String>) -> Vec<super_agent_mcp::ExternalMcpStatus> {
+    let Some(root) = project_root else {
+        return Vec::new();
+    };
+    let entries = super_agent_mcp::load_external_mcp_configs(Path::new(&root));
+    super_agent_mcp::evaluate_external_mcp_status(&entries, |k| {
+        std::env::var(k).ok().filter(|v| !v.trim().is_empty()).is_some()
+    })
+}
+
+#[tauri::command]
+pub fn detect_forge(project_root: String) -> team_sync::ForgeInfo {
+    team_sync::detect_forge(Path::new(&project_root))
+}
+
+#[tauri::command]
+pub fn list_pull_requests(project_root: String) -> Result<Vec<team_sync::PullRequestSummary>, String> {
+    team_sync::list_pull_requests(Path::new(&project_root))
+}
+
+#[tauri::command]
+pub fn get_pull_request_detail(
+    project_root: String,
+    number: u64,
+) -> Result<team_sync::PullRequestDetail, String> {
+    team_sync::get_pull_request_detail(Path::new(&project_root), number)
+}
+
+#[tauri::command]
+pub fn submit_pr_review(
+    project_root: String,
+    number: u64,
+    verdict: team_sync::ReviewVerdict,
+    summary: String,
+    drafts: Vec<team_sync::DraftInlineComment>,
+    checklist: Vec<team_sync::ChecklistSignOffItem>,
+) -> Result<String, String> {
+    team_sync::submit_pr_review(
+        Path::new(&project_root),
+        number,
+        verdict,
+        &summary,
+        &drafts,
+        &checklist,
+    )
+}
+
+#[tauri::command]
+pub fn list_worktrees(project_root: String) -> Result<Vec<team_sync::WorktreeInfo>, String> {
+    team_sync::list_worktrees(Path::new(&project_root))
+}
+
+#[tauri::command]
+pub fn create_pr_worktree(
+    project_root: String,
+    slug: String,
+    branch_name: String,
+    base_ref: Option<String>,
+) -> Result<String, String> {
+    team_sync::create_worktree(
+        Path::new(&project_root),
+        &slug,
+        &branch_name,
+        base_ref.as_deref(),
+    )
+    .map(|p| p.to_string_lossy().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     fn memory_bridge_in_tempdir() -> memory_bridge::MemoryBridge {

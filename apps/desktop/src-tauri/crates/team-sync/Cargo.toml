@@ -1,0 +1,14 @@
+[package]
+name = "team-sync"
+version = "0.1.0"
+edition = "2021"
+description = "GitHub & GitLab Forge adapter (gh/glab CLI), CODEOWNERS, PR Checklist Sign-off, and Git Worktrees"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

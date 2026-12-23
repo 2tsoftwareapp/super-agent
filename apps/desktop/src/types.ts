@@ -106,3 +106,78 @@ export interface WorkflowDef {
   steps: WorkflowStepDef[];
   source: "built-in" | "repo";
 }
+
+export interface BuiltinMcpStatus {
+  running: boolean;
+  endpoint: string;
+  transport: string;
+  tool_groups: string[];
+}
+
+export interface ExternalMcpStatus {
+  name: string;
+  transport: string;
+  policy: "read-auto-write-ask" | "always-ask" | "read-only";
+  missing_env: string[];
+  ready: boolean;
+}
+
+export interface ForgeInfo {
+  kind: "github" | "gitlab" | "unknown";
+  host: string;
+  owner: string;
+  repo: string;
+  cli_available: boolean;
+  authenticated_user: string | null;
+}
+
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  is_draft: boolean;
+  head_ref: string;
+  base_ref: string;
+  url: string;
+  ci_status: string;
+  review_decision: string;
+  forge: "github" | "gitlab" | "unknown";
+}
+
+export interface PrCommentThread {
+  id: string;
+  author: string;
+  body: string;
+  path: string | null;
+  line: number | null;
+  created_at: string;
+  resolved: boolean;
+}
+
+export interface PullRequestDetail {
+  summary: PullRequestSummary;
+  body: string;
+  diff: string;
+  changed_files: string[];
+  comments: PrCommentThread[];
+  linked_spec: string | null;
+}
+
+export interface DraftInlineComment {
+  path: string;
+  line: number;
+  body: string;
+}
+
+export interface ChecklistSignOffItem {
+  label: string;
+  checked: boolean;
+}
+
+export interface WorktreeInfo {
+  path: string;
+  head: string;
+  branch: string | null;
+  is_main: boolean;
+}

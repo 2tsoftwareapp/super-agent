@@ -6,9 +6,18 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { useAppToast } from "../lib/toast";
-import type { AgentsConfig, HandshakeResult, SkillDef, WorkflowDef } from "../types";
+import type {
+  AgentsConfig,
+  BuiltinMcpStatus,
+  ExternalMcpStatus,
+  ForgeInfo,
+  HandshakeResult,
+  SkillDef,
+  WorkflowDef,
+  WorktreeInfo,
+} from "../types";
 
-type SettingsSection = "acp" | "providers" | "guards" | "workflows";
+type SettingsSection = "acp" | "providers" | "mcp" | "forge" | "guards" | "workflows";
 
 export function SettingsView({
   projectRoot,
@@ -22,6 +31,10 @@ export function SettingsView({
   const [config, setConfig] = useState<AgentsConfig | null>(null);
   const [skills, setSkills] = useState<SkillDef[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowDef[]>([]);
+  const [mcpStatus, setMcpStatus] = useState<BuiltinMcpStatus | null>(null);
+  const [externalMcp, setExternalMcp] = useState<ExternalMcpStatus[]>([]);
+  const [forgeInfo, setForgeInfo] = useState<ForgeInfo | null>(null);
+  const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, HandshakeResult>>({});
 
@@ -35,6 +48,20 @@ export function SettingsView({
     invoke<WorkflowDef[]>("list_workflows", { projectRoot })
       .then(setWorkflows)
       .catch(() => {});
+    invoke<BuiltinMcpStatus>("get_mcp_status")
+      .then(setMcpStatus)
+      .catch(() => {});
+    invoke<ExternalMcpStatus[]>("list_external_mcp", { projectRoot })
+      .then(setExternalMcp)
+      .catch(() => {});
+    if (projectRoot) {
+      invoke<ForgeInfo>("detect_forge", { projectRoot })
+        .then(setForgeInfo)
+        .catch(() => {});
+      invoke<WorktreeInfo[]>("list_worktrees", { projectRoot })
+        .then(setWorktrees)
+        .catch(() => {});
+    }
   }, [projectRoot, toast]);
 
   const persistConfig = async (next: AgentsConfig, msg: string) => {
@@ -77,6 +104,8 @@ export function SettingsView({
   const navItems: Array<{ id: SettingsSection; title: string; sub: string }> = [
     { id: "acp", title: "ACP Agents & Profiles", sub: "Claude, Codex, Gemini, Built-in" },
     { id: "providers", title: "Providers & Embeddings", sub: "API keys & vector model" },
+    { id: "mcp", title: "MCP Servers", sub: `Built-in + ${externalMcp.length} external` },
+    { id: "forge", title: "GitHub & GitLab Forge", sub: forgeInfo ? `${forgeInfo.kind} · ${worktrees.length} worktree(s)` : "gh / glab CLI" },
     { id: "guards", title: "Guards, Gates & Worktrees", sub: "Host Guard, CODEOWNERS, cache" },
     { id: "workflows", title: "Skills & YAML Workflows", sub: `${skills.length} skills · ${workflows.length} workflows` },
   ];
@@ -210,6 +239,111 @@ export function SettingsView({
                   </div>
                   <Button label="Open Provider Setup" size="sm" variant="primary" clickAction={onOpenProviderSetup} />
                 </div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {section === "mcp" && (
+          <div className="sa-settings-inner">
+            <VStack gap={1}>
+              <Text type="large" weight="semibold">MCP Servers</Text>
+              <Text type="supporting" size="sm" color="secondary">
+                Injected automatically into ACP sessions. External servers are declared in .super-agent/mcp.json without secrets.
+              </Text>
+            </VStack>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">Built-in Super Agent MCP</Text>
+              <div className="sa-settings-surface">
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">
+                      <span className={`sa-dot ${mcpStatus?.running ? "ok" : "muted"}`} />
+                      <span>{mcpStatus?.transport ?? "Loopback Streamable HTTP"}</span>
+                    </span>
+                    <span className="sa-setting-desc sa-mono">{mcpStatus?.endpoint ?? "127.0.0.1"}</span>
+                  </div>
+                  <HStack gap={1}>
+                    {(mcpStatus?.tool_groups ?? []).map((g) => (
+                      <span key={g} className="sa-chip">{g}</span>
+                    ))}
+                  </HStack>
+                </div>
+              </div>
+            </section>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">External MCP (.super-agent/mcp.json)</Text>
+              <div className="sa-settings-surface">
+                {externalMcp.length === 0 ? (
+                  <div className="sa-setting-row">
+                    <span className="sa-setting-desc">No external MCP servers configured in .super-agent/mcp.json.</span>
+                  </div>
+                ) : (
+                  externalMcp.map((srv) => (
+                    <div key={srv.name} className="sa-setting-row">
+                      <div className="sa-setting-meta">
+                        <span className="sa-setting-name">
+                          <span className={`sa-dot ${srv.ready ? "ok" : "warn"}`} />
+                          <span>{srv.name}</span>
+                        </span>
+                        <span className="sa-setting-desc">
+                          {srv.transport} · policy: {srv.policy}
+                          {srv.missing_env.length > 0 ? ` · missing env: ${srv.missing_env.join(", ")}` : ""}
+                        </span>
+                      </div>
+                      <span className="sa-chip">{srv.ready ? "Ready" : "Missing env"}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {section === "forge" && (
+          <div className="sa-settings-inner">
+            <VStack gap={1}>
+              <Text type="large" weight="semibold">GitHub & GitLab Forge</Text>
+              <Text type="supporting" size="sm" color="secondary">
+                Reuses local gh / glab CLI authentication (including SSO & self-hosted GitLab).
+              </Text>
+            </VStack>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">Detected Remote</Text>
+              <div className="sa-settings-surface">
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">
+                      <span className={`sa-dot ${forgeInfo?.cli_available ? "ok" : "warn"}`} />
+                      <span>{forgeInfo ? `${forgeInfo.kind.toUpperCase()} (${forgeInfo.host || "no remote"})` : "No project opened"}</span>
+                    </span>
+                    <span className="sa-setting-desc">
+                      {forgeInfo?.owner ? `${forgeInfo.owner}/${forgeInfo.repo}` : "Open a Git repository to detect origin"}
+                      {forgeInfo?.authenticated_user ? ` · @${forgeInfo.authenticated_user}` : ""}
+                    </span>
+                  </div>
+                  <span className="sa-chip">{forgeInfo?.cli_available ? "CLI Ready" : "CLI Missing"}</span>
+                </div>
+              </div>
+            </section>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">Active Git Worktrees ({worktrees.length})</Text>
+              <div className="sa-settings-surface">
+                {worktrees.length === 0 ? (
+                  <div className="sa-setting-row">
+                    <span className="sa-setting-desc">No worktrees detected.</span>
+                  </div>
+                ) : (
+                  worktrees.map((wt) => (
+                    <div key={wt.path} className="sa-setting-row">
+                      <div className="sa-setting-meta">
+                        <span className="sa-setting-name sa-mono">{wt.branch ?? "detached"}</span>
+                        <span className="sa-setting-desc sa-mono">{wt.path}</span>
+                      </div>
+                      <span className="sa-chip">{wt.is_main ? "Main" : "Worktree"}</span>
+                    </div>
+                  ))
+                )}
               </div>
             </section>
           </div>

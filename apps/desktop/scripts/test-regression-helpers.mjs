@@ -169,5 +169,36 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(customSelectSource, /role="listbox"/, "CustomSelect exposes listbox accessibility role");
   assert.match(customSelectSource, /Escape/, "CustomSelect dismisses on Escape");
 }
+{
+  const { parseUnifiedDiff } = loadTsModule(new URL("../src/lib/diffParser.ts", import.meta.url));
+  const sample = [
+    "diff --git a/src/auth/oauth.ts b/src/auth/oauth.ts",
+    "index 111..222 100644",
+    "--- a/src/auth/oauth.ts",
+    "+++ b/src/auth/oauth.ts",
+    "@@ -40,3 +40,4 @@",
+    " export async function refresh(t: string) {",
+    "-  return fetchToken(t);",
+    "+  const next = await fetchTokenWithRetry(t, 2);",
+    "+  return next;",
+    " }",
+  ].join("\n");
+  const files = parseUnifiedDiff(sample);
+  assert.equal(files.length, 1, "parses one file from unified diff");
+  assert.equal(files[0].path, "src/auth/oauth.ts");
+  assert.equal(files[0].additions, 2);
+  assert.equal(files[0].deletions, 1);
+  assert.equal(files[0].lines.find((l) => l.kind === "add").newLine, 41);
+
+  const reviewsSource = readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8");
+  const settingsSource = readFileSync(new URL("../src/components/SettingsView.tsx", import.meta.url), "utf8");
+  assert.match(appSource, /ReviewsView/, "app mounts ReviewsView for the Reviews rail tab");
+  assert.match(reviewsSource, /list_pull_requests/, "ReviewsView loads PRs from team-sync");
+  assert.match(reviewsSource, /submit_pr_review/, "ReviewsView submits batched reviews with checklist sign-off");
+  assert.match(reviewsSource, /create_pr_worktree/, "ReviewsView supports on-demand PR worktree checkout");
+  assert.match(settingsSource, /get_mcp_status/, "SettingsView displays Built-in MCP status");
+  assert.match(settingsSource, /list_external_mcp/, "SettingsView displays external .super-agent/mcp.json servers");
+  assert.match(settingsSource, /detect_forge/, "SettingsView displays detected GitHub/GitLab forge");
+}
 
 console.log("regression helper tests passed");
