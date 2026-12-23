@@ -298,7 +298,7 @@ export function KnowledgeView({
                       {node.node_type} · {node.score.toFixed(2)}
                     </text>
                     <text x={pos.x + 10} y={pos.y + 33} className="sa-g-node-title">
-                      {node.title.slice(0, 18)}
+                      {node.title.length > 20 ? `${node.title.slice(0, 19)}…` : node.title}
                     </text>
                   </g>
                 );

@@ -12,7 +12,7 @@ export interface PositionedNode {
  */
 export function layoutGraphNodes(ids: string[]): Record<string, PositionedNode> {
   const result: Record<string, PositionedNode> = {};
-  const width = 148;
+  const width = 168;
   const height = 46;
   const cx = 380;
   const cy = 220;

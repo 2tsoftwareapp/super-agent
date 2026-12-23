@@ -211,8 +211,8 @@ export function App({
                   />
                 }
               >
-                <HStack height="100%" width="100%" gap={0} style={{ position: "relative" }}>
-                  <StackItem size="fill">
+                <HStack height="100%" width="100%" gap={0} style={{ position: "relative", minWidth: 0, overflow: "hidden" }}>
+                  <StackItem size="fill" style={{ minWidth: 0, overflow: "hidden" }}>
                     <ChatPanel
                       step={activeStep}
                       pipeline={pipeline}

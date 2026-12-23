@@ -131,7 +131,8 @@
 
 /* --- Shell & Activity Rail --- */
 .sa-shell { display: flex; flex: 1; min-height: 0; width: 100%; overflow: hidden; }
-.sa-shell-body { flex: 1; min-width: 0; height: 100%; display: flex; }
+.sa-shell-body { flex: 1; min-width: 0; height: 100%; display: flex; overflow: hidden; }
+.sa-shell-body > * { height: 100% !important; max-height: 100%; min-height: 0; width: 100%; min-width: 0; }
 
 .sa-rail {
   width: 50px; flex-shrink: 0; border-right: 1px solid var(--sa-line-subtle);
@@ -155,10 +156,11 @@
 /* --- Workflow Stepper & Banners --- */
 .sa-stage-bar {
   min-height: 40px; padding: 6px 14px; border-bottom: 1px solid var(--sa-line-subtle);
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  max-width: 100%; overflow: hidden;
 }
-.sa-stage-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.sa-stepper { display: flex; align-items: center; gap: 2px; overflow-x: auto; }
+.sa-stage-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
+.sa-stepper { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
 .sa-step-wrap { display: inline-flex; align-items: center; }
 .sa-step-arrow { color: var(--sa-line-strong); font-size: 11px; margin: 0 2px; }
 .sa-step-btn {
