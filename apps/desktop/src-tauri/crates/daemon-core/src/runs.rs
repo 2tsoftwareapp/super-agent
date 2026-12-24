@@ -414,6 +414,9 @@ impl RunManager {
         };
         for (_, path) in files {
             if let Some(entry) = load_journal_file(&path) {
+                if let Some(max_seq) = entry.events.iter().map(|e| e.seq).max() {
+                    self.events.advance_to(max_seq);
+                }
                 runs.insert(entry.meta.run_id.clone(), entry);
             }
         }

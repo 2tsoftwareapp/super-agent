@@ -119,6 +119,13 @@ impl EventBus {
             .unwrap_or_default()
     }
 
+    /// Ensures future events get a `seq` greater than `seq`. Needed after a restart: persisted runs
+    /// keep their old sequence numbers, and clients subscribe `after_seq` = the max they hydrated,
+    /// so a bus restarting at 1 would have every live event silently dropped as already seen.
+    pub fn advance_to(&self, seq: u64) {
+        self.next_seq.fetch_max(seq.saturating_add(1), Ordering::Relaxed);
+    }
+
     pub fn latest_seq(&self) -> u64 {
         self.next_seq.load(Ordering::Relaxed).saturating_sub(1)
     }
@@ -129,4 +136,20 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod advance_tests {
+    use super::*;
+
+    #[test]
+    fn advance_to_keeps_seq_above_persisted_history() {
+        let bus = EventBus::default();
+        bus.advance_to(4694);
+        assert_eq!(bus.latest_seq(), 4694);
+        let ev = bus.publish("r", DaemonEventKind::StepStream { payload: crate::events::StepStreamPayload::Delta { text: "x".into() } });
+        assert_eq!(ev.seq, 4695);
+        bus.advance_to(10); // never moves backwards
+        assert_eq!(bus.latest_seq(), 4695);
+    }
 }
