@@ -161,7 +161,7 @@ export function Sidebar({
             <PanelLeftOpen size={19.5} strokeWidth={1.75} />
           </button>
         )}
-        <button type="button" className="sa-rail-btn" aria-label="New workflow" title="New workflow" onClick={onNewWorkflow}>
+        <button type="button" className="sa-rail-btn" aria-label="New workflow" title="New workflow" disabled={!projectRoot} onClick={onNewWorkflow}>
           <Plus size={20.5} strokeWidth={1.75} />
         </button>
         <div className="sa-rail-sep" />
@@ -235,7 +235,7 @@ export function Sidebar({
       </div>
 
       <div className="sa-sidebar-actions">
-        <button type="button" className="sa-new-btn" onClick={onNewWorkflow}>
+        <button type="button" className="sa-new-btn" disabled={!projectRoot} title={projectRoot ? undefined : "Open a project first"} onClick={onNewWorkflow}>
           <Plus size={17} strokeWidth={2} />
           <span>New workflow</span>
         </button>

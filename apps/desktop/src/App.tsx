@@ -17,7 +17,7 @@ import { ResizeHandle } from "./components/ResizeHandle";
 
 const SIDEBAR = { def: 304, min: 220, max: 520 };
 const INSPECTOR = { def: 420, min: 340, max: 760 };
-const CENTER_MIN = 420;
+const CENTER_MIN = 520;
 import { chooseProjectDirectory } from "./lib/projectDialog";
 import { useAppToast } from "./lib/toast";
 import type { PipelineState, PrimaryView, PullRequestSummary, StepId } from "./types";

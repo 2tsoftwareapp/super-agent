@@ -146,7 +146,7 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
             />
             <button
               type="button"
-              className="sa-btn-primary sa-btn-sm"
+              className="sa-btn-primary sa-btn-field"
               disabled={!vendor || !key.trim() || busy}
               onClick={() => void save()}
             >

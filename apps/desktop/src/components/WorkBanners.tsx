@@ -50,8 +50,9 @@ export function WorkBanners({
         <div className="sa-banner">
           <div className="sa-banner-text">
             <span className="sa-dot accent" />
-            <span>
-              <strong>Handoff from @{handoff.author}</strong> — <code>{handoff.rel_path}</code>
+            <span className="sa-banner-line">
+              <strong>Handoff from @{handoff.author}</strong>
+              <code title={handoff.rel_path}>{handoff.rel_path}</code>
             </span>
           </div>
           <div className="sa-banner-actions">

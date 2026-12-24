@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -69,6 +69,11 @@ const MODEL_OPTIONS: Record<string, string[]> = {
   openrouter: ["anthropic/claude-sonnet-4.5", "openai/gpt-5", "google/gemini-2.5-pro"],
   gemini: ["gemini-2.5-pro", "gemini-2.5-flash"],
 };
+
+function shortAgentName(agent?: { id: string; display: string }) {
+  if (!agent || agent.id === "builtin") return "Super Agent";
+  return agent.display.replace(/^built-in\s+/i, "").replace(/\s+adapter$/i, "");
+}
 
 function staticModelsFor(providerId: string): string[] {
   return MODEL_OPTIONS[providerId] ?? ["claude-sonnet-4-5"];
@@ -291,6 +296,7 @@ export function ChatPanel({
   const [liveModels, setLiveModels] = useState<Record<string, string[]>>({});
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const context: WorkspaceContext | null = projectRoot ? { projectRoot, featureSlug, step } : null;
   const key = context ? workspaceKey(context.projectRoot, context.featureSlug, context.step) : null;
@@ -363,7 +369,7 @@ export function ChatPanel({
       return;
     }
     invoke<string[]>("list_git_branches", { projectRoot })
-      .then(setBranches)
+      .then((list) => setBranches(Array.isArray(list) ? list : []))
       .catch(() => setBranches([]));
   }, [projectRoot, branch]);
 
@@ -459,6 +465,13 @@ export function ChatPanel({
       void unlistenApproval.then((fn) => fn());
     };
   }, [onStepDone]);
+
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 208)}px`;
+  }, [input]);
 
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ behavior: "auto" });
@@ -596,7 +609,7 @@ export function ChatPanel({
   const blocks = groupMessages(messages);
   const StepIcon = STEP_ICONS[step];
   const stepLabel = STEPS.find((s) => s.id === step)?.label ?? step;
-  const agentName = acpAgents.find((a) => a.id === acpAgentId)?.display ?? "Super Agent";
+  const agentName = shortAgentName(acpAgents.find((a) => a.id === acpAgentId));
   const canSend = ready && !!input.trim() && !gateBlocked && !anyRunning;
 
   return (
@@ -734,6 +747,7 @@ export function ChatPanel({
 
           <div className="sa-composer">
             <textarea
+              ref={inputRef}
               value={input}
               rows={2}
               onChange={(e) => setInput(e.target.value)}

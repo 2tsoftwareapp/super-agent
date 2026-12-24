@@ -367,7 +367,6 @@ export function SettingsView({
                   </div>
                   <input
                     className="sa-kb-input sa-mono"
-                    style={{ flex: "0 0 253px", width: 253 }}
                     value={embedModel}
                     onChange={(e) => setEmbedModel(e.target.value)}
                     onBlur={() => {
@@ -535,7 +534,6 @@ export function SettingsView({
                   </div>
                   <input
                     className="sa-kb-input sa-mono"
-                    style={{ flex: "0 0 253px", width: 253 }}
                     placeholder="https://gitlab.company.com"
                     value={forgePrefs.gitlab_host ?? ""}
                     onChange={(e) => {
@@ -761,7 +759,6 @@ export function SettingsView({
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <input
                         className="sa-kb-input sa-mono"
-                        style={{ flex: "0 0 230px", width: 230 }}
                         placeholder="bolt://localhost:7687"
                         value={config.knowledge.neo4j_uri ?? ""}
                         onChange={(e) => {
