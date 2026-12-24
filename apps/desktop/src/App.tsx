@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { PanelRightOpen } from "lucide-react";
-import { TopBar } from "./components/TopBar";
-import { ActivityRail } from "./components/ActivityRail";
+import { WorkspaceHeader } from "./components/WorkspaceHeader";
 import { CommandPalette } from "./components/CommandPalette";
 import { Sidebar } from "./components/Sidebar";
 import { ChatPanel } from "./components/ChatPanel";
@@ -13,6 +11,13 @@ import { ReviewsView } from "./components/ReviewsView";
 import { KnowledgeView } from "./components/KnowledgeView";
 import { SettingsView } from "./components/SettingsView";
 import { addRecent, getLastProject } from "./lib/recents";
+import { useRepoInfo } from "./lib/repoInfo";
+import { useColumnWidth, useWindowWidth } from "./lib/useColumnWidth";
+import { ResizeHandle } from "./components/ResizeHandle";
+
+const SIDEBAR = { def: 304, min: 220, max: 520 };
+const INSPECTOR = { def: 420, min: 340, max: 760 };
+const CENTER_MIN = 420;
 import { chooseProjectDirectory } from "./lib/projectDialog";
 import { useAppToast } from "./lib/toast";
 import type { PipelineState, PrimaryView, PullRequestSummary, StepId } from "./types";
@@ -49,6 +54,37 @@ export function App({
   const [artifactCollapsed, setArtifactCollapsed] = useState(
     () => localStorage.getItem("super-agent-artifact-collapsed") === "1",
   );
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem("super-agent-sidebar-collapsed") === "1",
+  );
+  const repo = useRepoInfo(projectRoot);
+  const [sidebarPref, setSidebarPref] = useColumnWidth("super-agent-sidebar-width", SIDEBAR.def);
+  const [inspectorPref, setInspectorPref] = useColumnWidth("super-agent-inspector-width", INSPECTOR.def);
+  const windowWidth = useWindowWidth();
+  const sidebarVisible = !sidebarCollapsed && activeView === "work";
+  const inspectorVisible = activeView === "work" && !artifactCollapsed;
+  // Keep the chat column usable: shrink side columns when the window gets narrow.
+  const railWidth = sidebarVisible ? 0 : 52;
+  const inspectorWidth = inspectorVisible
+    ? Math.min(inspectorPref, Math.max(INSPECTOR.min, windowWidth - railWidth - (sidebarVisible ? SIDEBAR.min : 0) - CENTER_MIN))
+    : 0;
+  const sidebarWidth = Math.min(
+    sidebarPref,
+    Math.max(SIDEBAR.min, windowWidth - inspectorWidth - CENTER_MIN),
+  );
+  const sidebarMax = Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, windowWidth - inspectorWidth - CENTER_MIN));
+  const inspectorMax = Math.min(
+    INSPECTOR.max,
+    Math.max(INSPECTOR.min, windowWidth - railWidth - (sidebarVisible ? sidebarWidth : 0) - CENTER_MIN),
+  );
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      localStorage.setItem("super-agent-sidebar-collapsed", prev ? "0" : "1");
+      return !prev;
+    });
+  }, []);
 
   const toggleTheme = useCallback(() => {
     const next = themeMode === "dark" ? "light" : "dark";
@@ -125,6 +161,11 @@ export function App({
         setShowCmdPalette((prev) => !prev);
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openProjectPicker();
@@ -152,7 +193,7 @@ export function App({
       window.removeEventListener("keydown", onKeyDown);
       if (chordTimer) window.clearTimeout(chordTimer);
     };
-  }, [openProjectPicker]);
+  }, [openProjectPicker, toggleSidebar]);
 
   useEffect(() => {
     if (!projectRoot) {
@@ -200,93 +241,107 @@ export function App({
     }
   }, [projectRoot, toast]);
 
+  const startNewWorkflow = () => {
+    setActiveView("work");
+    setActiveStep("specify");
+    setInjectedPrompt({ id: Date.now(), text: "Specify a new feature: " });
+  };
+
   return (
     <>
       <div className="sa-app-frame">
-        <TopBar
+        <Sidebar
           projectRoot={projectRoot}
+          repo={repo}
+          onOpenProject={openProject}
+          onPickProject={() => void openProjectPicker()}
+          pipeline={pipeline}
+          activeFeature={activeFeature}
+          onSelectFeature={setActiveFeature}
+          onOpenMemory={() => setShowMemory(true)}
+          onNewWorkflow={startNewWorkflow}
+          activeView={activeView}
+          onSelectView={setActiveView}
+          reviewBadge={openPrCount}
+          collapsed={sidebarCollapsed || activeView !== "work"}
+          width={sidebarWidth}
+          maxWidth={sidebarMax}
+          defaultWidth={SIDEBAR.def}
+          minWidth={SIDEBAR.min}
+          onResize={setSidebarPref}
+          onToggleCollapsed={toggleSidebar}
           themeMode={themeMode}
           onToggleTheme={toggleTheme}
-          onOpenProject={() => void openProjectPicker()}
           onOpenCommandPalette={() => setShowCmdPalette(true)}
         />
-        <div className="sa-shell">
-          <ActivityRail
-            activeView={activeView}
-            onSelectView={setActiveView}
-            reviewBadge={openPrCount}
-          />
-          <div className="sa-shell-body">
-            {activeView === "work" && (
-              <div className="sa-settings-shell">
-                <Sidebar
+        <div className="sa-shell-body">
+          {activeView === "work" && (
+            <>
+              <div className="sa-center">
+                <WorkspaceHeader
+                  repo={repo}
                   projectRoot={projectRoot}
-                  onOpenProject={openProject}
-                  pipeline={pipeline}
-                  activeFeature={activeFeature}
-                  onSelectFeature={setActiveFeature}
-                  onOpenMemory={() => setShowMemory(true)}
-                  onNewWorkflow={() => {
-                    setActiveStep("specify");
-                    setInjectedPrompt({ id: Date.now(), text: "Specify a new feature: " });
-                  }}
+                  featureSlug={activeFeature}
+                  step={activeStep}
+                  inspectorOpen={!artifactCollapsed}
+                  onToggleInspector={toggleArtifact}
+                  onOpenCommandPalette={() => setShowCmdPalette(true)}
                 />
-                <div className="sa-center">
-                  <ChatPanel
+                <ChatPanel
+                  step={activeStep}
+                  pipeline={pipeline}
+                  onSelectStep={setActiveStep}
+                  projectRoot={projectRoot}
+                  featureSlug={activeFeature}
+                  repoLabel={repo.label}
+                  branch={repo.branch}
+                  onBranchChanged={repo.reloadBranch}
+                  injectedPrompt={injectedPrompt}
+                  onStepDone={handleStepDone}
+                  onOpenProject={openProjectPicker}
+                  onOpenSetup={() => setShowSetup(true)}
+                />
+              </div>
+              {!artifactCollapsed && (
+                <aside className="sa-inspector" style={{ width: inspectorWidth }}>
+                  <ResizeHandle
+                    edge="left"
+                    label="Resize inspector"
+                    width={inspectorWidth}
+                    min={INSPECTOR.min}
+                    max={inspectorMax}
+                    defaultWidth={INSPECTOR.def}
+                    onChange={setInspectorPref}
+                  />
+                  <WorkInspector
                     step={activeStep}
-                    pipeline={pipeline}
-                    onSelectStep={setActiveStep}
                     projectRoot={projectRoot}
                     featureSlug={activeFeature}
-                    injectedPrompt={injectedPrompt}
-                    onStepDone={handleStepDone}
-                    onOpenProject={openProjectPicker}
-                    onOpenSetup={() => setShowSetup(true)}
+                    refreshToken={refreshToken}
+                    checklists={activeChecklists}
+                    onCollapse={toggleArtifact}
+                    onOpenReviews={() => setActiveView("reviews")}
                   />
-                </div>
-                {artifactCollapsed ? (
-                  <div style={{ width: 40, borderLeft: "1px solid var(--sa-line-subtle)", display: "flex", justifyContent: "center", paddingTop: 8 }}>
-                    <button
-                      type="button"
-                      className="sa-btn-ghost sa-btn-sm"
-                      aria-label="Expand artifact panel"
-                      onClick={toggleArtifact}
-                    >
-                      <PanelRightOpen size={14} />
-                    </button>
-                  </div>
-                ) : (
-                  <aside className="sa-inspector">
-                    <WorkInspector
-                      step={activeStep}
-                      projectRoot={projectRoot}
-                      featureSlug={activeFeature}
-                      refreshToken={refreshToken}
-                      checklists={activeChecklists}
-                      onCollapse={toggleArtifact}
-                      onOpenReviews={() => setActiveView("reviews")}
-                    />
-                  </aside>
-                )}
-              </div>
-            )}
-            {activeView === "reviews" && (
-              <ReviewsView projectRoot={projectRoot} onFixWithAgent={sendPromptToWork} />
-            )}
-            {activeView === "knowledge" && (
-              <KnowledgeView
-                projectRoot={projectRoot}
-                onOpenLocalMemory={() => setShowMemory(true)}
-                onCiteInChat={sendPromptToWork}
-              />
-            )}
-            {activeView === "settings" && (
-              <SettingsView
-                projectRoot={projectRoot}
-                onOpenProviderSetup={() => setShowSetup(true)}
-              />
-            )}
-          </div>
+                </aside>
+              )}
+            </>
+          )}
+          {activeView === "reviews" && (
+            <ReviewsView projectRoot={projectRoot} onFixWithAgent={sendPromptToWork} />
+          )}
+          {activeView === "knowledge" && (
+            <KnowledgeView
+              projectRoot={projectRoot}
+              onOpenLocalMemory={() => setShowMemory(true)}
+              onCiteInChat={sendPromptToWork}
+            />
+          )}
+          {activeView === "settings" && (
+            <SettingsView
+              projectRoot={projectRoot}
+              onOpenProviderSetup={() => setShowSetup(true)}
+            />
+          )}
         </div>
       </div>
 

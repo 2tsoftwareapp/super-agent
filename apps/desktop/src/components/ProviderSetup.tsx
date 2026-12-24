@@ -113,11 +113,11 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="sa-modal-dialog" style={{ width: 580 }}>
+      <div className="sa-modal-dialog" style={{ width: 667 }}>
         <div className="sa-subnav-head" style={{ padding: "0 16px" }}>
           <span className="sa-subnav-head-title">Connect a provider</span>
           <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={onClose} aria-label="Close">
-            <X size={14} />
+            <X size={16} />
           </button>
         </div>
 
@@ -221,7 +221,7 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
                     aria-label={`Remove ${v.display} key`}
                     onClick={() => void remove(v.id, v.display)}
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={16} />
                   </button>
                 </div>
               ))}

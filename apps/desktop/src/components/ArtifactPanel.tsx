@@ -205,66 +205,71 @@ export function ArtifactPanel({
 
   return (
     <div className="sa-inspector-body">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span className="sa-mono sa-subnav-sub" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-          {displayPath || "Artifact"}
-        </span>
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+      <div className="sa-art-head">
+        <div className="sa-art-pathrow">
+          <span className="sa-art-path sa-mono" title={displayPath || "Artifact"}>
+            {displayPath || "Artifact"}
+          </span>
+          <div className="sa-art-actions">
+            {editing && dirty && (
+              <button
+                type="button"
+                className="sa-btn-primary sa-btn-sm"
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            )}
+            {content !== null && (
+              <>
+                <button
+                  type="button"
+                  className="sa-icon-btn"
+                  aria-label="Copy content"
+                  title="Copy content"
+                  onClick={() => void copyContent()}
+                >
+                  {copied ? <Check size={15} /> : <Copy size={15} />}
+                </button>
+                {!isChecklist && (
+                  <button
+                    type="button"
+                    className="sa-icon-btn"
+                    aria-label={editing ? "Preview" : "Edit"}
+                    title={editing ? "Preview" : "Edit"}
+                    onClick={() => setEditing((v) => !v)}
+                  >
+                    {editing ? <Eye size={15} /> : <Pencil size={15} />}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <div className="sa-art-pills" role="tablist" aria-label="Artifact files">
           {artifactTabs.map((tab) => (
             <button
               key={tab.rel}
               type="button"
+              role="tab"
+              aria-selected={rel === tab.rel}
               className={`sa-file-pill${rel === tab.rel ? " active" : ""}`}
-              style={{ padding: "2px 7px", fontSize: 11 }}
               onClick={() => setRel(tab.rel)}
             >
               {tab.label}
             </button>
           ))}
-          {content !== null && (
-            <>
-              <button
-                type="button"
-                className="sa-btn-ghost sa-btn-sm"
-                style={{ padding: "0 5px" }}
-                aria-label="Copy content"
-                onClick={() => void copyContent()}
-              >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-              </button>
-              {!isChecklist && (
-                <button
-                  type="button"
-                  className="sa-btn-ghost sa-btn-sm"
-                  style={{ padding: "0 5px" }}
-                  aria-label={editing ? "Preview" : "Edit"}
-                  onClick={() => setEditing((v) => !v)}
-                >
-                  {editing ? <Eye size={13} /> : <Pencil size={13} />}
-                </button>
-              )}
-            </>
-          )}
-          {editing && dirty && (
-            <button
-              type="button"
-              className="sa-btn-primary sa-btn-sm"
-              disabled={saving}
-              onClick={() => void save()}
-            >
-              {saving ? "..." : "Save"}
-            </button>
-          )}
         </div>
       </div>
 
       {!projectRoot ? (
-        <div className="sa-subnav-sub">Open a repository to view specs, plans, tasks, and checklists.</div>
+        <div className="sa-empty-note">Open a repository to view specs, plans, tasks, and checklists.</div>
       ) : content !== null && isChecklist ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span className="sa-status-inline">
-              <ClipboardCheck size={14} /> Reviewer checklist
+              <ClipboardCheck size={16} /> Reviewer checklist
             </span>
             <span className="sa-mono sa-subnav-sub">{checkedCount}/{checkItems.length}</span>
           </div>
@@ -314,11 +319,11 @@ export function ArtifactPanel({
       ) : content !== null ? (
         <SimpleMarkdown>{stripMarkdownComments(content)}</SimpleMarkdown>
       ) : error ? (
-        <div className="sa-subnav-sub">
-          {rel} doesn&apos;t exist yet — run the corresponding workflow step to generate it.
+        <div className="sa-empty-note">
+          <strong className="sa-mono">{rel}</strong> doesn&apos;t exist yet — run the corresponding workflow step to generate it.
         </div>
       ) : (
-        <div className="sa-subnav-sub">Loading artifact…</div>
+        <div className="sa-empty-note">Loading artifact…</div>
       )}
     </div>
   );

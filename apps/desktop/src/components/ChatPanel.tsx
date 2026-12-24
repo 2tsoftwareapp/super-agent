@@ -1,12 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { KeyRound } from "lucide-react";
+import {
+  ArrowUp,
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FilePen,
+  FileSearch,
+  FileText,
+  FolderOpen,
+  GitBranch,
+  KeyRound,
+  Sparkles,
+  Square,
+  Terminal,
+  Wrench,
+  X,
+} from "lucide-react";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 import { WorkflowStepper } from "./WorkflowStepper";
 import { WorkBanners } from "./WorkBanners";
-import { STEPS } from "../lib/steps";
+import { STEPS, STEP_ICONS } from "../lib/steps";
 import type { CatalogEntry } from "../lib/models";
 import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
@@ -83,6 +100,121 @@ const STARTER_PROMPTS: Partial<Record<StepId, string[]>> = {
   ],
 };
 
+interface ToolItem {
+  name: string;
+  summary: string;
+  result?: string;
+  error?: boolean;
+}
+
+type Block =
+  | { kind: "msg"; msg: Msg; idx: number }
+  | { kind: "tools"; items: ToolItem[]; idx: number };
+
+function isToolResult(m: Msg) {
+  return m.role === "system" && (m.variant === "tool" || m.variant === "error") && m.text.includes(" → ");
+}
+
+/** Collapse consecutive tool_start/tool_end messages into grouped tool-call blocks. */
+function groupMessages(messages: Msg[]): Block[] {
+  const blocks: Block[] = [];
+  messages.forEach((m, idx) => {
+    const last = blocks[blocks.length - 1];
+    const isTool = m.role === "system" && m.variant === "tool";
+    if (isTool || (last?.kind === "tools" && isToolResult(m))) {
+      const text = (m as { text: string }).text;
+      const group: Extract<Block, { kind: "tools" }> =
+        last?.kind === "tools" ? last : { kind: "tools", items: [], idx };
+      if (group !== last) blocks.push(group);
+      const arrow = text.indexOf(" → ");
+      if (arrow > -1) {
+        const name = text.slice(0, arrow);
+        const result = text.slice(arrow + 3);
+        const open = [...group.items].reverse().find((it) => it.name === name && it.result === undefined);
+        if (open) {
+          open.result = result;
+          open.error = m.role === "system" && m.variant === "error";
+        } else {
+          group.items.push({ name, summary: "", result, error: m.role === "system" && m.variant === "error" });
+        }
+      } else {
+        const colon = text.indexOf(": ");
+        group.items.push(
+          colon > -1
+            ? { name: text.slice(0, colon), summary: text.slice(colon + 2) }
+            : { name: text, summary: "" },
+        );
+      }
+      return;
+    }
+    blocks.push({ kind: "msg", msg: m, idx });
+  });
+  return blocks;
+}
+
+function toolIcon(name: string) {
+  const n = name.toLowerCase();
+  if (/bash|shell|exec|command|terminal|run/.test(n)) return Terminal;
+  if (/write|edit|patch|create|apply/.test(n)) return FilePen;
+  if (/grep|search|glob|find|list|ls/.test(n)) return FileSearch;
+  if (/read|view|cat|open/.test(n)) return FileText;
+  return Wrench;
+}
+
+function ToolGroup({ items, defaultOpen, live }: { items: ToolItem[]; defaultOpen: boolean; live: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const pending = live && items.some((it) => it.result === undefined);
+  const failed = items.filter((it) => it.error).length;
+  const names = Array.from(new Set(items.map((it) => it.name))).slice(0, 3).join(", ");
+  return (
+    <div className="sa-tools">
+      <button type="button" className="sa-tools-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        <span className="sa-tools-count">
+          {items.length} tool call{items.length === 1 ? "" : "s"}
+        </span>
+        <span className="sa-tools-names sa-mono">{names}</span>
+        {pending && <span className="sa-dot accent pulse" aria-label="running" />}
+        {failed > 0 && <span className="sa-chip danger">{failed} failed</span>}
+      </button>
+      {open && (
+        <div className="sa-tools-list">
+          {items.map((it, i) => {
+            const Icon = toolIcon(it.name);
+            const done = it.result !== undefined;
+            const row = (
+              <>
+                <Icon size={15} strokeWidth={1.75} className="sa-tool-ico" />
+                <span className="sa-tool-name sa-mono">{it.name}</span>
+                <span className="sa-tool-sum sa-mono">{it.summary}</span>
+                <span className="sa-tool-status">
+                  {!done ? (
+                    live ? <span className="sa-dot accent pulse" /> : null
+                  ) : it.error ? (
+                    <X size={15} style={{ color: "var(--sa-danger)" }} />
+                  ) : (
+                    <Check size={15} style={{ color: "var(--sa-ok)" }} />
+                  )}
+                </span>
+              </>
+            );
+            return done && it.result ? (
+              <details key={i} className="sa-tool-row">
+                <summary>{row}</summary>
+                <pre className={`sa-tool-result${it.error ? " error" : ""}`}>{it.result}</pre>
+              </details>
+            ) : (
+              <div key={i} className="sa-tool-row">
+                <div className="sa-tool-line">{row}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ApprovalCard({
   req,
   onAnswer,
@@ -92,7 +224,7 @@ function ApprovalCard({
 }) {
   return (
     <div className="sa-approval">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
         <span className="sa-status-inline">
           <span className="sa-dot warn" />
           <strong style={{ color: "var(--sa-ink-primary)" }}>Permission required · {req.tool}</strong>
@@ -120,6 +252,9 @@ export function ChatPanel({
   pipeline,
   projectRoot,
   featureSlug,
+  repoLabel,
+  branch,
+  onBranchChanged,
   injectedPrompt,
   onSelectStep,
   onStepDone,
@@ -130,6 +265,9 @@ export function ChatPanel({
   pipeline: PipelineState | null;
   projectRoot: string | null;
   featureSlug: string | null;
+  repoLabel: string;
+  branch: string | null;
+  onBranchChanged: () => void;
   injectedPrompt?: { id: number; text: string } | null;
   onSelectStep: (s: StepId) => void;
   onStepDone: (context: WorkspaceContext | null, completedFeatureSlug: string | null) => void;
@@ -202,15 +340,46 @@ export function ChatPanel({
     localStorage.setItem("super-agent-approval-mode", approvalMode);
   }, [approvalMode]);
 
+  const configuredKey = Object.keys(keyStatus)
+    .filter((id) => keyStatus[id])
+    .sort()
+    .join(",");
   useEffect(() => {
-    if (!providerHasKey) return;
-    invoke<CatalogEntry[]>("list_models", { providerId })
-      .then((entries) => {
-        if (providerId === "openrouter") setCatalog(entries);
-        setLiveModels((prev) => ({ ...prev, [providerId]: entries.map((e) => e.id) }));
-      })
-      .catch(() => {});
-  }, [providerId, providerHasKey]);
+    for (const id of configuredKey ? configuredKey.split(",") : []) {
+      invoke<CatalogEntry[]>("list_models", { providerId: id })
+        .then((entries) => {
+          if (id === "openrouter") setCatalog(entries);
+          setLiveModels((prev) => ({ ...prev, [id]: entries.map((e) => e.id) }));
+        })
+        .catch(() => {});
+    }
+  }, [configuredKey]);
+
+  const [branches, setBranches] = useState<string[]>([]);
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  useEffect(() => {
+    if (!projectRoot || !branch) {
+      setBranches([]);
+      return;
+    }
+    invoke<string[]>("list_git_branches", { projectRoot })
+      .then(setBranches)
+      .catch(() => setBranches([]));
+  }, [projectRoot, branch]);
+
+  const switchBranch = async (next: string) => {
+    if (!projectRoot || next === branch) return;
+    setSwitchingBranch(true);
+    try {
+      await invoke<string>("checkout_git_branch", { projectRoot, branch: next });
+      toast.success(`Switched to ${next}`);
+    } catch (e) {
+      toast.error("Could not switch branch", String(e));
+    } finally {
+      onBranchChanged();
+      setSwitchingBranch(false);
+    }
+  };
 
   useEffect(() => {
     if (!projectRoot) {
@@ -375,6 +544,37 @@ export function ChatPanel({
     return items;
   }, [providerId, catalog, modelIds, model]);
 
+  // One picker for provider + model: every model of every connected provider (plus the
+  // active one), each tagged with the provider it belongs to.
+  const providerName = (id: string) =>
+    vendorConfigs.find((v) => v.id === id)?.display ?? PROVIDER_LABELS[id] ?? id;
+  const modelChoices: SelectOption[] = useMemo(() => {
+    const ids = Array.from(
+      new Set([providerId, ...Object.keys(keyStatus).filter((id) => keyStatus[id])]),
+    );
+    const out: SelectOption[] = [];
+    for (const id of ids) {
+      const list =
+        id === providerId
+          ? modelOptions.map((m) => ({ id: m.value, label: m.label, description: m.description }))
+          : (liveModels[id]?.length ? liveModels[id] : staticModelsFor(id)).map((m) => ({
+              id: m,
+              label: m,
+              description: undefined as string | undefined,
+            }));
+      for (const m of list) {
+        out.push({
+          value: `${id}::${m.id}`,
+          label: m.label,
+          sub: [providerName(id), m.description === "custom" ? "custom" : null].filter(Boolean).join(" · "),
+          dot: keyStatus[id] ? "ok" : "muted",
+        });
+      }
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providerId, modelOptions, keyStatus, liveModels, vendorConfigs]);
+
   const acpOptions: SelectOption[] = acpAgents.map((a) => ({
     value: a.id,
     label: a.display,
@@ -388,237 +588,270 @@ export function ChatPanel({
     { value: "full-auto", label: "Full auto", sub: "Trusted workspace only" },
   ];
 
-  const providerOptions: SelectOption[] = (
-    vendorConfigs.length > 0
-      ? vendorConfigs.map((v) => ({ id: v.id, display: v.display }))
-      : Object.keys(PROVIDER_LABELS).map((id) => ({ id, display: PROVIDER_LABELS[id] }))
-  ).map((v) => ({
-    value: v.id,
-    label: v.display,
-    sub: keyStatus[v.id] ? "configured" : "no key",
-    dot: keyStatus[v.id] ? "ok" : "muted",
-  }));
-
   const activeStepWorkspace = Object.values(workspaces).find((ws) =>
     projectRoot ? stepWorkspaceMatches(ws, projectRoot, featureSlug, step) : false,
   );
   const starters = STARTER_PROMPTS[step] ?? [`Run /speckit.${step} for ${featureSlug ?? "the active project"}`];
 
+  const blocks = groupMessages(messages);
+  const StepIcon = STEP_ICONS[step];
+  const stepLabel = STEPS.find((s) => s.id === step)?.label ?? step;
+  const agentName = acpAgents.find((a) => a.id === acpAgentId)?.display ?? "Super Agent";
+  const canSend = ready && !!input.trim() && !gateBlocked && !anyRunning;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", minWidth: 0 }}>
+    <div className="sa-chat">
       <WorkflowStepper projectRoot={projectRoot} activeStep={step} onSelectStep={onSelectStep} />
-      <WorkBanners projectRoot={projectRoot} featureSlug={featureSlug} onResumeHandoff={setInput} />
 
       <div className="sa-stream">
-        <div className="sa-session-meta">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span>
-              ACP session: <code className="sa-mono">{featureSlug ?? "project"}/{step}</code>
-            </span>
-            <span>·</span>
-            <span>{STEP_HINTS[step]}</span>
-            {activeStepWorkspace && activeStepWorkspace.approvals.length > 0 && (
-              <span className="sa-chip warn">approval pending</span>
-            )}
-          </div>
-          {gateBlocked && target && target !== step && (
-            <button
-              type="button"
-              className="sa-btn-secondary sa-btn-sm"
-              aria-label={`Go to ${target}`}
-              onClick={() => onSelectStep(target)}
-            >
-              Go to {STEPS.find((s) => s.id === target)?.label ?? target}
-            </button>
-          )}
-        </div>
+        <div className="sa-stream-inner">
+          <WorkBanners projectRoot={projectRoot} featureSlug={featureSlug} onResumeHandoff={setInput} />
 
-        {messages.length === 0 && approvals.length === 0 ? (
-          <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", gap: 14, maxWidth: 560, alignSelf: "center", width: "100%" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div className="sa-doc-h2">{STEPS.find((s) => s.id === step)?.label ?? step}</div>
-              <div className="sa-setting-desc">{STEP_HINTS[step]}</div>
-            </div>
-            {!projectRoot ? (
-              <div>
-                <button type="button" className="sa-btn-primary sa-btn-sm" onClick={() => void onOpenProject()}>
-                  Open project…
+          {messages.length === 0 && approvals.length === 0 ? (
+            <div className="sa-hero">
+              <div className="sa-hero-icon">
+                <StepIcon size={23} strokeWidth={1.6} />
+              </div>
+              <h1 className="sa-hero-title">{stepLabel}</h1>
+              <p className="sa-hero-sub">
+                {STEP_HINTS[step]}
+                {projectRoot && (
+                  <>
+                    {" "}
+                    in <span className="sa-mono">{repoLabel}</span>
+                  </>
+                )}
+              </p>
+              {!projectRoot ? (
+                <button type="button" className="sa-btn-primary" onClick={() => void onOpenProject()}>
+                  <FolderOpen size={16} /> Open project…
                 </button>
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {starters.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="sa-subnav-row"
-                    style={{ border: "1px solid var(--sa-line-subtle)", padding: "9px 12px" }}
-                    onClick={() => setInput(prompt)}
-                  >
-                    <span style={{ fontSize: 12.5 }}>{prompt}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {messages.map((m: Msg, idx: number) => {
-              if (m.role === "user") {
+              ) : (
+                <div className="sa-starters">
+                  {starters.map((prompt) => (
+                    <button key={prompt} type="button" className="sa-starter" onClick={() => setInput(prompt)}>
+                      <Sparkles size={16} strokeWidth={1.75} />
+                      <span>{prompt}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {blocks.map((b, bi) => {
+                if (b.kind === "tools") {
+                  const isLast = bi === blocks.length - 1;
+                  return (
+                    <ToolGroup
+                      key={`t${b.idx}`}
+                      items={b.items}
+                      defaultOpen={isLast && running}
+                      live={isLast && running}
+                    />
+                  );
+                }
+                const m = b.msg;
+                if (m.role === "user") {
+                  return (
+                    <div key={b.idx} className="sa-msg user">
+                      <SimpleMarkdown>{m.text}</SimpleMarkdown>
+                    </div>
+                  );
+                }
+                if (m.role === "system") {
+                  return (
+                    <div key={b.idx} className={`sa-notice ${m.variant}`}>
+                      <span className="sa-mono">{m.text}</span>
+                    </div>
+                  );
+                }
                 return (
-                  <div key={idx} className="sa-msg user">
+                  <div key={b.idx} className="sa-msg assistant">
+                    <div className="sa-msg-author">
+                      <span className="sa-avatar">
+                        <Sparkles size={12.5} strokeWidth={2} />
+                      </span>
+                      <strong>{agentName}</strong>
+                      <span className="sa-muted">{model}</span>
+                    </div>
                     <SimpleMarkdown>{m.text}</SimpleMarkdown>
                   </div>
                 );
-              }
-              if (m.role === "system") {
-                return (
-                  <div key={idx} className="sa-tool-trace">
-                    <span className="sa-mono" style={{ color: m.variant === "error" ? "var(--sa-danger)" : "var(--sa-ink-secondary)" }}>
-                      {m.text}
-                    </span>
-                  </div>
-                );
-              }
-              return (
-                <div key={idx} className="sa-msg">
-                  <div className="sa-msg-author">
-                    <strong>{acpAgents.find((a) => a.id === acpAgentId)?.display ?? "Super Agent"}</strong>
-                    <span>ACP · {model}</span>
-                  </div>
-                  <SimpleMarkdown>{m.text}</SimpleMarkdown>
+              })}
+              {approvals.map((a) => (
+                <ApprovalCard key={a.approval_id} req={a} onAnswer={answerApproval} />
+              ))}
+              {running && (
+                <div className="sa-status-inline sa-working">
+                  <span className="sa-dot accent pulse" />
+                  <span>Working…</span>
                 </div>
-              );
-            })}
-            {approvals.map((a) => (
-              <ApprovalCard key={a.approval_id} req={a} onAnswer={answerApproval} />
-            ))}
-            {running && (
-              <div className="sa-status-inline">
-                <span className="sa-dot accent" />
-                <span>Running ACP turn…</span>
-              </div>
-            )}
-          </>
-        )}
-        <div ref={streamEndRef} />
+              )}
+            </>
+          )}
+          <div ref={streamEndRef} />
+        </div>
       </div>
 
       <div className="sa-composer-dock">
-        {(gateBlocked || otherRun || failedPrompt) && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, fontSize: 12 }}>
-            <span style={{ color: gateBlocked ? "var(--sa-danger)" : "var(--sa-warn)" }}>
-              {gateBlocked
-                ? `${step} is blocked — ${gate?.reason}`
-                : otherRun
-                  ? `${otherRun.step} is running; output is kept with that step.`
-                  : "Last run failed — restore your prompt below."}
-            </span>
-            {failedPrompt && (
-              <button
-                type="button"
-                className="sa-btn-ghost sa-btn-sm"
-                onClick={() => {
-                  if (!key || !context) return;
-                  updateWorkspace(key, context, (current) => ({ ...current, draft: failedPrompt, failedPrompt: null }));
-                }}
-              >
-                Restore prompt
-              </button>
-            )}
-          </div>
-        )}
+        <div className="sa-composer-col">
+          {(gateBlocked || otherRun || failedPrompt || (activeStepWorkspace && activeStepWorkspace.approvals.length > 0)) && (
+            <div className="sa-composer-notice">
+              <span style={{ color: gateBlocked ? "var(--sa-danger)" : "var(--sa-warn)" }}>
+                {gateBlocked
+                  ? `${step} is blocked — ${gate?.reason}`
+                  : otherRun
+                    ? `${otherRun.step} is running; output is kept with that step.`
+                    : failedPrompt
+                      ? "Last run failed — restore your prompt below."
+                      : "approval pending — answer the request above to continue."}
+              </span>
+              {gateBlocked && target && target !== step && (
+                <button
+                  type="button"
+                  className="sa-btn-secondary sa-btn-sm"
+                  aria-label={`Go to ${target}`}
+                  onClick={() => onSelectStep(target)}
+                >
+                  Go to {STEPS.find((s) => s.id === target)?.label ?? target}
+                </button>
+              )}
+              {failedPrompt && (
+                <button
+                  type="button"
+                  className="sa-btn-ghost sa-btn-sm"
+                  onClick={() => {
+                    if (!key || !context) return;
+                    updateWorkspace(key, context, (current) => ({ ...current, draft: failedPrompt, failedPrompt: null }));
+                  }}
+                >
+                  Restore prompt
+                </button>
+              )}
+            </div>
+          )}
 
-        <div className="sa-composer">
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void run();
+          <div className="sa-composer">
+            <textarea
+              value={input}
+              rows={2}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void run();
+                }
+              }}
+              disabled={!ready || gateBlocked}
+              placeholder={
+                gateBlocked
+                  ? `${step} is blocked — resolve the prerequisite first`
+                  : ready
+                    ? `Ask ${agentName} to work on ${stepLabel.toLowerCase()}…`
+                    : !projectRoot
+                      ? "Open a project to begin"
+                      : `Connect ${PROVIDER_LABELS[providerId] ?? providerId} to run agents`
               }
-            }}
-            disabled={!ready || gateBlocked}
-            placeholder={
-              gateBlocked
-                ? `${step} is blocked — resolve the prerequisite first`
-                : ready
-                  ? `Send instructions to ACP session (${step})… (⌘K for commands)`
-                  : !projectRoot
-                    ? "Open a project to begin"
-                    : `Connect ${PROVIDER_LABELS[providerId] ?? providerId} to run agents`
-            }
-          />
-          <div className="sa-composer-bar">
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <div aria-label="ACP Agent">
+            />
+            <div className="sa-composer-bar">
+              <div className="sa-composer-tools">
+                {acpAgents.length > 1 && (
+                  <div aria-label="ACP Agent">
+                    <CustomSelect
+                      ariaLabel="ACP Agent"
+                      compact
+                      ghost
+                      dropUp
+                      icon={<Bot size={14} />}
+                      title="Agent runtime"
+                      value={acpAgentId}
+                      options={acpOptions}
+                      onChange={(next) => {
+                        setAcpAgentId(next);
+                        localStorage.setItem("super-agent-acp-agent", next);
+                      }}
+                    />
+                  </div>
+                )}
                 <CustomSelect
-                  ariaLabel="ACP Agent"
+                  ariaLabel="Model"
                   compact
+                  ghost
                   dropUp
-                  value={acpAgentId}
-                  options={acpOptions}
+                  hasSearch
+                  title={`${providerName(providerId)} · ${model}`}
+                  value={`${providerId}::${model}`}
+                  options={modelChoices}
                   onChange={(next) => {
-                    setAcpAgentId(next);
-                    localStorage.setItem("super-agent-acp-agent", next);
+                    const at = next.indexOf("::");
+                    if (at < 0) return;
+                    setProviderId(next.slice(0, at));
+                    setModel(next.slice(at + 2));
                   }}
                 />
+                <CustomSelect
+                  ariaLabel="Approval mode"
+                  compact
+                  ghost
+                  dropUp
+                  value={approvalMode}
+                  options={approvalOptions}
+                  onChange={setApprovalMode}
+                />
+                {branch && (
+                  <CustomSelect
+                    ariaLabel="Git branch"
+                    compact
+                    ghost
+                    dropUp
+                    hasSearch={branches.length > 8}
+                    icon={<GitBranch size={14} />}
+                    title={running ? "Stop the run before switching branch" : `Git branch · ${repoLabel}`}
+                    value={branch}
+                    options={(branches.includes(branch) ? branches : [branch, ...branches]).map((b) => ({
+                      value: b,
+                      label: b,
+                    }))}
+                    disabled={running || anyRunning || switchingBranch}
+                    onChange={(next) => void switchBranch(next)}
+                  />
+                )}
               </div>
-              <CustomSelect
-                ariaLabel="Approval mode"
-                compact
-                dropUp
-                value={approvalMode}
-                options={approvalOptions}
-                onChange={setApprovalMode}
-              />
-              <CustomSelect
-                ariaLabel="Provider"
-                compact
-                dropUp
-                value={providerId}
-                options={providerOptions}
-                onChange={(p) => {
-                  setProviderId(p);
-                  setModel(staticModelsFor(p)[0] ?? MODEL_OPTIONS[p]?.[0] ?? "");
-                }}
-              />
-              <CustomSelect
-                ariaLabel="Model"
-                compact
-                dropUp
-                hasSearch
-                value={model}
-                options={modelOptions.map((m) => ({ value: m.value, label: m.label, sub: m.description }))}
-                onChange={(m) => {
-                  if (m) setModel(m);
-                }}
-              />
-            </div>
 
-            {projectRoot && !providerHasKey && !running ? (
-              <button type="button" className="sa-btn-primary sa-btn-sm" onClick={onOpenSetup}>
-                <KeyRound size={13} /> Connect provider
-              </button>
-            ) : running ? (
-              <button
-                type="button"
-                className="sa-btn-danger sa-btn-sm"
-                onClick={() => invoke("cancel_run", { runId: activeRunId }).catch(() => {})}
-              >
-                Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="sa-btn-primary sa-btn-sm"
-                disabled={!ready || !input.trim() || gateBlocked || anyRunning}
-                onClick={() => void run()}
-              >
-                Send
-              </button>
-            )}
+              <div className="sa-composer-send">
+                {projectRoot && !providerHasKey && !running ? (
+                  <button type="button" className="sa-btn-primary sa-btn-sm" onClick={onOpenSetup}>
+                    <KeyRound size={15} /> Connect provider
+                  </button>
+                ) : running ? (
+                  <button
+                    type="button"
+                    className="sa-send-btn stop"
+                    aria-label="Stop"
+                    title="Stop run"
+                    onClick={() => invoke("cancel_run", { runId: activeRunId }).catch(() => {})}
+                  >
+                    <Square size={12.5} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="sa-send-btn"
+                    aria-label="Send"
+                    title="Send (⏎)"
+                    disabled={!canSend}
+                    onClick={() => void run()}
+                  >
+                    <ArrowUp size={17} strokeWidth={2.25} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="sa-composer-hint">
+            <span>⏎ send · ⇧⏎ newline · ⌘K commands</span>
+            <span className="sa-mono">{featureSlug ?? "project"}/{step}</span>
           </div>
         </div>
       </div>

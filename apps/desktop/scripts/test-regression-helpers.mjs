@@ -157,7 +157,8 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
 {
   const settingsViewSource = readFileSync(new URL("../src/components/SettingsView.tsx", import.meta.url), "utf8");
   const customSelectSource = readFileSync(new URL("../src/components/CustomSelect.tsx", import.meta.url), "utf8");
-  assert.match(appSource, /ActivityRail/, "app mounts the v4 ActivityRail");
+  assert.match(appSource, /<Sidebar/, "app mounts the unified Paseo-style Sidebar (nav + workflows)");
+  assert.match(sidebarSource, /aria-label="Primary navigation"/, "Sidebar exposes primary navigation for Work/Reviews/Knowledge/Settings");
   assert.match(appSource, /SettingsView/, "app wires the v4 SettingsView");
   assert.match(settingsViewSource, /get_agents_config/, "settings loads local ACP agents.yaml");
   assert.match(settingsViewSource, /save_agents_config/, "settings persists local ACP agents.yaml");
@@ -238,17 +239,21 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(knowledgeSource, /Cite in Chat/, "KnowledgeView supports citing ADR/Gotcha directly into Work chat");
   assert.match(settingsSource, /Knowledge Graph & Vector/, "SettingsView exposes Knowledge Graph & Neo4j configuration");
 
-  const topBarSource = readFileSync(new URL("../src/components/TopBar.tsx", import.meta.url), "utf8");
+  const repoInfoSource = readFileSync(new URL("../src/lib/repoInfo.ts", import.meta.url), "utf8");
+  const headerSource = readFileSync(new URL("../src/components/WorkspaceHeader.tsx", import.meta.url), "utf8");
   const paletteSource = readFileSync(new URL("../src/components/CommandPalette.tsx", import.meta.url), "utf8");
   const stepperSource = readFileSync(new URL("../src/components/WorkflowStepper.tsx", import.meta.url), "utf8");
   const bannersSource = readFileSync(new URL("../src/components/WorkBanners.tsx", import.meta.url), "utf8");
   const inspectorSource = readFileSync(new URL("../src/components/WorkInspector.tsx", import.meta.url), "utf8");
-  assert.match(appSource, /TopBar/, "App mounts TopBar global chrome");
+  assert.match(appSource, /WorkspaceHeader/, "App mounts the workspace header above the chat");
   assert.match(appSource, /CommandPalette/, "App mounts zero-animation CommandPalette");
   assert.match(appSource, /WorkInspector/, "App mounts 3-tab WorkInspector");
   assert.match(appSource, /onFixWithAgent/, "App connects ReviewsView Fix with Agent to Work chat");
   assert.match(appSource, /onCiteInChat/, "App connects KnowledgeView Cite in Chat to Work chat");
-  assert.match(topBarSource, /get_git_branch/, "TopBar displays live git branch");
+  assert.match(repoInfoSource, /get_git_branch/, "repo info loads the live git branch");
+  assert.doesNotMatch(headerSource, /GitBranch/, "git branch lives in the composer, not the header");
+  assert.match(chatPanelSource, /ariaLabel="Git branch"/, "ChatPanel composer exposes the git branch selector");
+  assert.match(chatPanelSource, /checkout_git_branch/, "ChatPanel can switch git branches");
   assert.match(paletteSource, /Escape/, "CommandPalette closes on Escape");
   assert.match(stepperSource, /list_workflows/, "WorkflowStepper loads dynamic YAML workflows");
   assert.match(bannersSource, /get_latest_handoff/, "WorkBanners shows teammate handoff resume strip");
@@ -256,7 +261,7 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(inspectorSource, /get_working_diff/, "WorkInspector Diff tab shows live working tree diff");
   assert.match(inspectorSource, /write_team_handoff/, "WorkInspector Checks tab writes file-per-item handoff");
   assert.match(sidebarSource, /Recent handoffs/, "Sidebar displays recent teammate handoffs");
-  assert.doesNotMatch(sidebarSource, /SuperAgentLogo/, "Sidebar does not duplicate TopBar app logo");
+  assert.doesNotMatch(sidebarSource, /SuperAgentLogo/, "Sidebar does not use a separate logo component");
   assert.match(chatPanelSource, /aria-label="ACP Agent"/, "ChatPanel composer exposes ACP Agent selector");
   assert.match(paletteSource, /ArrowDown/, "CommandPalette supports keyboard arrow navigation");
   assert.match(readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8"), /Re-run ACP Review/, "ReviewsView supports Re-run ACP Review");

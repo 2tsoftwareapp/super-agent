@@ -6,6 +6,8 @@ import { parseUnifiedDiff } from "../lib/diffParser";
 import { useAppToast } from "../lib/toast";
 import type { SpecDriftReport, StepId } from "../types";
 
+const DIFF_LINE_CAP = 200;
+
 export function WorkInspector({
   step,
   projectRoot,
@@ -26,6 +28,7 @@ export function WorkInspector({
   const toast = useAppToast();
   const [tab, setTab] = useState<"artifact" | "diff" | "checks">("artifact");
   const [rawDiff, setRawDiff] = useState("");
+  const [diffError, setDiffError] = useState<string | null>(null);
   const [drift, setDrift] = useState<SpecDriftReport | null>(null);
   const [handoffSummary, setHandoffSummary] = useState("");
   const [handoffNext, setHandoffNext] = useState("");
@@ -34,8 +37,14 @@ export function WorkInspector({
   const loadDiffAndChecks = useCallback(() => {
     if (!projectRoot) return;
     invoke<string>("get_working_diff", { projectRoot })
-      .then(setRawDiff)
-      .catch(() => setRawDiff(""));
+      .then((diff) => {
+        setRawDiff(diff);
+        setDiffError(null);
+      })
+      .catch((e) => {
+        setRawDiff("");
+        setDiffError(String(e));
+      });
     if (featureSlug) {
       invoke<SpecDriftReport>("check_feature_spec_drift", { projectRoot, featureSlug })
         .then(setDrift)
@@ -106,7 +115,7 @@ export function WorkInspector({
           aria-label="Collapse inspector"
           onClick={onCollapse}
         >
-          <PanelRightClose size={14} />
+          <PanelRightClose size={16} />
         </button>
       </div>
 
@@ -122,15 +131,19 @@ export function WorkInspector({
 
       {tab === "diff" && (
         <div className="sa-inspector-body">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
-            <span className="sa-muted">Working tree · {parsedDiff.length} file(s)</span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 14 }}>
+            <span className="sa-muted">Working tree · {diffError ? "unavailable" : `${parsedDiff.length} file(s)`}</span>
             <span className="sa-mono sa-tabular">
               <span style={{ color: "var(--sa-ok)" }}>+{totalAdd}</span>{" "}
               <span style={{ color: "var(--sa-danger)" }}>-{totalDel}</span>
             </span>
           </div>
-          {parsedDiff.length === 0 ? (
-            <div className="sa-subnav-sub">Working tree is clean (no uncommitted diff against HEAD).</div>
+          {diffError ? (
+            <div className="sa-empty-note sa-error-note" role="alert">
+              Could not read the working diff — {diffError}
+            </div>
+          ) : parsedDiff.length === 0 ? (
+            <div className="sa-empty-note">Working tree is clean (no uncommitted diff against HEAD).</div>
           ) : (
             parsedDiff.map((file) => (
               <div key={file.path} className="sa-diff-card">
@@ -141,15 +154,23 @@ export function WorkInspector({
                     <span style={{ color: "var(--sa-danger)" }}>-{file.deletions}</span>
                   </span>
                 </div>
-                {file.lines.slice(0, 60).map((line, i) => (
-                  <div key={i} className={`sa-diff-row ${line.kind}`}>
-                    <span className="sa-diff-ln">{line.oldLine ?? ""}</span>
-                    <span className="sa-diff-ln">{line.newLine ?? ""}</span>
-                    <span />
-                    <span className="sa-diff-sign">{line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}</span>
-                    <span className="sa-diff-text">{line.text}</span>
+                <div className="sa-diff-scroll">
+                  <div className="sa-diff-lines">
+                    {file.lines.slice(0, DIFF_LINE_CAP).map((line, i) => (
+                      <div key={i} className={`sa-diff-row compact ${line.kind}`}>
+                        <span className="sa-diff-ln">{line.oldLine ?? ""}</span>
+                        <span className="sa-diff-ln">{line.newLine ?? ""}</span>
+                        <span className="sa-diff-sign">{line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}</span>
+                        <span className="sa-diff-text">{line.text}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </div>
+                {file.lines.length > DIFF_LINE_CAP && (
+                  <div className="sa-diff-more">
+                    … {file.lines.length - DIFF_LINE_CAP} more lines · open in Reviews for the full diff
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -162,7 +183,10 @@ export function WorkInspector({
             <div className="sa-section-h">Structural Gates</div>
             <div className="sa-kv-row">
               <span>post_turn_diff_guard</span>
-              <span className="sa-status-inline"><span className="sa-dot ok" />Clean</span>
+              <span className="sa-status-inline">
+                <span className={`sa-dot ${diffError || parsedDiff.length > 0 ? "warn" : "ok"}`} />
+                {diffError ? "Diff unavailable" : parsedDiff.length > 0 ? "Changes pending" : "Clean"}
+              </span>
             </div>
             <div className="sa-kv-row">
               <span>spec_hash_aligned</span>
@@ -195,7 +219,7 @@ export function WorkInspector({
               <button
                 type="button"
                 className="sa-btn-primary sa-btn-sm"
-                disabled={writingHandoff || !handoffSummary.trim()}
+                disabled={!projectRoot || writingHandoff || !handoffSummary.trim()}
                 onClick={() => void handleWriteHandoff()}
               >
                 {writingHandoff ? "Saving..." : "Write Handoff"}

@@ -94,10 +94,10 @@ export function WorkflowStepper({
             ))}
           </div>
         )}
-        <span className="sa-chip">
+        <span className="sa-chip" title="Strict Guard permission profile">
           <span className="sa-dot ok" />
-          <span>
-            Strict Guard · {activeSkill ? activeSkill.permission_profile : activeWfStep?.workspace ?? "scoped"}
+          <span title="Strict Guard">
+            {activeSkill ? activeSkill.permission_profile : activeWfStep?.workspace ?? "scoped"}
           </span>
         </span>
       </div>

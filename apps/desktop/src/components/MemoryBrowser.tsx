@@ -106,11 +106,11 @@ export function MemoryBrowser({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="sa-modal-dialog" style={{ width: 820 }}>
+      <div className="sa-modal-dialog" style={{ width: 943 }}>
         <div className="sa-subnav-head" style={{ padding: "0 16px" }}>
           <span className="sa-subnav-head-title">Project memory</span>
           <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={onClose} aria-label="Close">
-            <X size={14} />
+            <X size={16} />
           </button>
         </div>
 
@@ -130,7 +130,7 @@ export function MemoryBrowser({
         </div>
 
         <div style={{ display: "flex", flex: 1, minHeight: 380, overflow: "hidden" }}>
-          <div style={{ width: 280, borderRight: "1px solid var(--sa-line-subtle)", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ width: 322, borderRight: "1px solid var(--sa-line-subtle)", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 4 }}>
             {searching && <div className="sa-subnav-sub" style={{ padding: 8 }}>Searching…</div>}
             {!searching && hits.length === 0 && (
               <div className="sa-subnav-sub" style={{ padding: 10 }}>
@@ -150,7 +150,7 @@ export function MemoryBrowser({
                 onClick={() => void openPage(hit.path)}
               >
                 <span className="sa-subnav-title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <FileText size={13} /> {hit.title}
+                  <FileText size={15} /> {hit.title}
                 </span>
                 <span className="sa-subnav-sub sa-mono">{hit.path}</span>
               </button>

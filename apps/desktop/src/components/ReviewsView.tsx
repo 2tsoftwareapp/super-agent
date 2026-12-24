@@ -213,7 +213,7 @@ export function ReviewsView({
             <div className="sa-pr-head">
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.02em" }}>
+                  <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.02em" }}>
                     PR #{detail.summary.number} · {detail.summary.title}
                   </span>
                   <span className="sa-chip">Role: {contextualRole}</span>
@@ -302,7 +302,7 @@ export function ReviewsView({
                         {isComposerHere && (
                           <div className="sa-thread draft" style={{ margin: "8px 14px 10px 44px" }}>
                             <div className="sa-settings-group-head">
-                              <strong style={{ fontSize: 12 }}>Draft comment · {composerLine.path}:{composerLine.line}</strong>
+                              <strong style={{ fontSize: 14 }}>Draft comment · {composerLine.path}:{composerLine.line}</strong>
                               <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => setComposerLine(null)}>
                                 Cancel
                               </button>

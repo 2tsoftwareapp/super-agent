@@ -1678,30 +1678,145 @@ pub fn init_team_config(project_root: String) -> Result<Vec<String>, String> {
     team_sync::init_team_config(Path::new(&project_root))
 }
 
-#[tauri::command]
-pub fn get_git_branch(project_root: String) -> Option<String> {
-    let out = std::process::Command::new("git")
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(&project_root)
+const MAX_UNTRACKED_DIFF_FILES: usize = 50;
+const MAX_UNTRACKED_DIFF_BYTES: u64 = 512 * 1024;
+
+fn run_git(root: &str, args: &[&str]) -> Result<std::process::Output, String> {
+    std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
         .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                "git executable not found — install git or add it to PATH".to_string()
+            } else {
+                format!("failed to run git: {e}")
+            }
+        })
+}
+
+fn git_error_line(out: &std::process::Output) -> String {
+    String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .next()
+        .unwrap_or("unknown git error")
+        .trim()
+        .to_string()
+}
+
+fn compute_working_diff(project_root: &str) -> Result<String, String> {
+    if !Path::new(project_root).is_dir() {
+        return Err(format!("Project folder not found: {project_root}"));
     }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if s.is_empty() { None } else { Some(s) }
+    let inside = run_git(project_root, &["rev-parse", "--is-inside-work-tree"])?;
+    if !inside.status.success() {
+        return Err(format!(
+            "Not a usable git repository ({}). Run `git init` in the project folder.",
+            git_error_line(&inside)
+        ));
+    }
+
+    // A fresh `git init` has no HEAD, so `git diff HEAD` fails: there every non-ignored file is new.
+    let has_head = run_git(project_root, &["rev-parse", "--verify", "-q", "HEAD"])?.status.success();
+    let mut diff = String::new();
+    if has_head {
+        let tracked = run_git(project_root, &["diff", "--no-color", "--no-ext-diff", "HEAD"])?;
+        if !tracked.status.success() {
+            return Err(format!("git diff failed: {}", git_error_line(&tracked)));
+        }
+        diff = String::from_utf8_lossy(&tracked.stdout).into_owned();
+    }
+
+    // Files the agent just created are untracked and invisible to `git diff`; add them as new-file diffs.
+    let list_args: &[&str] = if has_head {
+        &["ls-files", "--others", "--exclude-standard", "-z"]
+    } else {
+        &["ls-files", "--cached", "--others", "--exclude-standard", "-z"]
+    };
+    let listed = run_git(project_root, list_args)?;
+    if listed.status.success() {
+        let mut seen = std::collections::HashSet::new();
+        for raw in listed
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty() && seen.insert(p.to_vec()))
+            .take(MAX_UNTRACKED_DIFF_FILES)
+        {
+            let rel = String::from_utf8_lossy(raw).into_owned();
+            let too_big = std::fs::metadata(Path::new(project_root).join(&rel))
+                .map(|m| m.len() > MAX_UNTRACKED_DIFF_BYTES)
+                .unwrap_or(true);
+            if too_big {
+                continue;
+            }
+            let out = run_git(
+                project_root,
+                &["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", &rel],
+            )?;
+            // `--no-index` exits 1 when the files differ, which is the expected case here.
+            if matches!(out.status.code(), Some(0) | Some(1)) {
+                if !diff.is_empty() && !diff.ends_with('\n') {
+                    diff.push('\n');
+                }
+                diff.push_str(&String::from_utf8_lossy(&out.stdout));
+            }
+        }
+    }
+    Ok(diff)
 }
 
 #[tauri::command]
-pub fn get_working_diff(project_root: String) -> String {
-    let out = std::process::Command::new("git")
-        .args(["diff", "HEAD"])
-        .current_dir(&project_root)
-        .output();
-    match out {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
-        _ => String::new(),
+pub fn get_git_branch(project_root: String) -> Option<String> {
+    let out = run_git(&project_root, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
+    let branch = if out.status.success() {
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    } else {
+        // Unborn branch (no commits yet): HEAD only points at a branch name.
+        let sym = run_git(&project_root, &["symbolic-ref", "--short", "-q", "HEAD"]).ok()?;
+        if !sym.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&sym.stdout).trim().to_string()
+    };
+    if branch.is_empty() { None } else { Some(branch) }
+}
+
+#[tauri::command]
+pub fn get_working_diff(project_root: String) -> Result<String, String> {
+    compute_working_diff(&project_root)
+}
+
+fn local_branches(project_root: &str) -> Result<Vec<String>, String> {
+    let out = run_git(project_root, &["for-each-ref", "--format=%(refname:short)", "refs/heads"])?;
+    if !out.status.success() {
+        return Err(git_error_line(&out));
     }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect())
+}
+
+#[tauri::command]
+pub fn list_git_branches(project_root: String) -> Result<Vec<String>, String> {
+    local_branches(&project_root)
+}
+
+/// Switch the checked-out branch. The name must match an existing local branch
+/// (so it can never be parsed as a git option), and no `--force` is used: git
+/// refuses the switch if local changes would be overwritten and we surface that.
+#[tauri::command]
+pub fn checkout_git_branch(project_root: String, branch: String) -> Result<String, String> {
+    if !local_branches(&project_root)?.iter().any(|b| b == &branch) {
+        return Err(format!("`{branch}` is not a local branch"));
+    }
+    let out = run_git(&project_root, &["checkout", &branch, "--"])?;
+    if !out.status.success() {
+        return Err(git_error_line(&out));
+    }
+    Ok(branch)
 }
 
 #[cfg(test)]
@@ -1712,6 +1827,82 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         memory_bridge::MemoryBridge::open(&dir).unwrap()
+    }
+
+    fn git_in(dir: &std::path::Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?} failed");
+    }
+
+    fn temp_repo(tag: &str) -> std::path::PathBuf {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("super-agent-diff-{tag}-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn working_diff_works_in_repo_without_commits() {
+        let dir = temp_repo("unborn");
+        git_in(&dir, &["init", "-q"]);
+        std::fs::write(dir.join("staged.ts"), "const a = 1;\n").unwrap();
+        git_in(&dir, &["add", "staged.ts"]);
+        std::fs::write(dir.join("loose.ts"), "const b = 2;\n").unwrap();
+        let diff = super::compute_working_diff(dir.to_str().unwrap()).expect("no-commit repo must not error");
+        assert!(diff.contains("b/staged.ts"), "staged file missing: {diff}");
+        assert!(diff.contains("b/loose.ts"), "untracked file missing: {diff}");
+        assert!(super::get_git_branch(dir.to_str().unwrap().into()).is_some(), "unborn branch name expected");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn working_diff_includes_modified_and_untracked_after_commit() {
+        let dir = temp_repo("committed");
+        git_in(&dir, &["init", "-q"]);
+        std::fs::write(dir.join("a.ts"), "one\n").unwrap();
+        git_in(&dir, &["add", "."]);
+        git_in(&dir, &["commit", "-q", "-m", "init"]);
+        std::fs::write(dir.join("a.ts"), "one\ntwo\n").unwrap();
+        std::fs::write(dir.join("new.ts"), "fresh\n").unwrap();
+        let diff = super::compute_working_diff(dir.to_str().unwrap()).unwrap();
+        assert!(diff.contains("+two"), "modification missing: {diff}");
+        assert!(diff.contains("b/new.ts") && diff.contains("+fresh"), "untracked file missing: {diff}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn working_diff_reports_non_repo_instead_of_empty() {
+        let dir = temp_repo("plain");
+        let err = super::compute_working_diff(dir.to_str().unwrap()).unwrap_err();
+        assert!(err.contains("git"), "expected a git error, got: {err}");
+        assert!(super::compute_working_diff("/definitely/not/here").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn branches_list_and_checkout_guard() {
+        let dir = temp_repo("branches");
+        let root = dir.to_str().unwrap().to_string();
+        git_in(&dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+        git_in(&dir, &["add", "a.txt"]);
+        git_in(&dir, &["commit", "-q", "-m", "init"]);
+        git_in(&dir, &["branch", "feature/x"]);
+        let mut names = super::list_git_branches(root.clone()).unwrap();
+        names.sort();
+        assert_eq!(names, vec!["feature/x".to_string(), "main".to_string()]);
+        assert_eq!(super::checkout_git_branch(root.clone(), "feature/x".into()).unwrap(), "feature/x");
+        assert_eq!(super::get_git_branch(root.clone()).as_deref(), Some("feature/x"));
+        assert!(super::checkout_git_branch(root.clone(), "--orphan".into()).is_err());
+        assert!(super::checkout_git_branch(root.clone(), "nope".into()).is_err());
+        assert!(super::list_git_branches("/definitely/not/here".into()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
