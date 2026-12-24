@@ -263,6 +263,8 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");
   assert.match(settingsSource, /Embedding Override/, "SettingsView renders inline Embedding Override controls");
   assert.match(settingsSource, /Sync &amp; PR Behavior/, "SettingsView renders Forge Sync & PR Behavior section");
+  const tauriConf = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  assert.equal(tauriConf.app.windows[0].maximized, true, "desktop window opens maximized by default");
 }
 
 console.log("regression helper tests passed");
