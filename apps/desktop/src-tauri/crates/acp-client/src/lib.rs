@@ -6,7 +6,10 @@ pub mod guard;
 pub mod protocol;
 pub mod transport;
 
-pub use config::{AcpAgentEntry, AgentKind, AgentsConfig, GuardPreferences, RoleProfileTarget};
+pub use config::{
+    AcpAgentEntry, AgentKind, AgentsConfig, ForgePreferences, GuardPreferences, McpPreferences,
+    RoleProfileTarget,
+};
 pub use guard::{BaselineSnapshot, GuardReport, GuardViolation, WritePolicy};
 pub use protocol::{
     ClientCapabilities, ContentBlock, InitializeParams, JsonRpcRequest, JsonRpcResponse,
@@ -39,6 +42,10 @@ mod tests {
         assert_eq!(loaded.profiles.get("coder").unwrap().agent_id, "builtin");
         assert!(loaded.agents.iter().any(|a| a.id == "claude-code"));
         assert!(loaded.guards.post_turn_diff_guard);
+        assert_eq!(loaded.mcp.transport, "loopback-http-shim");
+        assert!(loaded.mcp.enable_lsp_code_search);
+        assert_eq!(loaded.forge.fetch_interval, "60s");
+        assert_eq!(loaded.forge.checklist_signoff_target, "pr-review-body");
     }
 
     #[test]

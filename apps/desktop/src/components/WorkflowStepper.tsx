@@ -65,65 +65,68 @@ export function WorkflowStepper({
 
   return (
     <div className="sa-stage-bar">
-      <div className="sa-stage-left">
-        {workflowOptions.length > 0 && (
-          <CustomSelect
-            ariaLabel="Active workflow"
-            compact
-            value={activeWorkflow?.id ?? workflowId}
-            options={workflowOptions}
-            onChange={(nextId) => {
-              setWorkflowId(nextId);
-              const nextWf = workflows.find((w) => w.id === nextId);
-              if (nextWf) {
-                const firstPreset = Object.keys(nextWf.presets)[0] ?? "default";
-                setPreset(firstPreset);
-              }
-            }}
-          />
-        )}
-        {presetKeys.length > 1 && (
-          <div className="sa-seg-control" role="tablist" aria-label="Workflow preset">
-            {presetKeys.map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={`sa-seg-btn${preset === p ? " active" : ""}`}
-                onClick={() => setPreset(p)}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="sa-stepper" role="tablist" aria-label="Workflow steps">
-          {visibleSteps.map((st, idx) => {
-            const isCurrent = st.speckit_step === activeStep;
-            return (
-              <span key={st.id} className="sa-step-wrap">
-                {idx > 0 && <span className="sa-step-arrow">/</span>}
+      <div className="sa-stage-top">
+        <div className="sa-stage-left">
+          {workflowOptions.length > 0 && (
+            <CustomSelect
+              ariaLabel="Active workflow"
+              compact
+              value={activeWorkflow?.id ?? workflowId}
+              options={workflowOptions}
+              onChange={(nextId) => {
+                setWorkflowId(nextId);
+                const nextWf = workflows.find((w) => w.id === nextId);
+                if (nextWf) {
+                  const firstPreset = Object.keys(nextWf.presets)[0] ?? "default";
+                  setPreset(firstPreset);
+                }
+              }}
+            />
+          )}
+          {presetKeys.length > 1 && (
+            <div className="sa-seg-control" role="tablist" aria-label="Workflow preset">
+              {presetKeys.map((p) => (
                 <button
+                  key={p}
                   type="button"
-                  className={`sa-step-btn${isCurrent ? " active" : ""}`}
-                  onClick={() => {
-                    if (st.speckit_step) onSelectStep(st.speckit_step);
-                  }}
-                  title={st.skill ? `Skill: ${st.skill}` : st.label}
+                  className={`sa-seg-btn${preset === p ? " active" : ""}`}
+                  onClick={() => setPreset(p)}
                 >
-                  {st.label}
+                  {p}
                 </button>
-              </span>
-            );
-          })}
+              ))}
+            </div>
+          )}
         </div>
+
+        <span className="sa-chip">
+          <span className="sa-dot ok" />
+          <span>
+            Strict Guard · {activeSkill ? activeSkill.permission_profile : activeWfStep?.workspace ?? "scoped"}
+          </span>
+        </span>
       </div>
 
-      <span className="sa-chip">
-        <span className="sa-dot ok" />
-        <span>
-          Strict Guard · {activeSkill ? activeSkill.permission_profile : activeWfStep?.workspace ?? "scoped"}
-        </span>
-      </span>
+      <div className="sa-stepper" role="tablist" aria-label="Workflow steps">
+        {visibleSteps.map((st, idx) => {
+          const isCurrent = st.speckit_step === activeStep;
+          return (
+            <span key={st.id} className="sa-step-wrap">
+              {idx > 0 && <span className="sa-step-arrow">/</span>}
+              <button
+                type="button"
+                className={`sa-step-btn${isCurrent ? " active" : ""}`}
+                onClick={() => {
+                  if (st.speckit_step) onSelectStep(st.speckit_step);
+                }}
+                title={st.skill ? `Skill: ${st.skill}` : st.label}
+              >
+                {st.label}
+              </button>
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }

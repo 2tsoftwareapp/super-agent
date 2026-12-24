@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   FolderOpen, MoreHorizontal,
-  CircleCheck, FileText, LoaderCircle, ShieldQuestion, FolderPlus, Brain } from "lucide-react";
+  CircleCheck, FileText, LoaderCircle, ShieldQuestion, FolderPlus, Brain, History } from "lucide-react";
 import { SideNav, SideNavItem, SideNavSection, SideNavCollapseButton, useSideNavCollapse } from "@astryxdesign/core/SideNav";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
@@ -13,9 +13,8 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { getRecents } from "../lib/recents";
 import { chooseProjectDirectory } from "../lib/projectDialog";
-import type { PipelineState } from "../types";
+import type { KnowledgeGraph, PipelineState } from "../types";
 import { useWorkspaces } from "../lib/workspaceStore";
-import { SuperAgentLogo } from "./brand/SuperAgentLogo";
 
 type Feature = PipelineState["features"][number];
 type Workspaces = ReturnType<typeof useWorkspaces>;
@@ -195,7 +194,7 @@ function SidebarFooter({ onOpenMemory, memoryEnabled }: {
   );
 }
 
-function BrandHeader() {
+function BrandHeader({ onNewWorkflow }: { onNewWorkflow?: () => void }) {
   const collapse = useSideNavCollapse();
   const collapsed = collapse?.isCollapsed ?? false;
   if (collapsed) {
@@ -206,13 +205,12 @@ function BrandHeader() {
     );
   }
   return (
-    <HStack gap={2} vAlign="center" padding={3} width="100%">
-      <SuperAgentLogo size={30} />
-      <VStack gap={0} style={{ minWidth: 0 }}>
-        <Text type="large" weight="semibold" maxLines={1}>Super Agent</Text>
-        <Text type="supporting" size="xsm" color="secondary" maxLines={1}>speckit agent</Text>
-      </VStack>
+    <HStack gap={2} vAlign="center" padding={3} width="100%" style={{ borderBottom: "1px solid var(--sa-line-subtle)" }}>
+      <Text type="body" weight="semibold" maxLines={1}>Work</Text>
       <StackItem size="fill" />
+      {onNewWorkflow && (
+        <Button label="New" size="sm" variant="primary" onClick={onNewWorkflow} />
+      )}
       <SideNavCollapseButton size="sm" />
     </HStack>
   );
@@ -225,6 +223,7 @@ export function Sidebar({
   activeFeature,
   onSelectFeature,
   onOpenMemory,
+  onNewWorkflow,
 }: {
   projectRoot: string | null;
   onOpenProject: (path: string) => void;
@@ -232,10 +231,27 @@ export function Sidebar({
   activeFeature: string | null;
   onSelectFeature: (slug: string) => void;
   onOpenMemory: () => void;
+  onNewWorkflow?: () => void;
 }) {
   const [pathInput, setPathInput] = useState("");
   const [editing, setEditing] = useState(false);
+  const [handoffs, setHandoffs] = useState<Array<{ id: string; title: string; rel_path: string }>>([]);
   const workspaces = useWorkspaces();
+
+  useEffect(() => {
+    if (!projectRoot) {
+      setHandoffs([]);
+      return;
+    }
+    invoke<KnowledgeGraph>("search_knowledge_graph", {
+      projectRoot,
+      query: "",
+      nodeType: "HANDOFF",
+      minScore: 0,
+    })
+      .then((g) => setHandoffs(g.nodes.slice(0, 4).map((n) => ({ id: n.id, title: n.title, rel_path: n.rel_path }))))
+      .catch(() => setHandoffs([]));
+  }, [projectRoot]);
 
   const submitPath = () => {
     if (pathInput.trim()) {
@@ -247,9 +263,9 @@ export function Sidebar({
   return (
     <SideNav
       aria-label="Pipeline navigation"
-      resizable={{ defaultWidth: 280, minWidth: 220, maxWidth: 420, autoSaveId: "super-agent-sidebar-width" }}
+      resizable={{ defaultWidth: 268, minWidth: 220, maxWidth: 420, autoSaveId: "super-agent-sidebar-width" }}
       collapsible={{ hasButton: false }}
-      header={<BrandHeader />}
+      header={<BrandHeader onNewWorkflow={onNewWorkflow} />}
       footer={<SidebarFooter onOpenMemory={onOpenMemory} memoryEnabled={!!projectRoot} />}
     >
       <SideNavSection title="Projects">
@@ -305,7 +321,26 @@ export function Sidebar({
             workspaces={workspaces}
             onSelectFeature={onSelectFeature}
           />
-        </SideNavSection>      )}
+        </SideNavSection>
+      )}
+
+      {handoffs.length > 0 && (
+        <SideNavSection title="Recent handoffs">
+          {handoffs.map((h) => {
+            const matchedFeature = pipeline?.features.find((f) => h.rel_path.includes(f.slug));
+            return (
+              <SideNavItem
+                key={h.id}
+                label={h.title.replace(/^Handoff:\s*/i, "")}
+                icon={History}
+                onClick={() => {
+                  if (matchedFeature) onSelectFeature(matchedFeature.slug);
+                }}
+              />
+            );
+          })}
+        </SideNavSection>
+      )}
 
     </SideNav>
   );

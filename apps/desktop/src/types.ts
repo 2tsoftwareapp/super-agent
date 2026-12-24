@@ -67,11 +67,26 @@ export interface KnowledgePreferences {
   similarity_threshold_pct: number;
 }
 
+export interface McpPreferences {
+  transport: string;
+  enable_lsp_code_search: boolean;
+  enable_knowledge_memory: boolean;
+}
+
+export interface ForgePreferences {
+  gitlab_host: string | null;
+  fetch_interval: string;
+  auto_open_draft_pr: boolean;
+  checklist_signoff_target: string;
+}
+
 export interface AgentsConfig {
   agents: AcpAgentEntry[];
   profiles: Record<string, RoleProfileTarget>;
   guards: GuardPreferences;
   knowledge: KnowledgePreferences;
+  mcp?: McpPreferences;
+  forge?: ForgePreferences;
 }
 
 export interface HandshakeResult {

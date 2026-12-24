@@ -57,17 +57,6 @@ export function App({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setShowCmdPalette((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   const toggleTheme = useCallback(() => {
     const next = themeMode === "dark" ? "light" : "dark";
     onSetThemeMode?.(next);
@@ -130,6 +119,48 @@ export function App({
       toast.error("Couldn't open project picker", String(error));
     }
   }, [openProject, toast]);
+
+  useEffect(() => {
+    let chordG = false;
+    let chordTimer: number | null = null;
+    const isTypingTarget = (el: EventTarget | null) =>
+      el instanceof HTMLElement &&
+      (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowCmdPalette((prev) => !prev);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        void openProjectPicker();
+        return;
+      }
+      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (chordG) {
+        chordG = false;
+        if (chordTimer) window.clearTimeout(chordTimer);
+        if (k === "w") setActiveView("work");
+        else if (k === "r") setActiveView("reviews");
+        else if (k === "k") setActiveView("knowledge");
+        else if (k === "s") setActiveView("settings");
+        return;
+      }
+      if (k === "g") {
+        chordG = true;
+        chordTimer = window.setTimeout(() => { chordG = false; }, 900);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (chordTimer) window.clearTimeout(chordTimer);
+    };
+  }, [openProjectPicker]);
 
   useEffect(() => {
     if (!projectRoot) {
@@ -207,6 +238,10 @@ export function App({
                     activeFeature={activeFeature}
                     onSelectFeature={setActiveFeature}
                     onOpenMemory={() => setShowMemory(true)}
+                    onNewWorkflow={() => {
+                      setActiveStep("specify");
+                      setInjectedPrompt({ id: Date.now(), text: "Specify a new feature: " });
+                    }}
                   />
                 }
               >

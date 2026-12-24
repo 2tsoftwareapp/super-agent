@@ -523,6 +523,18 @@ export function ChatPanel({
   const [providerId, setProviderId] = useState(() => localStorage.getItem("super-agent-provider") ?? "anthropic");
   const [model, setModel] = useState(() => localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5");
   const [approvalMode, setApprovalMode] = useState(() => localStorage.getItem("super-agent-approval-mode") ?? "ask");
+  const [acpAgentId, setAcpAgentId] = useState(() => localStorage.getItem("super-agent-acp-agent") ?? "builtin");
+  const [acpAgents, setAcpAgents] = useState<Array<{ id: string; display: string; detected: boolean }>>([
+    { id: "builtin", display: "Built-in ACP", detected: true },
+  ]);
+
+  useEffect(() => {
+    invoke<{ agents?: Array<{ id: string; display: string; detected: boolean }> }>("get_agents_config")
+      .then((cfg) => {
+        if (cfg?.agents && cfg.agents.length > 0) setAcpAgents(cfg.agents);
+      })
+      .catch(() => {});
+  }, []);
   const keyStatus = useKeyStatus();
   const vendorConfigs = useVendorConfigs();
   const providerHasKey = !!keyStatus[providerId];
@@ -863,21 +875,18 @@ export function ChatPanel({
       <WorkflowStepper projectRoot={projectRoot} activeStep={step} onSelectStep={onSelectStep} />
       <WorkBanners projectRoot={projectRoot} featureSlug={featureSlug} onResumeHandoff={setInput} />
       <VStack gap={0} width="100%" style={{ borderBottom: "1px solid var(--color-border)" }}>
-        <HStack padding={3} vAlign="center" gap={3} width="100%">
-          <HStack gap={2} vAlign="center" style={{ minWidth: 0 }}>
-            <StepNavigator
-              step={step}
-              pipeline={pipeline}
-              projectRoot={projectRoot}
-              featureSlug={featureSlug}
-              workspaces={workspaces}
-              stepGates={stepGates}
-              onSelectStep={onSelectStep}
-            />
-            {featureSlug && <Text type="supporting" color="secondary" maxLines={1}>{featureSlug}</Text>}
-          </HStack>
+        <HStack padding={2} vAlign="center" gap={2} width="100%">
+          <StepNavigator
+            step={step}
+            pipeline={pipeline}
+            projectRoot={projectRoot}
+            featureSlug={featureSlug}
+            workspaces={workspaces}
+            stepGates={stepGates}
+            onSelectStep={onSelectStep}
+          />
           <StackItem size="fill" style={{ minWidth: 0 }}>
-            <Text type="supporting" color="secondary" maxLines={1}>{STEP_HINTS[step]}</Text>
+            <Text type="supporting" size="xsm" color="secondary" maxLines={1}>{STEP_HINTS[step]}</Text>
           </StackItem>
           {featureSlug && <Badge variant="neutral" label={featureSlug} />}
         </HStack>
@@ -945,6 +954,23 @@ export function ChatPanel({
                       }}
                     />
                   )}
+                  <Selector
+                    label="ACP Agent"
+                    isLabelHidden
+                    aria-label="ACP Agent"
+                    options={acpAgents.map((a) => ({
+                      value: a.id,
+                      label: a.display,
+                      description: a.detected ? "ready" : "not on PATH",
+                    }))}
+                    value={acpAgentId}
+                    onChange={(next) => {
+                      setAcpAgentId(next);
+                      localStorage.setItem("super-agent-acp-agent", next);
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  />
                   <Selector
                     label="Approval mode"
                     isLabelHidden

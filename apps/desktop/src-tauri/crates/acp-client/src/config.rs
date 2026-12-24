@@ -106,6 +106,61 @@ impl Default for KnowledgePreferences {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpPreferences {
+    #[serde(default = "default_mcp_transport")]
+    pub transport: String,
+    #[serde(default = "default_true")]
+    pub enable_lsp_code_search: bool,
+    #[serde(default = "default_true")]
+    pub enable_knowledge_memory: bool,
+}
+
+fn default_mcp_transport() -> String {
+    "loopback-http-shim".into()
+}
+
+impl Default for McpPreferences {
+    fn default() -> Self {
+        Self {
+            transport: default_mcp_transport(),
+            enable_lsp_code_search: true,
+            enable_knowledge_memory: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgePreferences {
+    #[serde(default)]
+    pub gitlab_host: Option<String>,
+    #[serde(default = "default_fetch_interval")]
+    pub fetch_interval: String,
+    #[serde(default = "default_true")]
+    pub auto_open_draft_pr: bool,
+    #[serde(default = "default_checklist_target")]
+    pub checklist_signoff_target: String,
+}
+
+fn default_fetch_interval() -> String {
+    "60s".into()
+}
+
+fn default_checklist_target() -> String {
+    "pr-review-body".into()
+}
+
+impl Default for ForgePreferences {
+    fn default() -> Self {
+        Self {
+            gitlab_host: None,
+            fetch_interval: default_fetch_interval(),
+            auto_open_draft_pr: true,
+            checklist_signoff_target: default_checklist_target(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentsConfig {
     pub agents: Vec<AcpAgentEntry>,
     pub profiles: BTreeMap<String, RoleProfileTarget>,
@@ -113,6 +168,10 @@ pub struct AgentsConfig {
     pub guards: GuardPreferences,
     #[serde(default)]
     pub knowledge: KnowledgePreferences,
+    #[serde(default)]
+    pub mcp: McpPreferences,
+    #[serde(default)]
+    pub forge: ForgePreferences,
 }
 
 impl Default for AgentsConfig {
@@ -156,6 +215,8 @@ impl Default for AgentsConfig {
             profiles,
             guards: GuardPreferences::default(),
             knowledge: KnowledgePreferences::default(),
+            mcp: McpPreferences::default(),
+            forge: ForgePreferences::default(),
         }
     }
 }

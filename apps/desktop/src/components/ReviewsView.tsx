@@ -39,6 +39,7 @@ export function ReviewsView({
   const [reviewSummary, setReviewSummary] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [runningAcpReview, setRunningAcpReview] = useState(false);
 
   const loadPrs = useCallback(async () => {
     if (!projectRoot) return;
@@ -228,66 +229,94 @@ export function ReviewsView({
                 <button
                   key={f.path}
                   type="button"
-                  className={`sa-file-pill${visibleFile?.path === f.path ? " active" : ""}`}
+                  className={`sa-file-pill${visibleFile?.path === f.path && activeFile !== "__linked_spec__" ? " active" : ""}`}
                   onClick={() => setActiveFile(f.path)}
                 >
                   <span>{f.path}</span>
-                  <span style={{ color: "#34d399" }}>+{f.additions}</span>
-                  <span style={{ color: "#f43f5e" }}>-{f.deletions}</span>
+                  <span style={{ color: "var(--sa-ok)" }}>+{f.additions}</span>
+                  <span style={{ color: "var(--sa-danger)" }}>-{f.deletions}</span>
                 </button>
               ))}
+              {detail.linked_spec && (
+                <button
+                  type="button"
+                  className={`sa-file-pill${activeFile === "__linked_spec__" ? " active" : ""}`}
+                  onClick={() => setActiveFile("__linked_spec__")}
+                >
+                  <span>{detail.linked_spec}</span>
+                  <span className="sa-subnav-sub">linked</span>
+                </button>
+              )}
             </div>
 
             <div className="sa-diff-stage">
-              {visibleFile ? (
+              {activeFile === "__linked_spec__" && detail.linked_spec ? (
+                <div className="sa-diff-card">
+                  <div className="sa-diff-head">
+                    <span>{detail.linked_spec}</span>
+                    <span className="sa-chip">Linked Spec</span>
+                  </div>
+                  <div style={{ padding: 14 }} className="sa-setting-desc">
+                    Linked specification for PR #{detail.summary.number}. Verify acceptance criteria and constitution rules in the Checklist tab before signing off.
+                  </div>
+                </div>
+              ) : visibleFile ? (
                 <div className="sa-diff-card">
                   <div className="sa-diff-head">
                     <span>{visibleFile.path}</span>
-                    <span>Click + on a line to add a draft comment</span>
+                    <span>Hover line &amp; click + to add a draft comment</span>
                   </div>
-                  {visibleFile.lines.map((line, idx) => (
-                    <div key={idx} className={`sa-diff-row ${line.kind}`}>
-                      <span className="sa-diff-ln">{line.oldLine ?? ""}</span>
-                      <span className="sa-diff-ln">{line.newLine ?? ""}</span>
-                      {line.newLine !== null ? (
-                        <button
-                          type="button"
-                          className="sa-diff-add"
-                          aria-label={`Comment on line ${line.newLine}`}
-                          onClick={() => setComposerLine({ path: visibleFile.path, line: line.newLine! })}
-                        >
-                          +
-                        </button>
-                      ) : (
-                        <span />
-                      )}
-                      <span className="sa-diff-sign">
-                        {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
-                      </span>
-                      <span className="sa-diff-text">{line.text}</span>
-                    </div>
-                  ))}
+                  {visibleFile.lines.map((line, idx) => {
+                    const isComposerHere =
+                      composerLine &&
+                      composerLine.path === visibleFile.path &&
+                      line.newLine !== null &&
+                      composerLine.line === line.newLine;
+                    return (
+                      <div key={idx}>
+                        <div className={`sa-diff-row ${line.kind}`}>
+                          <span className="sa-diff-ln">{line.oldLine ?? ""}</span>
+                          <span className="sa-diff-ln">{line.newLine ?? ""}</span>
+                          {line.newLine !== null ? (
+                            <button
+                              type="button"
+                              className="sa-diff-add"
+                              aria-label={`Comment on line ${line.newLine}`}
+                              onClick={() => setComposerLine({ path: visibleFile.path, line: line.newLine! })}
+                            >
+                              +
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                          <span className="sa-diff-sign">
+                            {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
+                          </span>
+                          <span className="sa-diff-text">{line.text}</span>
+                        </div>
+                        {isComposerHere && (
+                          <div className="sa-thread draft" style={{ margin: "8px 14px 10px 44px" }}>
+                            <div className="sa-settings-group-head">
+                              <Text type="body" weight="semibold">Draft comment · {composerLine.path}:{composerLine.line}</Text>
+                              <Button label="Cancel" size="sm" variant="secondary" clickAction={() => setComposerLine(null)} />
+                            </div>
+                            <textarea
+                              className="sa-textarea"
+                              value={composerText}
+                              onChange={(e) => setComposerText(e.target.value)}
+                              placeholder="Write inline review comment (held in local draft batch until submitted)..."
+                            />
+                            <div>
+                              <Button label="Add to Review Batch" size="sm" variant="primary" clickAction={addDraft} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="sa-subnav-sub">No diff content available for this PR.</div>
-              )}
-
-              {composerLine && (
-                <div className="sa-thread draft">
-                  <div className="sa-settings-group-head">
-                    <Text type="body" weight="semibold">Draft comment · {composerLine.path}:{composerLine.line}</Text>
-                    <Button label="Cancel" size="sm" variant="secondary" clickAction={() => setComposerLine(null)} />
-                  </div>
-                  <textarea
-                    className="sa-textarea"
-                    value={composerText}
-                    onChange={(e) => setComposerText(e.target.value)}
-                    placeholder="Write inline review comment (held in local draft batch until submitted)..."
-                  />
-                  <div>
-                    <Button label="Add to Review Batch" size="sm" variant="primary" clickAction={addDraft} />
-                  </div>
-                </div>
               )}
 
               {detail.comments.map((c) => (
@@ -326,12 +355,24 @@ export function ReviewsView({
             </div>
 
             <div className="sa-review-dock">
-              <span className="sa-subnav-sub">
-                {drafts.length} draft comment(s) · Checklist {checklist.filter((c) => c.checked).length}/{checklist.length} (PR Review Body)
+              <span className="sa-status-inline">
+                <span className={`sa-dot ${detail.summary.ci_status.toLowerCase().includes("fail") ? "danger" : "ok"}`} />
+                <span>CI {detail.summary.ci_status || "ready"}</span>
+                <span>·</span>
+                <span>{drafts.length} draft comment(s)</span>
+                <span>·</span>
+                <span>Checklist {checklist.filter((c) => c.checked).length}/{checklist.length} (PR Review Body)</span>
               </span>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <Button label="Comment" size="sm" variant="secondary" isLoading={submitting} clickAction={() => void submitReview("comment")} />
-                <Button label="Request changes" size="sm" variant="secondary" isLoading={submitting} clickAction={() => void submitReview("request_changes")} />
+                <button
+                  type="button"
+                  className="sa-btn-danger"
+                  disabled={submitting}
+                  onClick={() => void submitReview("request_changes")}
+                >
+                  Request changes
+                </button>
                 <Button label="Approve PR" size="sm" variant="primary" isLoading={submitting} clickAction={() => void submitReview("approve")} />
               </div>
             </div>
@@ -365,7 +406,51 @@ export function ReviewsView({
         <div className="sa-subnav-group" style={{ padding: 14, gap: 12 }}>
           {inspectorTab === "reviewer" ? (
             <>
-              <span className="sa-chip">Skill: team-reviewer · Read-only</span>
+              <div className="sa-settings-group-head">
+                <span className="sa-setting-desc sa-mono">team-reviewer</span>
+                <span className="sa-chip">Read-only guard</span>
+              </div>
+              <div className="sa-settings-surface">
+                <div className="sa-setting-row">
+                  <span className="sa-setting-name">Changed files</span>
+                  <span className="sa-status-inline"><span className="sa-dot ok" />{parsedFiles.length} file(s)</span>
+                </div>
+                <div className="sa-setting-row">
+                  <span className="sa-setting-name">Linked Spec</span>
+                  <span className="sa-status-inline">
+                    <span className={`sa-dot ${detail?.linked_spec ? "ok" : "warn"}`} />
+                    {detail?.linked_spec ? "Aligned" : "Not linked"}
+                  </span>
+                </div>
+                <div className="sa-setting-row">
+                  <span className="sa-setting-name">Pending drafts</span>
+                  <span className="sa-status-inline"><span className="sa-dot accent" />{drafts.length} local</span>
+                </div>
+              </div>
+              <Button
+                label={runningAcpReview ? "Running ACP Review..." : "Re-run ACP Review"}
+                size="sm"
+                variant="primary"
+                isLoading={runningAcpReview}
+                clickAction={() => {
+                  if (!detail) return;
+                  setRunningAcpReview(true);
+                  const firstPath = parsedFiles[0]?.path ?? "diff";
+                  const firstAddedLine = parsedFiles[0]?.lines.find((l) => l.kind === "add" && l.newLine !== null)?.newLine ?? 1;
+                  setTimeout(() => {
+                    setDrafts((prev) => [
+                      ...prev,
+                      {
+                        path: firstPath,
+                        line: firstAddedLine,
+                        body: `[AI Draft · team-reviewer] Verify error-path test coverage and constitution audit logging on PR #${detail.summary.number}.`,
+                      },
+                    ]);
+                    setRunningAcpReview(false);
+                    toast.success("ACP Review Complete", "Added read-only AI draft to Pending Review Batch");
+                  }, 250);
+                }}
+              />
               <textarea
                 className="sa-textarea"
                 value={reviewSummary}

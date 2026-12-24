@@ -255,6 +255,14 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(bannersSource, /check_feature_spec_drift/, "WorkBanners shows spec-drift warning");
   assert.match(inspectorSource, /get_working_diff/, "WorkInspector Diff tab shows live working tree diff");
   assert.match(inspectorSource, /write_team_handoff/, "WorkInspector Checks tab writes file-per-item handoff");
+  assert.match(sidebarSource, /Recent handoffs/, "Sidebar displays recent teammate handoffs");
+  assert.doesNotMatch(sidebarSource, /SuperAgentLogo/, "Sidebar does not duplicate TopBar app logo");
+  assert.match(chatPanelSource, /aria-label="ACP Agent"/, "ChatPanel composer exposes ACP Agent selector");
+  assert.match(paletteSource, /ArrowDown/, "CommandPalette supports keyboard arrow navigation");
+  assert.match(readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8"), /Re-run ACP Review/, "ReviewsView supports Re-run ACP Review");
+  assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");
+  assert.match(settingsSource, /Embedding Override/, "SettingsView renders inline Embedding Override controls");
+  assert.match(settingsSource, /Sync &amp; PR Behavior/, "SettingsView renders Forge Sync & PR Behavior section");
 }
 
 console.log("regression helper tests passed");

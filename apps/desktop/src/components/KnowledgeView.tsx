@@ -173,20 +173,22 @@ export function KnowledgeView({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search semantic vector or entity (e.g. oauth, ADR, constitution, gotcha)..."
             />
-            <button
-              type="button"
-              className={`sa-file-pill${displayMode === "graph" ? " active" : ""}`}
-              onClick={() => setDisplayMode("graph")}
-            >
-              Graph
-            </button>
-            <button
-              type="button"
-              className={`sa-file-pill${displayMode === "doc" ? " active" : ""}`}
-              onClick={() => setDisplayMode("doc")}
-            >
-              Markdown
-            </button>
+            <div className="sa-seg-control" role="tablist" aria-label="Knowledge display mode">
+              <button
+                type="button"
+                className={`sa-seg-btn${displayMode === "graph" ? " active" : ""}`}
+                onClick={() => setDisplayMode("graph")}
+              >
+                Graph
+              </button>
+              <button
+                type="button"
+                className={`sa-seg-btn${displayMode === "doc" ? " active" : ""}`}
+                onClick={() => setDisplayMode("doc")}
+              >
+                Markdown
+              </button>
+            </div>
             <Button label="Local Memory" size="sm" variant="secondary" clickAction={onOpenLocalMemory} />
           </div>
 
@@ -261,6 +263,13 @@ export function KnowledgeView({
 
         {displayMode === "graph" ? (
           <div className="sa-graph-canvas">
+            <div className="sa-graph-overlay-top">
+              <span className="sa-graph-pill">
+                <span className="sa-dot ok" />
+                <span>Git-synced · {graph.nodes.length} nodes · {graph.edges.length} edges</span>
+              </span>
+              <span className="sa-graph-pill sa-mono">Hybrid Vector + Graph · FTS5</span>
+            </div>
             <svg
               className="sa-graph-svg"
               viewBox={bounds.viewBox}

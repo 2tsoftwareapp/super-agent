@@ -26,18 +26,8 @@ export function CommandPalette({
   pendingReviews: number;
 }) {
   const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setQuery("");
-    inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
 
   const actions = useMemo<PaletteAction[]>(
     () => [
@@ -63,6 +53,34 @@ export function CommandPalette({
     return actions.filter((a) => a.label.toLowerCase().includes(q));
   }, [actions, query]);
 
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setQuery("");
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIdx((prev) => (filtered.length === 0 ? 0 : (prev + 1) % filtered.length));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIdx((prev) => (filtered.length === 0 ? 0 : (prev - 1 + filtered.length) % filtered.length));
+      } else if (e.key === "Enter" && filtered[activeIdx]) {
+        e.preventDefault();
+        filtered[activeIdx].run();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose, filtered, activeIdx]);
+
   if (!isOpen) return null;
 
   return (
@@ -84,11 +102,12 @@ export function CommandPalette({
           placeholder="Jump to view, workflow, knowledge graph, or settings..."
         />
         <div className="sa-cmd-list">
-          {filtered.map((a) => (
+          {filtered.map((a, idx) => (
             <button
               key={a.id}
               type="button"
-              className="sa-cmd-row"
+              className={`sa-cmd-row${idx === activeIdx ? " active" : ""}`}
+              onMouseEnter={() => setActiveIdx(idx)}
               onClick={() => {
                 a.run();
                 onClose();

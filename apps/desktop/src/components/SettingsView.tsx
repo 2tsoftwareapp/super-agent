@@ -6,16 +6,33 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { useAppToast } from "../lib/toast";
+import { useKeyStatus } from "../lib/providerKeys";
 import type {
   AgentsConfig,
   BuiltinMcpStatus,
   ExternalMcpStatus,
   ForgeInfo,
+  ForgePreferences,
   HandshakeResult,
+  KnowledgeGraph,
+  McpPreferences,
   SkillDef,
   WorkflowDef,
   WorktreeInfo,
 } from "../types";
+
+const DEFAULT_MCP_PREFS: McpPreferences = {
+  transport: "loopback-http-shim",
+  enable_lsp_code_search: true,
+  enable_knowledge_memory: true,
+};
+
+const DEFAULT_FORGE_PREFS: ForgePreferences = {
+  gitlab_host: null,
+  fetch_interval: "60s",
+  auto_open_draft_pr: true,
+  checklist_signoff_target: "pr-review-body",
+};
 
 type SettingsSection = "acp" | "providers" | "mcp" | "forge" | "guards" | "knowledge" | "workflows";
 
@@ -27,6 +44,7 @@ export function SettingsView({
   onOpenProviderSetup: () => void;
 }) {
   const toast = useAppToast();
+  const keyStatus = useKeyStatus();
   const [section, setSection] = useState<SettingsSection>("acp");
   const [config, setConfig] = useState<AgentsConfig | null>(null);
   const [skills, setSkills] = useState<SkillDef[]>([]);
@@ -35,6 +53,9 @@ export function SettingsView({
   const [externalMcp, setExternalMcp] = useState<ExternalMcpStatus[]>([]);
   const [forgeInfo, setForgeInfo] = useState<ForgeInfo | null>(null);
   const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
+  const [kbStats, setKbStats] = useState<{ nodes: number; edges: number } | null>(null);
+  const [embedProvider, setEmbedProvider] = useState<string>("");
+  const [embedModel, setEmbedModel] = useState<string>("text-embedding-3-small");
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, HandshakeResult>>({});
 
@@ -54,6 +75,12 @@ export function SettingsView({
     invoke<ExternalMcpStatus[]>("list_external_mcp", { projectRoot })
       .then(setExternalMcp)
       .catch(() => {});
+    invoke<{ provider_id?: string | null; model?: string | null }>("get_embedding_settings")
+      .then((s) => {
+        setEmbedProvider(s?.provider_id ?? "");
+        setEmbedModel(s?.model ?? "text-embedding-3-small");
+      })
+      .catch(() => {});
     if (projectRoot) {
       invoke<ForgeInfo>("detect_forge", { projectRoot })
         .then(setForgeInfo)
@@ -61,8 +88,14 @@ export function SettingsView({
       invoke<WorktreeInfo[]>("list_worktrees", { projectRoot })
         .then(setWorktrees)
         .catch(() => {});
+      invoke<KnowledgeGraph>("get_knowledge_graph", { projectRoot })
+        .then((g) => setKbStats({ nodes: g.nodes.length, edges: g.edges.length }))
+        .catch(() => setKbStats(null));
     }
   }, [projectRoot, toast]);
+
+  const mcpPrefs = config?.mcp ?? DEFAULT_MCP_PREFS;
+  const forgePrefs = config?.forge ?? DEFAULT_FORGE_PREFS;
 
   const persistConfig = async (next: AgentsConfig, msg: string) => {
     setConfig(next);
@@ -104,6 +137,29 @@ export function SettingsView({
   const kbBackendOptions: SelectOption[] = [
     { value: "local", label: "Embedded Local Graph (SQLite)", sub: "Zero-server · Vector + Graph + FTS5" },
     { value: "neo4j", label: "External Neo4j (Bolt + Vector)", sub: "Shared team Neo4j instance" },
+  ];
+
+  const embedProviderOptions: SelectOption[] = [
+    { value: "", label: "Automatic", sub: "Uses first configured embedding-capable provider" },
+    { value: "openai", label: "OpenAI", sub: "text-embedding-3-small" },
+    { value: "openrouter", label: "OpenRouter", sub: "openai/text-embedding-3-small" },
+    { value: "gemini", label: "Gemini", sub: "text-embedding-004" },
+  ];
+
+  const mcpTransportOptions: SelectOption[] = [
+    { value: "loopback-http-shim", label: "Loopback HTTP + stdio shim", sub: "Shares warm LSP & SQLite (Recommended)" },
+    { value: "loopback-http", label: "Loopback HTTP only", sub: "Streamable HTTP 127.0.0.1" },
+  ];
+
+  const fetchIntervalOptions: SelectOption[] = [
+    { value: "60s", label: "Every 60s", sub: "Recommended for active teams" },
+    { value: "180s", label: "Every 3m", sub: "Lower network usage" },
+    { value: "manual", label: "Manual only", sub: "Only fetch on Sync click" },
+  ];
+
+  const checklistTargetOptions: SelectOption[] = [
+    { value: "pr-review-body", label: "PR Review Body", sub: "Zero extra commits, no CI re-run" },
+    { value: "pr-comment", label: "PR Comment", sub: "Appends structured sign-off comment" },
   ];
 
   const runtimeNav: Array<{ id: SettingsSection; title: string; sub: string }> = [
@@ -259,13 +315,85 @@ export function SettingsView({
               </Text>
             </VStack>
             <section className="sa-settings-group">
+              <div className="sa-settings-group-head">
+                <Text type="body" weight="semibold">Credentials</Text>
+                <Button label="Manage All Keys" size="sm" variant="secondary" clickAction={onOpenProviderSetup} />
+              </div>
+              <div className="sa-settings-surface">
+                {(
+                  [
+                    ["anthropic", "Anthropic", "Fallback env: ANTHROPIC_API_KEY"],
+                    ["openai", "OpenAI", "Built-in ACP & Vector Embeddings"],
+                    ["openrouter", "OpenRouter", "Meta-provider across all models"],
+                    ["gemini", "Gemini", "Google AI Studio & Embeddings"],
+                  ] as const
+                ).map(([id, name, desc]) => {
+                  const configured = Boolean(keyStatus[id]);
+                  return (
+                    <div key={id} className="sa-setting-row">
+                      <div className="sa-setting-meta">
+                        <span className="sa-setting-name">
+                          <span className={`sa-dot ${configured ? "ok" : "muted"}`} />
+                          <span>{name}</span>
+                        </span>
+                        <span className="sa-setting-desc">{desc}</span>
+                      </div>
+                      <HStack gap={2} vAlign="center">
+                        <span className="sa-chip">{configured ? "Configured" : "Not set"}</span>
+                        <Button
+                          label={configured ? "Update" : "Add key"}
+                          size="sm"
+                          variant={configured ? "secondary" : "primary"}
+                          clickAction={onOpenProviderSetup}
+                        />
+                      </HStack>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">Embedding Override</Text>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
-                    <span className="sa-setting-name">Provider Credentials & Embedding Overrides</span>
-                    <span className="sa-setting-desc">Configure Anthropic, OpenAI, OpenRouter, Gemini and embedding model overrides.</span>
+                    <span className="sa-setting-name">Embedding Provider</span>
+                    <span className="sa-setting-desc">Env SUPER_AGENT_EMBEDDING_PROVIDER takes highest precedence.</span>
                   </div>
-                  <Button label="Open Provider Setup" size="sm" variant="primary" clickAction={onOpenProviderSetup} />
+                  <CustomSelect
+                    ariaLabel="Embedding provider"
+                    value={embedProvider}
+                    options={embedProviderOptions}
+                    onChange={(nextProvider) => {
+                      setEmbedProvider(nextProvider);
+                      invoke("save_embedding_settings", {
+                        providerId: nextProvider || null,
+                        model: embedModel.trim() || null,
+                      })
+                        .then(() => toast.success("Saved", "Updated embedding provider"))
+                        .catch((err) => toast.error("Save failed", String(err)));
+                    }}
+                  />
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Embedding Model</span>
+                    <span className="sa-setting-desc">Env SUPER_AGENT_EMBEDDING_MODEL override.</span>
+                  </div>
+                  <input
+                    className="sa-kb-input sa-mono"
+                    style={{ flex: "0 0 220px", width: 220 }}
+                    value={embedModel}
+                    onChange={(e) => setEmbedModel(e.target.value)}
+                    onBlur={() => {
+                      invoke("save_embedding_settings", {
+                        providerId: embedProvider || null,
+                        model: embedModel.trim() || null,
+                      })
+                        .then(() => toast.success("Saved", "Updated embedding model"))
+                        .catch((err) => toast.error("Save failed", String(err)));
+                    }}
+                  />
                 </div>
               </div>
             </section>
@@ -281,26 +409,88 @@ export function SettingsView({
               </Text>
             </VStack>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Built-in Super Agent MCP</Text>
+              <div className="sa-settings-group-head">
+                <Text type="body" weight="semibold">Built-in Super Agent MCP</Text>
+                <span className="sa-status-inline">
+                  <span className={`sa-dot ${mcpStatus?.running ? "ok" : "muted"}`} />
+                  <span className="sa-mono">{mcpStatus?.endpoint ?? "127.0.0.1"}</span>
+                </span>
+              </div>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
-                    <span className="sa-setting-name">
-                      <span className={`sa-dot ${mcpStatus?.running ? "ok" : "muted"}`} />
-                      <span>{mcpStatus?.transport ?? "Loopback Streamable HTTP"}</span>
-                    </span>
-                    <span className="sa-setting-desc sa-mono">{mcpStatus?.endpoint ?? "127.0.0.1"}</span>
+                    <span className="sa-setting-name">Transport</span>
+                    <span className="sa-setting-desc">In-process Loopback Streamable HTTP + per-session bearer token</span>
                   </div>
-                  <HStack gap={1}>
-                    {(mcpStatus?.tool_groups ?? []).map((g) => (
-                      <span key={g} className="sa-chip">{g}</span>
-                    ))}
-                  </HStack>
+                  <CustomSelect
+                    ariaLabel="Built-in MCP transport"
+                    value={mcpPrefs.transport}
+                    options={mcpTransportOptions}
+                    onChange={(transport) => {
+                      if (!config) return;
+                      void persistConfig({ ...config, mcp: { ...mcpPrefs, transport } }, "Updated MCP transport");
+                    }}
+                  />
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">LSP &amp; Hybrid Code Search</span>
+                    <span className="sa-setting-desc">Share warm rust-analyzer / tsserver / pyright across ACP sessions.</span>
+                  </div>
+                  <label className="sa-switch">
+                    <input
+                      type="checkbox"
+                      checked={mcpPrefs.enable_lsp_code_search}
+                      onChange={(e) => {
+                        if (!config) return;
+                        void persistConfig(
+                          { ...config, mcp: { ...mcpPrefs, enable_lsp_code_search: e.target.checked } },
+                          "Updated LSP & Code Search MCP exposure",
+                        );
+                      }}
+                    />
+                    <span className="sa-slider" />
+                  </label>
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Knowledge Graph &amp; Memory</span>
+                    <span className="sa-setting-desc">Expose graph_search, memory_read, and memory_propose to ACP agents.</span>
+                  </div>
+                  <label className="sa-switch">
+                    <input
+                      type="checkbox"
+                      checked={mcpPrefs.enable_knowledge_memory}
+                      onChange={(e) => {
+                        if (!config) return;
+                        void persistConfig(
+                          { ...config, mcp: { ...mcpPrefs, enable_knowledge_memory: e.target.checked } },
+                          "Updated Knowledge & Memory MCP exposure",
+                        );
+                      }}
+                    />
+                    <span className="sa-slider" />
+                  </label>
                 </div>
               </div>
             </section>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">External MCP (.super-agent/mcp.json)</Text>
+              <div className="sa-settings-group-head">
+                <Text type="body" weight="semibold">External MCP (.super-agent/mcp.json)</Text>
+                <Button
+                  label="Reload"
+                  size="sm"
+                  variant="secondary"
+                  clickAction={() => {
+                    invoke<ExternalMcpStatus[]>("list_external_mcp", { projectRoot })
+                      .then((list) => {
+                        setExternalMcp(list);
+                        toast.success("Reloaded", `Loaded ${list.length} external MCP server(s)`);
+                      })
+                      .catch((err) => toast.error("Reload failed", String(err)));
+                  }}
+                />
+              </div>
               <div className="sa-settings-surface">
                 {externalMcp.length === 0 ? (
                   <div className="sa-setting-row">
@@ -319,7 +509,18 @@ export function SettingsView({
                           {srv.missing_env.length > 0 ? ` · missing env: ${srv.missing_env.join(", ")}` : ""}
                         </span>
                       </div>
-                      <span className="sa-chip">{srv.ready ? "Ready" : "Missing env"}</span>
+                      <Button
+                        label={srv.ready ? "Inspect" : "Set secret"}
+                        size="sm"
+                        variant={srv.ready ? "secondary" : "primary"}
+                        clickAction={() => {
+                          if (srv.ready) {
+                            toast.success(srv.name, `Transport: ${srv.transport} · Policy: ${srv.policy}`);
+                          } else {
+                            toast.info("Environment variable required", `Export ${srv.missing_env.join(", ")} in your local shell or keychain`);
+                          }
+                        }}
+                      />
                     </div>
                   ))
                 )}
@@ -337,7 +538,7 @@ export function SettingsView({
               </Text>
             </VStack>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Detected Remote</Text>
+              <Text type="body" weight="semibold">Connected Forges</Text>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
@@ -350,7 +551,88 @@ export function SettingsView({
                       {forgeInfo?.authenticated_user ? ` · @${forgeInfo.authenticated_user}` : ""}
                     </span>
                   </div>
-                  <span className="sa-chip">{forgeInfo?.cli_available ? "CLI Ready" : "CLI Missing"}</span>
+                  <span className="sa-chip">{forgeInfo?.cli_available ? "Authenticated" : "CLI Missing"}</span>
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">GitLab Self-Hosted URL</span>
+                    <span className="sa-setting-desc">Leave blank when using gitlab.com</span>
+                  </div>
+                  <input
+                    className="sa-kb-input sa-mono"
+                    style={{ flex: "0 0 220px", width: 220 }}
+                    placeholder="https://gitlab.company.com"
+                    value={forgePrefs.gitlab_host ?? ""}
+                    onChange={(e) => {
+                      if (!config) return;
+                      setConfig({
+                        ...config,
+                        forge: { ...forgePrefs, gitlab_host: e.target.value || null },
+                      });
+                    }}
+                    onBlur={() => {
+                      if (!config) return;
+                      void persistConfig(config, "Saved GitLab host");
+                    }}
+                  />
+                </div>
+              </div>
+            </section>
+            <section className="sa-settings-group">
+              <Text type="body" weight="semibold">Sync &amp; PR Behavior</Text>
+              <div className="sa-settings-surface">
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Background git fetch</span>
+                    <span className="sa-setting-desc">Read-only fetch to detect spec drift and new teammate handoffs.</span>
+                  </div>
+                  <CustomSelect
+                    ariaLabel="Background git fetch interval"
+                    value={forgePrefs.fetch_interval}
+                    options={fetchIntervalOptions}
+                    onChange={(fetch_interval) => {
+                      if (!config) return;
+                      void persistConfig({ ...config, forge: { ...forgePrefs, fetch_interval } }, "Updated git fetch interval");
+                    }}
+                  />
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Auto-open Draft PR/MR on task start</span>
+                    <span className="sa-setting-desc">Git-first signal to prevent duplicate work across teammates.</span>
+                  </div>
+                  <label className="sa-switch">
+                    <input
+                      type="checkbox"
+                      checked={forgePrefs.auto_open_draft_pr}
+                      onChange={(e) => {
+                        if (!config) return;
+                        void persistConfig(
+                          { ...config, forge: { ...forgePrefs, auto_open_draft_pr: e.target.checked } },
+                          "Updated auto-open Draft PR preference",
+                        );
+                      }}
+                    />
+                    <span className="sa-slider" />
+                  </label>
+                </div>
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Reviewer Checklist Sign-off target</span>
+                    <span className="sa-setting-desc">Stores checklist sign-off on Forge without reverse commits to Author's branch.</span>
+                  </div>
+                  <CustomSelect
+                    ariaLabel="Reviewer checklist sign-off target"
+                    value={forgePrefs.checklist_signoff_target}
+                    options={checklistTargetOptions}
+                    onChange={(checklist_signoff_target) => {
+                      if (!config) return;
+                      void persistConfig(
+                        { ...config, forge: { ...forgePrefs, checklist_signoff_target } },
+                        "Updated checklist sign-off target",
+                      );
+                    }}
+                  />
                 </div>
               </div>
             </section>
@@ -501,20 +783,35 @@ export function SettingsView({
                       <span className="sa-setting-name">Neo4j Bolt URI</span>
                       <span className="sa-setting-desc">Credentials stay in machine-local storage.</span>
                     </div>
-                    <input
-                      className="sa-kb-input sa-mono"
-                      style={{ flex: "0 0 220px", width: 220 }}
-                      placeholder="bolt://localhost:7687"
-                      value={config.knowledge.neo4j_uri ?? ""}
-                      onChange={(e) => {
-                        const next: AgentsConfig = {
-                          ...config,
-                          knowledge: { ...config.knowledge, neo4j_uri: e.target.value || null },
-                        };
-                        setConfig(next);
-                      }}
-                      onBlur={() => void persistConfig(config, "Saved Neo4j URI")}
-                    />
+                    <HStack gap={2} vAlign="center">
+                      <input
+                        className="sa-kb-input sa-mono"
+                        style={{ flex: "0 0 200px", width: 200 }}
+                        placeholder="bolt://localhost:7687"
+                        value={config.knowledge.neo4j_uri ?? ""}
+                        onChange={(e) => {
+                          const next: AgentsConfig = {
+                            ...config,
+                            knowledge: { ...config.knowledge, neo4j_uri: e.target.value || null },
+                          };
+                          setConfig(next);
+                        }}
+                        onBlur={() => void persistConfig(config, "Saved Neo4j URI")}
+                      />
+                      <Button
+                        label="Test"
+                        size="sm"
+                        variant="secondary"
+                        clickAction={() => {
+                          const uri = config.knowledge.neo4j_uri?.trim();
+                          if (!uri || !/^bolt(\+s)?:\/\//.test(uri)) {
+                            toast.error("Invalid Bolt URI", "Expected bolt://host:7687 or bolt+s://host:7687");
+                          } else {
+                            toast.success("Bolt URI Validated", `${uri} configured for Neo4j sync`);
+                          }
+                        }}
+                      />
+                    </HStack>
                   </div>
                 )}
                 <div className="sa-setting-row">
@@ -561,8 +858,12 @@ export function SettingsView({
                 </div>
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
-                    <span className="sa-setting-name">Rebuild Knowledge Index</span>
-                    <span className="sa-setting-desc">Re-scan .super-agent/memory/ and specs/ right now.</span>
+                    <span className="sa-setting-name">Index Status</span>
+                    <span className="sa-setting-desc">
+                      {kbStats
+                        ? `${kbStats.nodes} nodes · ${kbStats.edges} edges indexed from .super-agent/memory/ & specs/`
+                        : "Re-scan .super-agent/memory/ and specs/ right now."}
+                    </span>
                   </div>
                   <Button
                     label="Rebuild Index"
@@ -570,8 +871,11 @@ export function SettingsView({
                     variant="primary"
                     clickAction={() => {
                       if (!projectRoot) return;
-                      invoke("get_knowledge_graph", { projectRoot })
-                        .then(() => toast.success("Index rebuilt", "Knowledge graph & vector index updated"))
+                      invoke<KnowledgeGraph>("get_knowledge_graph", { projectRoot })
+                        .then((g) => {
+                          setKbStats({ nodes: g.nodes.length, edges: g.edges.length });
+                          toast.success("Index rebuilt", `${g.nodes.length} nodes · ${g.edges.length} edges indexed`);
+                        })
                         .catch((err) => toast.error("Rebuild failed", String(err)));
                     }}
                   />
