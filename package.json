@@ -9,7 +9,8 @@
     "build": "pnpm --filter @super-agent/desktop build",
     "lint": "eslint .",
     "test": "pnpm --filter @super-agent/desktop test:ui-conventions && pnpm --filter @super-agent/desktop test:regression",
-    "desktop:build": "pnpm --filter @super-agent/desktop tauri build"
+    "desktop:build": "pnpm --filter @super-agent/desktop tauri build",
+    "seed:demo": "node scripts/seed-demo-project.mjs"
   },
   "devDependencies": {
     "typescript": "^5.6.0",
