@@ -16,7 +16,6 @@ const rules = [
   { pattern: /@astryxdesign|@stylexjs/, label: "legacy Astryx/StyleX import" },
   { pattern: /from\s+["'][^"']*components\/ui|from\s+["']\.\/ui\//, label: "legacy shadcn/ui import" },
   { pattern: /from\s+["']sonner["']/, label: "sonner import" },
-  { pattern: /from\s+["']react-markdown["']/, label: "react-markdown import" },
   { pattern: /from\s+["']react-resizable-panels["']/, label: "react-resizable-panels import" },
   { pattern: /hsl\(var\(--/, label: "legacy shadcn HSL token" },
   { pattern: /<select[\s>]/, label: "raw native <select> (use CustomSelect)" },

@@ -1,124 +1,67 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { stripMarkdownComments } from "../lib/markdown";
 
-function renderInline(text: string): ReactNode[] {
-  const tokens = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
-  return tokens.map((tok, i) => {
-    if (tok.startsWith("`") && tok.endsWith("`") && tok.length >= 2) {
-      return (
-        <code key={i} className="sa-inline-code">
-          {tok.slice(1, -1)}
-        </code>
-      );
-    }
-    if (tok.startsWith("**") && tok.endsWith("**") && tok.length >= 4) {
-      return <strong key={i}>{tok.slice(2, -2)}</strong>;
-    }
-    return <span key={i}>{tok}</span>;
-  });
+function isExternal(href: string | undefined) {
+  return !!href && /^(https?:|mailto:)/i.test(href);
 }
 
-export function SimpleMarkdown({ children }: { children: string }) {
-  const lines = children.split("\n");
-  const blocks: ReactNode[] = [];
-  let i = 0;
+const components: Components = {
+  h1: ({ children }) => <h2 className="sa-md-h1">{children}</h2>,
+  h2: ({ children }) => <h3 className="sa-md-h2">{children}</h3>,
+  h3: ({ children }) => <h4 className="sa-md-h3">{children}</h4>,
+  h4: ({ children }) => <h5 className="sa-md-h4">{children}</h5>,
+  h5: ({ children }) => <h5 className="sa-md-h4">{children}</h5>,
+  h6: ({ children }) => <h5 className="sa-md-h4">{children}</h5>,
+  p: ({ children }) => <p className="sa-md-p">{children}</p>,
+  ul: ({ children, className }) => (
+    <ul className={`sa-md-ul${className === "contains-task-list" ? " tasks" : ""}`}>{children}</ul>
+  ),
+  ol: ({ children, start }) => (
+    <ol className="sa-md-ol" start={start ?? undefined}>
+      {children}
+    </ol>
+  ),
+  li: ({ children, className }) => (
+    <li className={`sa-md-li${className === "task-list-item" ? " task" : ""}`}>{children}</li>
+  ),
+  input: ({ checked, type }) =>
+    type === "checkbox" ? <input type="checkbox" checked={!!checked} readOnly disabled /> : null,
+  a: ({ href, children }) =>
+    isExternal(href) ? (
+      <a className="sa-md-a" href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    ) : (
+      <span className="sa-md-a">{children}</span>
+    ),
+  blockquote: ({ children }) => <blockquote className="sa-md-quote">{children}</blockquote>,
+  hr: () => <hr className="sa-md-hr" />,
+  table: ({ children }) => (
+    <div className="sa-md-table-wrap">
+      <table className="sa-md-table">{children}</table>
+    </div>
+  ),
+  pre: ({ children }) => <pre className="sa-code-pre">{children}</pre>,
+  code: ({ className, children }) => {
+    const isBlock = /language-/.test(className ?? "") || String(children).includes("\n");
+    return isBlock ? <code className={className}>{children}</code> : <code className="sa-inline-code">{children}</code>;
+  },
+  img: ({ alt }) => <span className="sa-muted">[image{alt ? `: ${alt}` : ""}]</span>,
+};
 
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (line.trim().startsWith("```") || line.trim().startsWith("~~~")) {
-      const fence = line.trim().slice(0, 3);
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !lines[i].trim().startsWith(fence)) {
-        codeLines.push(lines[i]);
-        i += 1;
-      }
-      i += 1;
-      blocks.push(
-        <pre key={`code-${i}`} className="sa-code-pre">
-          <code>{codeLines.join("\n")}</code>
-        </pre>,
-      );
-      continue;
-    }
-
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-
-    const heading = line.match(/^(#{1,4})\s+(.*)$/);
-    if (heading) {
-      const level = heading[1].length;
-      const cls =
-        level === 1
-          ? "sa-md-h1"
-          : level === 2
-            ? "sa-md-h2"
-            : "sa-md-h3";
-      blocks.push(
-        <div key={`h-${i}`} className={cls}>
-          {renderInline(heading[2])}
-        </div>,
-      );
-      i += 1;
-      continue;
-    }
-
-    if (/^\s*[-*]\s+/.test(line)) {
-      const items: ReactNode[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        const task = lines[i].match(/^\s*[-*]\s+\[( |x|X)\]\s*(.*)$/);
-        if (task) {
-          const checked = task[1].toLowerCase() === "x";
-          items.push(
-            <div key={`t-${i}`} className="sa-task-item">
-              <input type="checkbox" checked={checked} readOnly />
-              <div className={checked ? "sa-muted" : ""}>{renderInline(task[2])}</div>
-            </div>,
-          );
-        } else {
-          items.push(
-            <li key={`li-${i}`} className="sa-md-li">
-              {renderInline(lines[i].replace(/^\s*[-*]\s+/, ""))}
-            </li>,
-          );
-        }
-        i += 1;
-      }
-      const isTaskList = items.some((el) => (el as { props?: { className?: string } })?.props?.className === "sa-task-item");
-      blocks.push(
-        isTaskList ? (
-          <div key={`tl-${i}`} className="sa-task-list">
-            {items}
-          </div>
-        ) : (
-          <ul key={`ul-${i}`} className="sa-md-ul">
-            {items}
-          </ul>
-        ),
-      );
-      continue;
-    }
-
-    const para: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !lines[i].trim().startsWith("```") &&
-      !lines[i].trim().startsWith("~~~") &&
-      !/^#{1,4}\s+/.test(lines[i]) &&
-      !/^\s*[-*]\s+/.test(lines[i])
-    ) {
-      para.push(lines[i]);
-      i += 1;
-    }
-    blocks.push(
-      <p key={`p-${i}`} className="sa-md-p">
-        {renderInline(para.join(" "))}
-      </p>,
-    );
-  }
-
-  return <div className="sa-md">{blocks}</div>;
-}
+/**
+ * Renders agent / artifact Markdown (GFM: tables, task lists, strikethrough, autolinks).
+ * Raw HTML is never rendered and HTML comments are stripped, so model output such as
+ * `<!-- Sync Impact Report -->` stays out of the transcript.
+ */
+export const SimpleMarkdown = memo(function SimpleMarkdown({ children }: { children: string }): ReactNode {
+  return (
+    <div className="sa-md">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {stripMarkdownComments(children)}
+      </ReactMarkdown>
+    </div>
+  );
+});

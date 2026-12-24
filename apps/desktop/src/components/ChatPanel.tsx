@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUp,
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -69,11 +68,6 @@ const MODEL_OPTIONS: Record<string, string[]> = {
   openrouter: ["anthropic/claude-sonnet-4.5", "openai/gpt-5", "google/gemini-2.5-pro"],
   gemini: ["gemini-2.5-pro", "gemini-2.5-flash"],
 };
-
-function shortAgentName(agent?: { id: string; display: string }) {
-  if (!agent || agent.id === "builtin") return "Super Agent";
-  return agent.display.replace(/^built-in\s+/i, "").replace(/\s+adapter$/i, "");
-}
 
 function staticModelsFor(providerId: string): string[] {
   return MODEL_OPTIONS[providerId] ?? ["claude-sonnet-4-5"];
@@ -285,10 +279,6 @@ export function ChatPanel({
   const [providerId, setProviderId] = useState(() => localStorage.getItem("super-agent-provider") ?? "anthropic");
   const [model, setModel] = useState(() => localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5");
   const [approvalMode, setApprovalMode] = useState(() => localStorage.getItem("super-agent-approval-mode") ?? "ask");
-  const [acpAgentId, setAcpAgentId] = useState(() => localStorage.getItem("super-agent-acp-agent") ?? "builtin");
-  const [acpAgents, setAcpAgents] = useState<Array<{ id: string; display: string; detected: boolean }>>([
-    { id: "builtin", display: "Built-in ACP", detected: true },
-  ]);
   const keyStatus = useKeyStatus();
   const vendorConfigs = useVendorConfigs();
   const providerHasKey = !!keyStatus[providerId];
@@ -314,14 +304,6 @@ export function ChatPanel({
   useEffect(() => {
     currentContextRef.current = { key, context };
   }, [key, context]);
-
-  useEffect(() => {
-    invoke<{ agents?: Array<{ id: string; display: string; detected: boolean }> }>("get_agents_config")
-      .then((cfg) => {
-        if (cfg?.agents && cfg.agents.length > 0) setAcpAgents(cfg.agents);
-      })
-      .catch(() => {});
-  }, []);
 
   const setInput = (value: string) => {
     if (!key || !context) return;
@@ -588,13 +570,6 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providerId, modelOptions, keyStatus, liveModels, vendorConfigs]);
 
-  const acpOptions: SelectOption[] = acpAgents.map((a) => ({
-    value: a.id,
-    label: a.display,
-    sub: a.detected ? "ready" : "not on PATH",
-    dot: a.detected ? "ok" : "muted",
-  }));
-
   const approvalOptions: SelectOption[] = [
     { value: "ask", label: "Ask shell", sub: "Confirm shell & out-of-scope writes" },
     { value: "auto-edit", label: "Auto edit", sub: "Auto file edits; confirm shell" },
@@ -609,7 +584,7 @@ export function ChatPanel({
   const blocks = groupMessages(messages);
   const StepIcon = STEP_ICONS[step];
   const stepLabel = STEPS.find((s) => s.id === step)?.label ?? step;
-  const agentName = shortAgentName(acpAgents.find((a) => a.id === acpAgentId));
+  const agentName = "Super Agent";
   const canSend = ready && !!input.trim() && !gateBlocked && !anyRunning;
 
   return (
@@ -686,7 +661,7 @@ export function ChatPanel({
                         <Sparkles size={12.5} strokeWidth={2} />
                       </span>
                       <strong>{agentName}</strong>
-                      <span className="sa-muted">{model}</span>
+                      <span className="sa-muted">{providerName(providerId)} · {model}</span>
                     </div>
                     <SimpleMarkdown>{m.text}</SimpleMarkdown>
                   </div>
@@ -770,24 +745,6 @@ export function ChatPanel({
             />
             <div className="sa-composer-bar">
               <div className="sa-composer-tools">
-                {acpAgents.length > 1 && (
-                  <div aria-label="ACP Agent">
-                    <CustomSelect
-                      ariaLabel="ACP Agent"
-                      compact
-                      ghost
-                      dropUp
-                      icon={<Bot size={14} />}
-                      title="Agent runtime"
-                      value={acpAgentId}
-                      options={acpOptions}
-                      onChange={(next) => {
-                        setAcpAgentId(next);
-                        localStorage.setItem("super-agent-acp-agent", next);
-                      }}
-                    />
-                  </div>
-                )}
                 <CustomSelect
                   ariaLabel="Model"
                   compact

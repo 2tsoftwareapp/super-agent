@@ -262,7 +262,7 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(inspectorSource, /write_team_handoff/, "WorkInspector Checks tab writes file-per-item handoff");
   assert.match(sidebarSource, /Recent handoffs/, "Sidebar displays recent teammate handoffs");
   assert.doesNotMatch(sidebarSource, /SuperAgentLogo/, "Sidebar does not use a separate logo component");
-  assert.match(chatPanelSource, /aria-label="ACP Agent"/, "ChatPanel composer exposes ACP Agent selector");
+  assert.doesNotMatch(chatPanelSource, /ACP Agent/, "ChatPanel must not offer an agent picker that run_step ignores");
   assert.match(paletteSource, /ArrowDown/, "CommandPalette supports keyboard arrow navigation");
   assert.match(readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8"), /Re-run ACP Review/, "ReviewsView supports Re-run ACP Review");
   assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");
