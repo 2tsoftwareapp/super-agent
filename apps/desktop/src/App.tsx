@@ -1,27 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AppShell } from "@astryxdesign/core/AppShell";
-import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Card } from "@astryxdesign/core/Card";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
 import { PanelRightOpen } from "lucide-react";
-import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
-import { CommandPalette } from "./components/CommandPalette";
 import { ActivityRail } from "./components/ActivityRail";
-import { SettingsView } from "./components/SettingsView";
-import { ReviewsView } from "./components/ReviewsView";
-import { KnowledgeView } from "./components/KnowledgeView";
+import { CommandPalette } from "./components/CommandPalette";
+import { Sidebar } from "./components/Sidebar";
 import { ChatPanel } from "./components/ChatPanel";
 import { WorkInspector } from "./components/WorkInspector";
 import { ProviderSetup } from "./components/ProviderSetup";
 import { MemoryBrowser } from "./components/MemoryBrowser";
+import { ReviewsView } from "./components/ReviewsView";
+import { KnowledgeView } from "./components/KnowledgeView";
+import { SettingsView } from "./components/SettingsView";
+import { addRecent, getLastProject } from "./lib/recents";
+import { chooseProjectDirectory } from "./lib/projectDialog";
 import { useAppToast } from "./lib/toast";
 import type { PipelineState, PrimaryView, PullRequestSummary, StepId } from "./types";
 import type { WorkspaceContext } from "./lib/workspaceSessions";
-import { addRecent, getLastProject } from "./lib/recents";
-import { chooseProjectDirectory } from "./lib/projectDialog";
+
+function readInitialStep(): StepId {
+  const saved = localStorage.getItem("super-agent-step") as StepId | null;
+  const valid: StepId[] = [
+    "constitution", "specify", "clarify", "plan",
+    "checklist", "tasks", "analyze", "implement", "converge",
+  ];
+  return saved && valid.includes(saved) ? saved : "constitution";
+}
 
 export function App({
   themeMode = "dark",
@@ -32,30 +36,19 @@ export function App({
 }) {
   const toast = useAppToast();
   const [activeView, setActiveView] = useState<PrimaryView>("work");
-  const [activeStep, setActiveStep] = useState<StepId>((localStorage.getItem("super-agent-step") as never) ?? "specify");
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   const [pipeline, setPipeline] = useState<PipelineState | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeStep, setActiveStep] = useState<StepId>(readInitialStep);
+  const [refreshToken, setRefreshToken] = useState(0);
   const [showSetup, setShowSetup] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
   const [showCmdPalette, setShowCmdPalette] = useState(false);
   const [openPrCount, setOpenPrCount] = useState(0);
   const [injectedPrompt, setInjectedPrompt] = useState<{ id: number; text: string } | null>(null);
-  const [refreshToken, setRefreshToken] = useState(0);
-  const artifactResize = useResizable({
-    defaultSize: 430,
-    minSize: 320,
-    maxSize: 720,
-    autoSaveId: "super-agent-artifact-panel",
-  });
-  const [artifactCollapsed, setArtifactCollapsed] = useState(() => localStorage.getItem("super-agent-artifact-collapsed") === "1");
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
-
-  useEffect(() => {
-    const onResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+  const [artifactCollapsed, setArtifactCollapsed] = useState(
+    () => localStorage.getItem("super-agent-artifact-collapsed") === "1",
+  );
 
   const toggleTheme = useCallback(() => {
     const next = themeMode === "dark" ? "light" : "dark";
@@ -63,7 +56,6 @@ export function App({
     window.dispatchEvent(new CustomEvent("sa-theme-change", { detail: next }));
   }, [themeMode, onSetThemeMode]);
 
-  const artifactOverlay = windowWidth < 1150;
   const toggleArtifact = () => {
     setArtifactCollapsed((prev) => {
       localStorage.setItem("super-agent-artifact-collapsed", prev ? "0" : "1");
@@ -90,7 +82,7 @@ export function App({
         toast.error("Project scan failed", String(e));
       }
     },
-    [toast]
+    [toast],
   );
 
   useEffect(() => { localStorage.setItem("super-agent-step", activeStep); }, [activeStep]);
@@ -175,7 +167,7 @@ export function App({
 
   const activeChecklists = useMemo(
     () => pipeline?.features.find((f) => f.slug === activeFeature)?.artifacts.checklists.map((c) => c.name) ?? [],
-    [pipeline, activeFeature]
+    [pipeline, activeFeature],
   );
 
   const handleStepDone = useCallback((doneContext: WorkspaceContext | null, completedFeatureSlug: string | null) => {
@@ -226,108 +218,61 @@ export function App({
           />
           <div className="sa-shell-body">
             {activeView === "work" && (
-              <AppShell
-                height="fill"
-                variant="section"
-                contentPadding={0}
-                sideNav={
-                  <Sidebar
-                    projectRoot={projectRoot}
-                    onOpenProject={openProject}
+              <div className="sa-settings-shell">
+                <Sidebar
+                  projectRoot={projectRoot}
+                  onOpenProject={openProject}
+                  pipeline={pipeline}
+                  activeFeature={activeFeature}
+                  onSelectFeature={setActiveFeature}
+                  onOpenMemory={() => setShowMemory(true)}
+                  onNewWorkflow={() => {
+                    setActiveStep("specify");
+                    setInjectedPrompt({ id: Date.now(), text: "Specify a new feature: " });
+                  }}
+                />
+                <div className="sa-center">
+                  <ChatPanel
+                    step={activeStep}
                     pipeline={pipeline}
-                    activeFeature={activeFeature}
-                    onSelectFeature={setActiveFeature}
-                    onOpenMemory={() => setShowMemory(true)}
-                    onNewWorkflow={() => {
-                      setActiveStep("specify");
-                      setInjectedPrompt({ id: Date.now(), text: "Specify a new feature: " });
-                    }}
+                    onSelectStep={setActiveStep}
+                    projectRoot={projectRoot}
+                    featureSlug={activeFeature}
+                    injectedPrompt={injectedPrompt}
+                    onStepDone={handleStepDone}
+                    onOpenProject={openProjectPicker}
+                    onOpenSetup={() => setShowSetup(true)}
                   />
-                }
-              >
-                <HStack height="100%" width="100%" gap={0} style={{ position: "relative", minWidth: 0, overflow: "hidden" }}>
-                  <StackItem size="fill" style={{ minWidth: 0, overflow: "hidden" }}>
-                    <ChatPanel
+                </div>
+                {artifactCollapsed ? (
+                  <div style={{ width: 40, borderLeft: "1px solid var(--sa-line-subtle)", display: "flex", justifyContent: "center", paddingTop: 8 }}>
+                    <button
+                      type="button"
+                      className="sa-btn-ghost sa-btn-sm"
+                      aria-label="Expand artifact panel"
+                      onClick={toggleArtifact}
+                    >
+                      <PanelRightOpen size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <aside className="sa-inspector">
+                    <WorkInspector
                       step={activeStep}
-                      pipeline={pipeline}
-                      onSelectStep={setActiveStep}
                       projectRoot={projectRoot}
                       featureSlug={activeFeature}
-                      injectedPrompt={injectedPrompt}
-                      onStepDone={handleStepDone}
-                      onOpenProject={openProjectPicker}
-                      onOpenSetup={() => setShowSetup(true)}
+                      refreshToken={refreshToken}
+                      checklists={activeChecklists}
+                      onCollapse={toggleArtifact}
+                      onOpenReviews={() => setActiveView("reviews")}
                     />
-                  </StackItem>
-                  {!artifactCollapsed && !artifactOverlay && (
-                    <ResizeHandle
-                      direction="horizontal"
-                      resizable={artifactResize.props}
-                      isReversed
-                      hasDivider
-                      label="Resize artifact panel"
-                    />
-                  )}
-                  {artifactCollapsed ? (
-                    <StackItem size="static" style={{ width: 40 }}>
-                      <VStack padding={2} hAlign="center">
-                        <IconButton
-                          icon={<PanelRightOpen size={14} />}
-                          label="Expand artifact panel"
-                          size="sm"
-                          onClick={toggleArtifact}
-                        />
-                      </VStack>
-                    </StackItem>
-                  ) : artifactOverlay ? (
-                    <div
-                      className="super-agent-artifact-overlay"
-                      style={{
-                        position: "absolute", top: 0, right: 0, bottom: 0, zIndex: 20,
-                        width: Math.min(artifactResize.size, Math.max(320, windowWidth - 240)),
-                        background: "var(--sa-surface-popover)",
-                        borderLeft: "1px solid var(--sa-line-default)",
-                        boxShadow: "-12px 0 32px rgba(0,0,0,0.35)",
-                      }}
-                    >
-                      <Card variant="transparent" padding={0} width="100%" height="100%">
-                        <WorkInspector
-                          step={activeStep}
-                          projectRoot={projectRoot}
-                          featureSlug={activeFeature}
-                          refreshToken={refreshToken}
-                          checklists={activeChecklists}
-                          onCollapse={toggleArtifact}
-                          onOpenReviews={() => setActiveView("reviews")}
-                        />
-                      </Card>
-                    </div>
-                  ) : (
-                    <StackItem size="static" className="super-agent-artifact-panel" style={{ width: artifactResize.size }}>
-                      <Card variant="transparent" padding={0} width="100%" height="100%">
-                        <WorkInspector
-                          step={activeStep}
-                          projectRoot={projectRoot}
-                          featureSlug={activeFeature}
-                          refreshToken={refreshToken}
-                          checklists={activeChecklists}
-                          onCollapse={toggleArtifact}
-                          onOpenReviews={() => setActiveView("reviews")}
-                        />
-                      </Card>
-                    </StackItem>
-                  )}
-                </HStack>
-              </AppShell>
+                  </aside>
+                )}
+              </div>
             )}
-
             {activeView === "reviews" && (
-              <ReviewsView
-                projectRoot={projectRoot}
-                onFixWithAgent={sendPromptToWork}
-              />
+              <ReviewsView projectRoot={projectRoot} onFixWithAgent={sendPromptToWork} />
             )}
-
             {activeView === "knowledge" && (
               <KnowledgeView
                 projectRoot={projectRoot}
@@ -335,7 +280,6 @@ export function App({
                 onCiteInChat={sendPromptToWork}
               />
             )}
-
             {activeView === "settings" && (
               <SettingsView
                 projectRoot={projectRoot}

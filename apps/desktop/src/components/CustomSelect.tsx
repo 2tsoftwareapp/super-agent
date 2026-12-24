@@ -14,6 +14,7 @@ export function CustomSelect({
   onChange,
   compact = false,
   dropUp = false,
+  hasSearch = false,
   ariaLabel,
 }: {
   value: string;
@@ -21,14 +22,23 @@ export function CustomSelect({
   onChange: (value: string) => void;
   compact?: boolean;
   dropUp?: boolean;
+  hasSearch?: boolean;
   ariaLabel: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const active = options.find((o) => o.value === value) ?? options[0];
+  const visibleOptions =
+    hasSearch && search.trim()
+      ? options.filter((o) => `${o.label} ${o.sub ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()))
+      : options;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSearch("");
+      return;
+    }
     const onClickOutside = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -68,7 +78,19 @@ export function CustomSelect({
       </button>
 
       <div className="sa-select-menu" role="listbox" aria-label={ariaLabel}>
-        {options.map((opt) => {
+        {hasSearch && (
+          <div style={{ padding: "4px 4px 6px" }}>
+            <input
+              className="sa-kb-input"
+              style={{ width: "100%", height: 26, fontSize: 12 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search…"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        )}
+        {visibleOptions.map((opt) => {
           const selected = opt.value === value;
           return (
             <button

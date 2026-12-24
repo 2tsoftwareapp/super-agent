@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Brain, FileText, Search } from "lucide-react";
-import { HStack, VStack, StackItem, Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
-import { Text } from "@astryxdesign/core/Text";
-import { Icon } from "@astryxdesign/core/Icon";
-import { Button } from "@astryxdesign/core/Button";
-import { TextInput } from "@astryxdesign/core/TextInput";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
-import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Markdown } from "@astryxdesign/core/Markdown";
-import { Spinner } from "@astryxdesign/core/Spinner";
+import { FileText, X } from "lucide-react";
+import { SimpleMarkdown } from "./SimpleMarkdown";
 import { useAppToast } from "../lib/toast";
 
 interface MemoryHit {
@@ -24,28 +16,11 @@ interface MemoryPage {
   body: string;
 }
 
-function MemoryEmpty({ query, projectRoot }: { query: string; projectRoot: string | null }) {
-  if (!projectRoot) {
-    return (
-      <EmptyState
-        isCompact
-        icon={<Icon icon={Brain} size="lg" color="secondary" />}
-        title="No project open"
-        description="Open a project before browsing its agent memory."
-      />
-    );
-  }
-  return (
-    <EmptyState
-      isCompact
-      icon={<Icon icon={Search} size="lg" color="secondary" />}
-      title={query.trim() ? "No memory found" : "Search project memory"}
-      description={query.trim() ? "No memory page matches this query." : "Search decisions, lessons, and notes the agent wrote for this project."}
-    />
-  );
-}
-
-export function MemoryBrowser({ isOpen, onClose, projectRoot }: {
+export function MemoryBrowser({
+  isOpen,
+  onClose,
+  projectRoot,
+}: {
   isOpen: boolean;
   onClose: () => void;
   projectRoot: string | null;
@@ -119,102 +94,91 @@ export function MemoryBrowser({ isOpen, onClose, projectRoot }: {
     }
   }, [projectRoot, toast]);
 
+  if (!isOpen) return null;
+
   return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(open) => { if (!open) onClose(); }}
-      width={820}
-      padding={4}
+    <div
+      className="sa-modal-mask"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Project memory"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <Layout
-        header={
-          <DialogHeader
-            title="Project memory"
-            subtitle="Read-only view of durable pages the agent wrote for this project."
-            onOpenChange={(open) => { if (!open) onClose(); }}
+      <div className="sa-modal-dialog" style={{ width: 820 }}>
+        <div className="sa-subnav-head" style={{ padding: "0 16px" }}>
+          <span className="sa-subnav-head-title">Project memory</span>
+          <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={onClose} aria-label="Close">
+            <X size={14} />
+          </button>
+        </div>
+
+        <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--sa-line-subtle)" }}>
+          <input
+            className="sa-kb-input"
+            style={{ width: "100%" }}
+            aria-label="Search memory"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void search(query);
+            }}
+            placeholder="Search decisions, lessons, gotchas..."
+            disabled={!projectRoot}
           />
-        }
-        content={
-          <LayoutContent isScrollable={false}>
-            <VStack gap={3} height="100%" width="100%">
-              <TextInput
-                label="Search memory"
-                aria-label="Search memory"
-                value={query}
-                onChange={setQuery}
-                onEnter={() => void search(query)}
-                placeholder="decision, lesson, database…"
-                width="100%"
-                isDisabled={!projectRoot}
-              />
-              <HStack gap={3} width="100%" height="100%" style={{ minHeight: 420 }}>
-                <StackItem size="static" style={{ width: 280 }}>
-                  <VStack gap={1} width="100%" height="100%">
-                    {searching && <HStack gap={2} vAlign="center"><Spinner size="sm" /><Text type="supporting" size="xsm" color="secondary">Searching…</Text></HStack>}
-                    {!searching && hits.length === 0 && <MemoryEmpty query={query} projectRoot={projectRoot} />}
-                    {hits.map((hit) => (
-                      <button
-                        key={hit.path}
-                        type="button"
-                        aria-label={`Open memory page ${hit.title}`}
-                        onClick={() => void openPage(hit.path)}
-                        style={{
-                          textAlign: "left",
-                          width: "100%",
-                          border: "1px solid var(--color-border-secondary, rgba(128,128,128,.25))",
-                          borderRadius: 8,
-                          padding: "10px 12px",
-                          background: selectedPath === hit.path ? "var(--color-bg-selected, rgba(80,120,255,.12))" : "transparent",
-                          color: "inherit",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <VStack gap={1}>
-                          <HStack gap={2} vAlign="center">
-                            <Icon icon={FileText} size="xsm" color="secondary" />
-                            <Text type="body" size="sm" weight="medium" maxLines={1}>{hit.title}</Text>
-                          </HStack>
-                          <Text type="code" size="2xs" color="secondary" maxLines={1}>{hit.path}</Text>
-                          <Text type="supporting" size="xsm" color="secondary" maxLines={3}>{hit.snippet}</Text>
-                        </VStack>
-                      </button>
-                    ))}
-                  </VStack>
-                </StackItem>
-                <StackItem size="fill">
-                  <VStack width="100%" height="100%" style={{ borderLeft: "1px solid var(--color-border-secondary, rgba(128,128,128,.25))", paddingLeft: 16, overflow: "auto" }}>
-                    {loadingPage && <HStack gap={2} vAlign="center"><Spinner size="sm" /><Text type="supporting" size="xsm" color="secondary">Loading page…</Text></HStack>}
-                    {!loadingPage && page && (
-                      <>
-                        <VStack gap={0}>
-                          <Text type="large" weight="semibold">{page.title}</Text>
-                          <Text type="code" size="xsm" color="secondary">{page.path}</Text>
-                        </VStack>
-                        <Markdown density="compact">{page.body}</Markdown>
-                      </>
-                    )}
-                    {!loadingPage && !page && hits.length > 0 && (
-                      <EmptyState
-                        isCompact
-                        icon={<Icon icon={FileText} size="lg" color="secondary" />}
-                        title="Select a memory page"
-                        description="Choose a search result to read the full page."
-                      />
-                    )}
-                  </VStack>
-                </StackItem>
-              </HStack>
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack justify="end" width="100%">
-              <Button label="Close" variant="secondary" onClick={onClose} />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
+        </div>
+
+        <div style={{ display: "flex", flex: 1, minHeight: 380, overflow: "hidden" }}>
+          <div style={{ width: 280, borderRight: "1px solid var(--sa-line-subtle)", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 4 }}>
+            {searching && <div className="sa-subnav-sub" style={{ padding: 8 }}>Searching…</div>}
+            {!searching && hits.length === 0 && (
+              <div className="sa-subnav-sub" style={{ padding: 10 }}>
+                {!projectRoot
+                  ? "Open a project first."
+                  : query.trim()
+                    ? "No memory page matches this query."
+                    : "Type a query to search local project memory pages."}
+              </div>
+            )}
+            {hits.map((hit) => (
+              <button
+                key={hit.path}
+                type="button"
+                aria-label={`Open memory page ${hit.title}`}
+                className={`sa-subnav-row${selectedPath === hit.path ? " active" : ""}`}
+                onClick={() => void openPage(hit.path)}
+              >
+                <span className="sa-subnav-title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <FileText size={13} /> {hit.title}
+                </span>
+                <span className="sa-subnav-sub sa-mono">{hit.path}</span>
+              </button>
+            ))}
+          </div>
+
+          <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
+            {loadingPage && <div className="sa-subnav-sub">Loading page…</div>}
+            {!loadingPage && page && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="sa-doc-h2">{page.title}</div>
+                <div className="sa-subnav-sub sa-mono">{page.path}</div>
+                <SimpleMarkdown>{page.body}</SimpleMarkdown>
+              </div>
+            )}
+            {!loadingPage && !page && (
+              <div className="sa-subnav-sub">Select a search result on the left to read its full Markdown.</div>
+            )}
+          </div>
+        </div>
+
+        <div className="sa-review-dock">
+          <span className="sa-subnav-sub">Read-only local agent memory</span>
+          <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

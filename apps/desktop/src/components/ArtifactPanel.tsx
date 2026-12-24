@@ -1,22 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  Pencil, Eye, Copy, Check, FileText, ClipboardCheck, FolderOpen,
-  PanelRightClose,
-} from "lucide-react";
-import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Text } from "@astryxdesign/core/Text";
-import { Icon } from "@astryxdesign/core/Icon";
-import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Badge } from "@astryxdesign/core/Badge";
-import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
-import { Markdown } from "@astryxdesign/core/Markdown";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
-import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Spinner } from "@astryxdesign/core/Spinner";
-import { TextArea } from "@astryxdesign/core/TextArea";
+import { Check, ClipboardCheck, Copy, Eye, Pencil } from "lucide-react";
+import { SimpleMarkdown } from "./SimpleMarkdown";
 import { useAppToast } from "../lib/toast";
 import { stripMarkdownComments } from "../lib/markdown";
 import type { StepId } from "../types";
@@ -60,34 +45,18 @@ function parseChecklistLine(line: string, index: number): ChecklistItem | null {
   return { line: index, checked: match[2].toLowerCase() === "x", text: match[3] };
 }
 
-
-function ArtifactEmptyState({ icon, title, body }: { icon: typeof FileText; title: string; body: string }) {
-  return (
-    <VStack height="100%" justify="center" align="center" padding={4}>
-      <EmptyState
-        isCompact
-        icon={<Icon icon={icon} size="lg" color="secondary" />}
-        title={title}
-        description={body}
-      />
-    </VStack>
-  );
-}
-
 export function ArtifactPanel({
   step,
   projectRoot,
   featureSlug,
   refreshToken,
   checklists,
-  onCollapse,
 }: {
   step: StepId;
   projectRoot: string | null;
   featureSlug: string | null;
   refreshToken: number;
   checklists: string[];
-  onCollapse?: () => void;
 }) {
   const toast = useAppToast();
   const [rel, setRel] = useState<string | null>(ARTIFACT_FOR_STEP[step] ?? "spec.md");
@@ -226,179 +195,131 @@ export function ArtifactPanel({
     : [];
   const checkedCount = checkItems.filter((item) => item.checked).length;
 
-  const renderChecklist = () => (
-    <VStack height="100%" gap={0}>
-      <VStack gap={2} padding={3}>
-        <HStack justify="between" vAlign="center" width="100%">
-          <HStack gap={1} vAlign="center">
-            <Icon icon={ClipboardCheck} size="sm" color="secondary" />
-            <Text type="supporting" color="secondary">
-              Reviewer checklist — only you can flip these
-            </Text>
-          </HStack>
-          <Text type="code" size="2xs" color="secondary">{checkedCount}/{checkItems.length}</Text>
-        </HStack>
-        <ProgressBar
-          label="Checklist completion"
-          isLabelHidden
-          value={checkedCount}
-          max={Math.max(checkItems.length, 1)}
-        />
-      </VStack>
-      <StackItem size="fill" isScrollable aria-label="Checklist items">
-        <VStack gap={1} padding={3}>
-          {lines.map((line, index) => {
-            const item = parseChecklistLine(line, index);
-            if (!item) {
-              return line.trim() ? (
-                <Text key={index} type="supporting" color="secondary" display="block" textWrap="wrap">
-                  {line}
-                </Text>
-              ) : null;
-            }
-            return (
-              <CheckboxInput
-                key={index}
-                label={item.text}
-                value={item.checked}
-                size="sm"
-                changeAction={async (checked) => {
-                  try {
-                    await invoke("flip_checklist_item", {
-                      projectRoot,
-                      featureSlug,
-                      relPath: rel,
-                      lineIndex: index,
-                      checked,
-                    });
-                    await load();
-                  } catch (err) {
-                    toast.error("Flip failed", String(err));
-                  }
-                }}
-              />
-            );
-          })}
-          <HStack justify="end" paddingBlockStart={3}>
-            <Button label="← back to artifacts" variant="ghost" size="sm" onClick={() => setRel("spec.md")} />
-          </HStack>
-        </VStack>
-      </StackItem>
-    </VStack>
-  );
-
-  const renderContent = () => {
-    if (!projectRoot) {
-      return (
-        <ArtifactEmptyState
-          icon={FolderOpen}
-          title="No project open"
-          body="This panel is the review surface: documents the agent writes — spec, plan, tasks, checklists — land here for you to read, edit, and approve."
-        />
-      );
-    }
-    if (content !== null && isChecklist) return renderChecklist();
-    if (content !== null && editing) {
-      return (
-        <VStack height="100%" padding={3} isScrollable aria-label="Artifact editor" className="super-agent-artifact-editor">
-          <TextArea
-            label="Artifact content"
-            isLabelHidden
-            value={content}
-            onChange={(value) => {
-              setBuffer((current) => (
-                current?.key === identityKey ? { ...current, content: value, dirty: true } : current
-              ));
-            }}
-            rows={28}
-            hasSpellCheck={false}
-            width="100%"
-          />
-        </VStack>
-      );
-    }
-    if (content !== null) {
-      return (
-        <VStack height="100%" padding={3} isScrollable aria-label="Artifact preview">
-          <Markdown density="compact">{stripMarkdownComments(content)}</Markdown>
-        </VStack>
-      );
-    }
-    if (error?.includes("no such file") || error?.includes("No such file") || error?.includes("no feature")) {
-      return (
-        <ArtifactEmptyState
-          icon={FileText}
-          title={`${rel} doesn't exist yet`}
-          body={`Agent output lands here. It will appear after the ${
-            rel === "spec.md" ? "specify" : rel === "plan.md" ? "plan" : "tasks"
-          } step runs — then you can review and edit it directly.`}
-        />
-      );
-    }
-    if (error) {
-      return <ArtifactEmptyState icon={FileText} title="Couldn't load artifact" body={error} />;
-    }
-    return (
-      <VStack height="100%" justify="center" align="center">
-        <Spinner label="Loading artifact" shade="subtle" />
-      </VStack>
-    );
-  };
+  const displayPath = rel
+    ? rel.startsWith(".specify")
+      ? rel
+      : featureSlug
+        ? `specs/${featureSlug}/${rel}`
+        : rel
+    : "";
 
   return (
-    <VStack height="100%" width="100%" gap={0}>
-      <HStack padding={2} vAlign="center" justify="between" width="100%">
-        <TabList value={rel ?? ""} onChange={(value) => setRel(value)} size="md" hasDivider>
+    <div className="sa-inspector-body">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span className="sa-mono sa-subnav-sub" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+          {displayPath || "Artifact"}
+        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
           {artifactTabs.map((tab) => (
-            <Tab key={tab.rel} value={tab.rel} label={tab.label} />
+            <button
+              key={tab.rel}
+              type="button"
+              className={`sa-file-pill${rel === tab.rel ? " active" : ""}`}
+              style={{ padding: "2px 7px", fontSize: 11 }}
+              onClick={() => setRel(tab.rel)}
+            >
+              {tab.label}
+            </button>
           ))}
-        </TabList>
-        <HStack gap={1} vAlign="center">
           {content !== null && (
             <>
-              <IconButton
-                label="Copy content"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={copied ? Check : Copy} size="sm" color={copied ? "accent" : "inherit"} />}
+              <button
+                type="button"
+                className="sa-btn-ghost sa-btn-sm"
+                style={{ padding: "0 5px" }}
+                aria-label="Copy content"
                 onClick={() => void copyContent()}
-              />
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </button>
               {!isChecklist && (
-                <IconButton
-                  label={editing ? "Preview" : "Edit"}
-                  variant="ghost"
-                  size="sm"
-                  icon={<Icon icon={editing ? Eye : Pencil} size="sm" />}
-                  onClick={() => setEditing((value) => !value)}
-                />
+                <button
+                  type="button"
+                  className="sa-btn-ghost sa-btn-sm"
+                  style={{ padding: "0 5px" }}
+                  aria-label={editing ? "Preview" : "Edit"}
+                  onClick={() => setEditing((v) => !v)}
+                >
+                  {editing ? <Eye size={13} /> : <Pencil size={13} />}
+                </button>
               )}
             </>
           )}
-          {editing && (
-            <Button
-              label="Save"
-              size="sm"
-              variant={dirty ? "primary" : "secondary"}
-              isDisabled={!dirty}
-              isLoading={saving}
+          {editing && dirty && (
+            <button
+              type="button"
+              className="sa-btn-primary sa-btn-sm"
+              disabled={saving}
               onClick={() => void save()}
-            />
+            >
+              {saving ? "..." : "Save"}
+            </button>
           )}
-          {dirty && <Badge variant="warning" label="unsaved" />}
-          {onCollapse && (
-            <IconButton
-              label="Collapse panel"
-              variant="ghost"
-              size="sm"
-              icon={<PanelRightClose size={14} />}
-              onClick={onCollapse}
-            />
-          )}
-        </HStack>
-      </HStack>
-      <StackItem size="fill">
-        {renderContent()}
-      </StackItem>
-    </VStack>
+        </div>
+      </div>
+
+      {!projectRoot ? (
+        <div className="sa-subnav-sub">Open a repository to view specs, plans, tasks, and checklists.</div>
+      ) : content !== null && isChecklist ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span className="sa-status-inline">
+              <ClipboardCheck size={14} /> Reviewer checklist
+            </span>
+            <span className="sa-mono sa-subnav-sub">{checkedCount}/{checkItems.length}</span>
+          </div>
+          <div className="sa-task-list">
+            {lines.map((line, index) => {
+              const item = parseChecklistLine(line, index);
+              if (!item) return null;
+              return (
+                <label key={index} className="sa-task-item" style={{ cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={item.checked}
+                    onChange={async (e) => {
+                      try {
+                        await invoke("flip_checklist_item", {
+                          projectRoot,
+                          featureSlug,
+                          relPath: rel,
+                          lineIndex: index,
+                          checked: e.target.checked,
+                        });
+                        await load();
+                      } catch (err) {
+                        toast.error("Flip failed", String(err));
+                      }
+                    }}
+                  />
+                  <span>{item.text}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : content !== null && editing ? (
+        <textarea
+          className="sa-textarea sa-mono"
+          style={{ flex: 1, minHeight: 360 }}
+          value={content}
+          spellCheck={false}
+          onChange={(e) => {
+            const value = e.target.value;
+            setBuffer((current) =>
+              current?.key === identityKey ? { ...current, content: value, dirty: true } : current,
+            );
+          }}
+        />
+      ) : content !== null ? (
+        <SimpleMarkdown>{stripMarkdownComments(content)}</SimpleMarkdown>
+      ) : error ? (
+        <div className="sa-subnav-sub">
+          {rel} doesn&apos;t exist yet — run the corresponding workflow step to generate it.
+        </div>
+      ) : (
+        <div className="sa-subnav-sub">Loading artifact…</div>
+      )}
+    </div>
   );
 }

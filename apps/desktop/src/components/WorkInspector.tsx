@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PanelRightClose } from "lucide-react";
-import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { parseUnifiedDiff } from "../lib/diffParser";
 import { useAppToast } from "../lib/toast";
@@ -50,6 +48,8 @@ export function WorkInspector({
   }, [loadDiffAndChecks, refreshToken, tab]);
 
   const parsedDiff = useMemo(() => parseUnifiedDiff(rawDiff), [rawDiff]);
+  const totalAdd = useMemo(() => parsedDiff.reduce((s, f) => s + f.additions, 0), [parsedDiff]);
+  const totalDel = useMemo(() => parsedDiff.reduce((s, f) => s + f.deletions, 0), [parsedDiff]);
 
   const handleWriteHandoff = async () => {
     if (!projectRoot || !handoffSummary.trim()) return;
@@ -73,55 +73,62 @@ export function WorkInspector({
   };
 
   return (
-    <div className="sa-inspector-wrap">
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
       <div className="sa-inspector-tabs">
         <div style={{ display: "flex", gap: 4 }}>
           <button
             type="button"
-            className={`sa-file-pill${tab === "artifact" ? " active" : ""}`}
+            className={`sa-tab${tab === "artifact" ? " active" : ""}`}
             onClick={() => setTab("artifact")}
           >
             Artifact
           </button>
           <button
             type="button"
-            className={`sa-file-pill${tab === "diff" ? " active" : ""}`}
+            className={`sa-tab${tab === "diff" ? " active" : ""}`}
             onClick={() => setTab("diff")}
           >
             <span>Diff</span>
-            {parsedDiff.length > 0 && <span className="sa-subnav-sub">{parsedDiff.length}</span>}
+            {parsedDiff.length > 0 && <span className="sa-muted sa-tabular">{parsedDiff.length}</span>}
           </button>
           <button
             type="button"
-            className={`sa-file-pill${tab === "checks" ? " active" : ""}`}
+            className={`sa-tab${tab === "checks" ? " active" : ""}`}
             onClick={() => setTab("checks")}
           >
             Checks &amp; PR
           </button>
         </div>
-        <IconButton
-          label="Collapse inspector"
-          variant="ghost"
-          size="sm"
-          icon={<PanelRightClose size={14} />}
+        <button
+          type="button"
+          className="sa-btn-ghost sa-btn-sm"
+          style={{ padding: "0 6px" }}
+          aria-label="Collapse inspector"
           onClick={onCollapse}
-        />
+        >
+          <PanelRightClose size={14} />
+        </button>
       </div>
 
       {tab === "artifact" && (
-        <div className="sa-inspector-fill">
-          <ArtifactPanel
-            step={step}
-            projectRoot={projectRoot}
-            featureSlug={featureSlug}
-            refreshToken={refreshToken}
-            checklists={checklists}
-          />
-        </div>
+        <ArtifactPanel
+          step={step}
+          projectRoot={projectRoot}
+          featureSlug={featureSlug}
+          refreshToken={refreshToken}
+          checklists={checklists}
+        />
       )}
 
       {tab === "diff" && (
-        <div className="sa-inspector-scroll">
+        <div className="sa-inspector-body">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
+            <span className="sa-muted">Working tree · {parsedDiff.length} file(s)</span>
+            <span className="sa-mono sa-tabular">
+              <span style={{ color: "var(--sa-ok)" }}>+{totalAdd}</span>{" "}
+              <span style={{ color: "var(--sa-danger)" }}>-{totalDel}</span>
+            </span>
+          </div>
           {parsedDiff.length === 0 ? (
             <div className="sa-subnav-sub">Working tree is clean (no uncommitted diff against HEAD).</div>
           ) : (
@@ -150,27 +157,28 @@ export function WorkInspector({
       )}
 
       {tab === "checks" && (
-        <div className="sa-inspector-scroll">
-          <div className="sa-settings-surface">
-            <div className="sa-setting-row">
-              <span className="sa-setting-name">Strict Host Guard</span>
-              <span className="sa-status-inline"><span className="sa-dot ok" />Active</span>
+        <div className="sa-inspector-body">
+          <div>
+            <div className="sa-section-h">Structural Gates</div>
+            <div className="sa-kv-row">
+              <span>post_turn_diff_guard</span>
+              <span className="sa-status-inline"><span className="sa-dot ok" />Clean</span>
             </div>
-            <div className="sa-setting-row">
-              <span className="sa-setting-name">Spec Alignment</span>
+            <div className="sa-kv-row">
+              <span>spec_hash_aligned</span>
               <span className="sa-status-inline">
                 <span className={`sa-dot ${drift?.drifted ? "warn" : "ok"}`} />
-                {drift?.drifted ? "Spec drifted" : "Synced"}
+                {drift?.drifted ? "Drifted" : "Pass"}
               </span>
             </div>
-            <div className="sa-setting-row">
-              <span className="sa-setting-name">Working Tree Files</span>
+            <div className="sa-kv-row">
+              <span>working_tree_files</span>
               <span className="sa-chip">{parsedDiff.length} modified</span>
             </div>
           </div>
 
           <div className="sa-settings-group">
-            <span className="sa-setting-name">Write Team Handoff (Git Markdown)</span>
+            <div className="sa-section-h">Write Team Handoff (Git Markdown)</div>
             <textarea
               className="sa-textarea"
               placeholder="Summary of completed work & key decisions..."
@@ -184,14 +192,17 @@ export function WorkInspector({
               onChange={(e) => setHandoffNext(e.target.value)}
             />
             <div style={{ display: "flex", gap: 8 }}>
-              <Button
-                label="Write Handoff"
-                size="sm"
-                variant="primary"
-                isLoading={writingHandoff}
-                clickAction={() => void handleWriteHandoff()}
-              />
-              <Button label="Open Reviews" size="sm" variant="secondary" clickAction={onOpenReviews} />
+              <button
+                type="button"
+                className="sa-btn-primary sa-btn-sm"
+                disabled={writingHandoff || !handoffSummary.trim()}
+                onClick={() => void handleWriteHandoff()}
+              >
+                {writingHandoff ? "Saving..." : "Write Handoff"}
+              </button>
+              <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={onOpenReviews}>
+                Open in Reviews
+              </button>
             </div>
           </div>
         </div>

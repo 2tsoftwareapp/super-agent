@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CustomSelect, type SelectOption } from "./CustomSelect";
 import type { SkillDef, StepId, WorkflowDef } from "../types";
 
 export function WorkflowStepper({
@@ -55,12 +54,6 @@ export function WorkflowStepper({
     [activeWfStep, skills],
   );
 
-  const workflowOptions: SelectOption[] = workflows.map((w) => ({
-    value: w.id,
-    label: w.name,
-    sub: `${w.source} · ${w.steps.length} steps`,
-  }));
-
   const presetKeys = activeWorkflow ? Object.keys(activeWorkflow.presets) : [];
 
   return (
@@ -87,25 +80,6 @@ export function WorkflowStepper({
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-        {workflowOptions.length > 1 && (
-          <CustomSelect
-            ariaLabel="Active workflow"
-            compact
-            value={activeWorkflow?.id ?? workflowId}
-            options={workflowOptions.map((o) => ({
-              ...o,
-              label: o.label.replace(/\s*\(.*?\)\s*/g, "").trim(),
-            }))}
-            onChange={(nextId) => {
-              setWorkflowId(nextId);
-              const nextWf = workflows.find((w) => w.id === nextId);
-              if (nextWf) {
-                const firstPreset = Object.keys(nextWf.presets)[0] ?? "default";
-                setPreset(firstPreset);
-              }
-            }}
-          />
-        )}
         {presetKeys.length > 1 && (
           <div className="sa-seg-control" role="tablist" aria-label="Workflow preset">
             {presetKeys.map((p) => (

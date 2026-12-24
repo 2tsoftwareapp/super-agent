@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button } from "@astryxdesign/core/Button";
-import { Text } from "@astryxdesign/core/Text";
 import { computeGraphBounds, layoutGraphNodes } from "../lib/graphLayout";
 import { useAppToast } from "../lib/toast";
 import type { KnowledgeGraph, KnowledgeNodeType } from "../types";
@@ -118,8 +116,8 @@ export function KnowledgeView({
     return (
       <div className="sa-phase-placeholder">
         <div className="sa-settings-inner">
-          <Text type="large" weight="semibold">Knowledge Base · Graph + Vector</Text>
-          <Text type="supporting" color="secondary">Open a repository in Work to index .super-agent/memory/ and specs/.</Text>
+          <div className="sa-doc-h1">Knowledge Base · Graph + Vector</div>
+          <div className="sa-setting-desc">Open a repository in Work to index .super-agent/memory/ and specs/.</div>
         </div>
       </div>
     );
@@ -129,7 +127,7 @@ export function KnowledgeView({
     <div className="sa-settings-shell">
       <aside className="sa-subnav" aria-label="Matched knowledge nodes">
         <div className="sa-subnav-head">
-          <Text type="body" weight="semibold">Knowledge Base</Text>
+          <span className="sa-subnav-head-title">Knowledge Base</span>
           <button type="button" className="sa-btn-primary sa-btn-sm" onClick={() => setShowPromote((v) => !v)}>
             Promote
           </button>
@@ -142,7 +140,9 @@ export function KnowledgeView({
           {graph.nodes.length === 0 && (
             <div style={{ padding: "8px 10px", display: "flex", flexDirection: "column", gap: 8 }}>
               <span className="sa-subnav-sub">No .super-agent/ memory or specs indexed yet.</span>
-              <Button label="Init Team Config" size="sm" variant="secondary" clickAction={() => void handleInitTeamConfig()} />
+              <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={() => void handleInitTeamConfig()}>
+                Init Team Config
+              </button>
             </div>
           )}
           {graph.nodes.map((node) => (
@@ -237,8 +237,10 @@ export function KnowledgeView({
         {showPromote && (
           <div className="sa-promote-box">
             <div className="sa-settings-group-head">
-              <Text type="body" weight="semibold">Promote Note to .super-agent/memory/decisions/</Text>
-              <Button label="Cancel" size="sm" variant="secondary" clickAction={() => setShowPromote(false)} />
+              <span className="sa-doc-h2">Promote Note to .super-agent/memory/decisions/</span>
+              <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => setShowPromote(false)}>
+                Cancel
+              </button>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <input
@@ -261,7 +263,9 @@ export function KnowledgeView({
               onChange={(e) => setPromoteBody(e.target.value)}
             />
             <div>
-              <Button label="Save Markdown to Repo" size="sm" variant="primary" clickAction={() => void handlePromote()} />
+              <button type="button" className="sa-btn-primary sa-btn-sm" onClick={() => void handlePromote()}>
+                Save Markdown to Repo
+              </button>
             </div>
           </div>
         )}
@@ -340,28 +344,28 @@ export function KnowledgeView({
             {selectedNode ? (
               <div className="sa-settings-inner">
                 <div className="sa-settings-group-head">
-                  <Text type="large" weight="semibold">{selectedNode.title}</Text>
-                  <span className="sa-chip">{selectedNode.node_type}</span>
+                  <div className="sa-doc-h1">{selectedNode.title}</div>
+                  <span className="sa-chip ok">Vector + Graph indexed</span>
                 </div>
                 <span className="sa-setting-desc sa-mono">{selectedNode.rel_path}</span>
                 <pre className="sa-code-pre">{selectedNode.body}</pre>
               </div>
             ) : (
-              <Text type="supporting" color="secondary">Select a node to read its Markdown.</Text>
+              <div className="sa-setting-desc">Select a node to read its Markdown.</div>
             )}
           </div>
         )}
       </main>
 
-      <aside className="sa-review-inspector">
-        <div className="sa-subnav-head">
-          <Text type="body" weight="semibold">Node Inspector</Text>
+      <aside className="sa-inspector">
+        <div className="sa-inspector-tabs">
+          <span className="sa-tab active">Node Inspector</span>
         </div>
-        <div className="sa-subnav-group" style={{ padding: 14, gap: 12 }}>
+        <div className="sa-inspector-body">
           {selectedNode ? (
             <>
               <div className="sa-settings-group-head">
-                <Text type="body" weight="semibold">{selectedNode.title}</Text>
+                <strong style={{ fontSize: 13.5 }}>{selectedNode.title}</strong>
                 <span className="sa-chip accent">{selectedNode.node_type}</span>
               </div>
               <div className="sa-setting-desc sa-mono">{selectedNode.rel_path}</div>

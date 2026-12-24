@@ -1,9 +1,5 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button } from "@astryxdesign/core/Button";
-import { Text } from "@astryxdesign/core/Text";
-import { VStack } from "@astryxdesign/core/VStack";
-import { HStack } from "@astryxdesign/core/HStack";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { useAppToast } from "../lib/toast";
 import { useKeyStatus } from "../lib/providerKeys";
@@ -179,8 +175,8 @@ export function SettingsView({
     <div className="sa-settings-shell">
       <aside className="sa-subnav" aria-label="Settings sections">
         <div className="sa-subnav-head">
-          <Text type="body" weight="semibold">Settings</Text>
-          <Text type="supporting" size="xsm" color="secondary">Machine-local</Text>
+          <span className="sa-subnav-head-title">Settings</span>
+          <span className="sa-subnav-sub">Machine-local</span>
         </div>
         <div className="sa-subnav-group">
           <div className="sa-nav-label"><span>Runtime</span></div>
@@ -213,27 +209,22 @@ export function SettingsView({
       <main className="sa-settings-main">
         {section === "acp" && config && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">ACP Agents & Profiles</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">ACP Agents & Profiles</h1>
+              <p className="sa-setting-desc">
                 Stored locally in ~/.config/super-agent/agents.yaml. Repo YAML workflows reference abstract role profiles.
-              </Text>
-            </VStack>
+              </p>
+            </div>
 
             <section className="sa-settings-group">
               <div className="sa-settings-group-head">
-                <Text type="body" weight="semibold">Registered ACP Agents</Text>
-                <Button
-                  label="Refresh CLIs"
-                  size="sm"
-                  variant="secondary"
-                  clickAction={() => {
+                <h2 className="sa-doc-h2">Registered ACP Agents</h2>
+                <button type="button" className={"sa-btn-secondary sa-btn-sm"} onClick={() => {
                     invoke<AgentsConfig>("get_agents_config").then((c) => {
                       setConfig(c);
                       toast.success("Refreshed", "Scanned PATH for installed ACP CLIs");
                     });
-                  }}
-                />
+                  }}>Refresh CLIs</button>
               </div>
               <div className="sa-settings-surface">
                 {config.agents.map((agent) => {
@@ -253,19 +244,18 @@ export function SettingsView({
                               : `${agent.command ?? ""} ${agent.args.join(" ")} · ${agent.detected ? "Detected on PATH" : "Not found on PATH"}`}
                         </span>
                       </div>
-                      <Button
-                        label={
-                          testingId === agent.id
-                            ? "Testing..."
-                            : res?.ok
-                              ? `OK · ${res.latency_ms}ms`
-                              : "Test ACP"
-                        }
-                        size="sm"
-                        variant="secondary"
-                        isLoading={testingId === agent.id}
-                        clickAction={() => void runHandshake(agent.id)}
-                      />
+                      <button
+                        type="button"
+                        className="sa-btn-secondary sa-btn-sm"
+                        disabled={testingId === agent.id}
+                        onClick={() => void runHandshake(agent.id)}
+                      >
+                        {testingId === agent.id
+                          ? "Testing..."
+                          : res?.ok
+                            ? `OK · ${res.latency_ms}ms`
+                            : "Test ACP"}
+                      </button>
                     </div>
                   );
                 })}
@@ -274,8 +264,8 @@ export function SettingsView({
 
             <section className="sa-settings-group">
               <div className="sa-settings-group-head">
-                <Text type="body" weight="semibold">Role Profile Mapping</Text>
-                <Text type="supporting" size="xsm" color="secondary">Repo YAML → Local ACP</Text>
+                <h2 className="sa-doc-h2">Role Profile Mapping</h2>
+                <span className="sa-subnav-sub">Repo YAML → Local ACP</span>
               </div>
               <div className="sa-settings-surface">
                 {Object.entries(config.profiles).map(([role, target]) => (
@@ -308,16 +298,16 @@ export function SettingsView({
 
         {section === "providers" && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">Providers & Embeddings</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">Providers & Embeddings</h1>
+              <p className="sa-setting-desc">
                 API keys stay local in ~/.config/super-agent/credentials.json for the Built-in ACP Adapter and semantic vector embeddings.
-              </Text>
-            </VStack>
+              </p>
+            </div>
             <section className="sa-settings-group">
               <div className="sa-settings-group-head">
-                <Text type="body" weight="semibold">Credentials</Text>
-                <Button label="Manage All Keys" size="sm" variant="secondary" clickAction={onOpenProviderSetup} />
+                <h2 className="sa-doc-h2">Credentials</h2>
+                <button type="button" className={"sa-btn-secondary sa-btn-sm"} onClick={onOpenProviderSetup}>Manage All Keys</button>
               </div>
               <div className="sa-settings-surface">
                 {(
@@ -338,22 +328,17 @@ export function SettingsView({
                         </span>
                         <span className="sa-setting-desc">{desc}</span>
                       </div>
-                      <HStack gap={2} vAlign="center">
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span className="sa-chip">{configured ? "Configured" : "Not set"}</span>
-                        <Button
-                          label={configured ? "Update" : "Add key"}
-                          size="sm"
-                          variant={configured ? "secondary" : "primary"}
-                          clickAction={onOpenProviderSetup}
-                        />
-                      </HStack>
+                        <button type="button" className={`${configured ? "secondary" : "primary" === "primary" ? "sa-btn-primary" : "sa-btn-secondary"} sa-btn-sm`} onClick={onOpenProviderSetup}>{configured ? "Update" : "Add key"}</button>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </section>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Embedding Override</Text>
+              <h2 className="sa-doc-h2">Embedding Override</h2>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
@@ -402,15 +387,15 @@ export function SettingsView({
 
         {section === "mcp" && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">MCP Servers</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">MCP Servers</h1>
+              <p className="sa-setting-desc">
                 Injected automatically into ACP sessions. External servers are declared in .super-agent/mcp.json without secrets.
-              </Text>
-            </VStack>
+              </p>
+            </div>
             <section className="sa-settings-group">
               <div className="sa-settings-group-head">
-                <Text type="body" weight="semibold">Built-in Super Agent MCP</Text>
+                <h2 className="sa-doc-h2">Built-in Super Agent MCP</h2>
                 <span className="sa-status-inline">
                   <span className={`sa-dot ${mcpStatus?.running ? "ok" : "muted"}`} />
                   <span className="sa-mono">{mcpStatus?.endpoint ?? "127.0.0.1"}</span>
@@ -476,20 +461,15 @@ export function SettingsView({
             </section>
             <section className="sa-settings-group">
               <div className="sa-settings-group-head">
-                <Text type="body" weight="semibold">External MCP (.super-agent/mcp.json)</Text>
-                <Button
-                  label="Reload"
-                  size="sm"
-                  variant="secondary"
-                  clickAction={() => {
+                <h2 className="sa-doc-h2">External MCP (.super-agent/mcp.json)</h2>
+                <button type="button" className={"sa-btn-secondary sa-btn-sm"} onClick={() => {
                     invoke<ExternalMcpStatus[]>("list_external_mcp", { projectRoot })
                       .then((list) => {
                         setExternalMcp(list);
                         toast.success("Reloaded", `Loaded ${list.length} external MCP server(s)`);
                       })
                       .catch((err) => toast.error("Reload failed", String(err)));
-                  }}
-                />
+                  }}>Reload</button>
               </div>
               <div className="sa-settings-surface">
                 {externalMcp.length === 0 ? (
@@ -509,18 +489,13 @@ export function SettingsView({
                           {srv.missing_env.length > 0 ? ` · missing env: ${srv.missing_env.join(", ")}` : ""}
                         </span>
                       </div>
-                      <Button
-                        label={srv.ready ? "Inspect" : "Set secret"}
-                        size="sm"
-                        variant={srv.ready ? "secondary" : "primary"}
-                        clickAction={() => {
+                      <button type="button" className={`${srv.ready ? "secondary" : "primary" === "primary" ? "sa-btn-primary" : "sa-btn-secondary"} sa-btn-sm`} onClick={() => {
                           if (srv.ready) {
                             toast.success(srv.name, `Transport: ${srv.transport} · Policy: ${srv.policy}`);
                           } else {
                             toast.info("Environment variable required", `Export ${srv.missing_env.join(", ")} in your local shell or keychain`);
                           }
-                        }}
-                      />
+                        }}>{srv.ready ? "Inspect" : "Set secret"}</button>
                     </div>
                   ))
                 )}
@@ -531,14 +506,14 @@ export function SettingsView({
 
         {section === "forge" && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">GitHub & GitLab Forge</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">GitHub & GitLab Forge</h1>
+              <p className="sa-setting-desc">
                 Reuses local gh / glab CLI authentication (including SSO & self-hosted GitLab).
-              </Text>
-            </VStack>
+              </p>
+            </div>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Connected Forges</Text>
+              <h2 className="sa-doc-h2">Connected Forges</h2>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
@@ -579,7 +554,7 @@ export function SettingsView({
               </div>
             </section>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Sync &amp; PR Behavior</Text>
+              <h2 className="sa-doc-h2">Sync &amp; PR Behavior</h2>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
@@ -637,7 +612,7 @@ export function SettingsView({
               </div>
             </section>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Active Git Worktrees ({worktrees.length})</Text>
+              <h2 className="sa-doc-h2">Active Git Worktrees ({worktrees.length})</h2>
               <div className="sa-settings-surface">
                 {worktrees.length === 0 ? (
                   <div className="sa-setting-row">
@@ -661,14 +636,14 @@ export function SettingsView({
 
         {section === "guards" && config && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">Guards, Gates & Worktrees</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">Guards, Gates & Worktrees</h1>
+              <p className="sa-setting-desc">
                 Structural guardrails enforced by the Rust ACP Host regardless of which external or built-in agent runs.
-              </Text>
-            </VStack>
+              </p>
+            </div>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Strict Host Guard</Text>
+              <h2 className="sa-doc-h2">Strict Host Guard</h2>
               <div className="sa-settings-surface">
                 {(
                   [
@@ -703,7 +678,7 @@ export function SettingsView({
             </section>
 
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Git Worktrees</Text>
+              <h2 className="sa-doc-h2">Git Worktrees</h2>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
@@ -750,14 +725,14 @@ export function SettingsView({
 
         {section === "knowledge" && config && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">Knowledge Graph & Vector Index</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">Knowledge Graph & Vector Index</h1>
+              <p className="sa-setting-desc">
                 Indexes Git-first Markdown (.super-agent/memory/ and specs/) into a local entity graph with cosine vector search, or connects to an external Neo4j Bolt URI.
-              </Text>
-            </VStack>
+              </p>
+            </div>
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Storage & Retrieval</Text>
+              <h2 className="sa-doc-h2">Storage & Retrieval</h2>
               <div className="sa-settings-surface">
                 <div className="sa-setting-row">
                   <div className="sa-setting-meta">
@@ -783,7 +758,7 @@ export function SettingsView({
                       <span className="sa-setting-name">Neo4j Bolt URI</span>
                       <span className="sa-setting-desc">Credentials stay in machine-local storage.</span>
                     </div>
-                    <HStack gap={2} vAlign="center">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <input
                         className="sa-kb-input sa-mono"
                         style={{ flex: "0 0 200px", width: 200 }}
@@ -798,20 +773,15 @@ export function SettingsView({
                         }}
                         onBlur={() => void persistConfig(config, "Saved Neo4j URI")}
                       />
-                      <Button
-                        label="Test"
-                        size="sm"
-                        variant="secondary"
-                        clickAction={() => {
+                      <button type="button" className={"sa-btn-secondary sa-btn-sm"} onClick={() => {
                           const uri = config.knowledge.neo4j_uri?.trim();
                           if (!uri || !/^bolt(\+s)?:\/\//.test(uri)) {
                             toast.error("Invalid Bolt URI", "Expected bolt://host:7687 or bolt+s://host:7687");
                           } else {
                             toast.success("Bolt URI Validated", `${uri} configured for Neo4j sync`);
                           }
-                        }}
-                      />
-                    </HStack>
+                        }}>Test</button>
+                    </div>
                   </div>
                 )}
                 <div className="sa-setting-row">
@@ -865,11 +835,7 @@ export function SettingsView({
                         : "Re-scan .super-agent/memory/ and specs/ right now."}
                     </span>
                   </div>
-                  <Button
-                    label="Rebuild Index"
-                    size="sm"
-                    variant="primary"
-                    clickAction={() => {
+                  <button type="button" className={"sa-btn-primary sa-btn-sm"} onClick={() => {
                       if (!projectRoot) return;
                       invoke<KnowledgeGraph>("get_knowledge_graph", { projectRoot })
                         .then((g) => {
@@ -877,8 +843,7 @@ export function SettingsView({
                           toast.success("Index rebuilt", `${g.nodes.length} nodes · ${g.edges.length} edges indexed`);
                         })
                         .catch((err) => toast.error("Rebuild failed", String(err)));
-                    }}
-                  />
+                    }}>Rebuild Index</button>
                 </div>
               </div>
             </section>
@@ -887,15 +852,15 @@ export function SettingsView({
 
         {section === "workflows" && (
           <div className="sa-settings-inner">
-            <VStack gap={1}>
-              <Text type="large" weight="semibold">Skills & YAML Workflows</Text>
-              <Text type="supporting" size="sm" color="secondary">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h1 className="sa-doc-h1">Skills & YAML Workflows</h1>
+              <p className="sa-setting-desc">
                 Loaded from built-ins + repo .super-agent/skills/ and .super-agent/workflows/ (zero-config by default).
-              </Text>
-            </VStack>
+              </p>
+            </div>
 
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">YAML Workflows ({workflows.length})</Text>
+              <h2 className="sa-doc-h2">YAML Workflows ({workflows.length})</h2>
               <div className="sa-settings-surface">
                 {workflows.map((wf) => (
                   <div key={wf.id} className="sa-setting-row">
@@ -903,18 +868,18 @@ export function SettingsView({
                       <span className="sa-setting-name">{wf.name} <span className="sa-chip">{wf.source}</span></span>
                       <span className="sa-setting-desc">{wf.description} ({wf.steps.length} steps)</span>
                     </div>
-                    <HStack gap={1}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       {Object.keys(wf.presets).map((p) => (
                         <span key={p} className="sa-chip">{p}</span>
                       ))}
-                    </HStack>
+                    </div>
                   </div>
                 ))}
               </div>
             </section>
 
             <section className="sa-settings-group">
-              <Text type="body" weight="semibold">Core & Repo Skills ({skills.length})</Text>
+              <h2 className="sa-doc-h2">Core & Repo Skills ({skills.length})</h2>
               <div className="sa-settings-surface">
                 {skills.map((sk) => (
                   <div key={sk.id} className="sa-setting-row">

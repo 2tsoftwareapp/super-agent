@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button } from "@astryxdesign/core/Button";
-import { Text } from "@astryxdesign/core/Text";
 import { parseUnifiedDiff } from "../lib/diffParser";
 import { useAppToast } from "../lib/toast";
 import type {
@@ -147,8 +145,8 @@ export function ReviewsView({
     return (
       <div className="sa-phase-placeholder">
         <div className="sa-settings-inner">
-          <Text type="large" weight="semibold">Team PR / MR Reviews</Text>
-          <Text type="supporting" color="secondary">Open a GitHub or GitLab repository in Work to load pull requests.</Text>
+          <div className="sa-doc-h1">Team PR / MR Reviews</div>
+          <div className="sa-setting-desc">Open a GitHub or GitLab repository in Work to load pull requests.</div>
         </div>
       </div>
     );
@@ -158,7 +156,7 @@ export function ReviewsView({
     <div className="sa-settings-shell">
       <aside className="sa-subnav" aria-label="Pull Requests">
         <div className="sa-subnav-head">
-          <Text type="body" weight="semibold">Reviews</Text>
+          <span className="sa-subnav-head-title">Reviews</span>
           <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => void loadPrs()}>
             {loading ? "..." : "Sync"}
           </button>
@@ -215,7 +213,9 @@ export function ReviewsView({
             <div className="sa-pr-head">
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Text type="body" weight="semibold">#{detail.summary.number} · {detail.summary.title}</Text>
+                  <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.02em" }}>
+                    PR #{detail.summary.number} · {detail.summary.title}
+                  </span>
                   <span className="sa-chip">Role: {contextualRole}</span>
                   {contextualRole === "Reviewer" && <span className="sa-chip ok">Read-only</span>}
                 </div>
@@ -224,7 +224,9 @@ export function ReviewsView({
                   {detail.linked_spec ? ` · Spec: ${detail.linked_spec}` : ""}
                 </div>
               </div>
-              <Button label="Checkout Worktree" size="sm" variant="secondary" clickAction={() => void checkoutWorktree()} />
+              <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={() => void checkoutWorktree()}>
+                Checkout Worktree
+              </button>
             </div>
 
             <div className="sa-file-strip" role="tablist" aria-label="Changed files">
@@ -300,8 +302,10 @@ export function ReviewsView({
                         {isComposerHere && (
                           <div className="sa-thread draft" style={{ margin: "8px 14px 10px 44px" }}>
                             <div className="sa-settings-group-head">
-                              <Text type="body" weight="semibold">Draft comment · {composerLine.path}:{composerLine.line}</Text>
-                              <Button label="Cancel" size="sm" variant="secondary" clickAction={() => setComposerLine(null)} />
+                              <strong style={{ fontSize: 12 }}>Draft comment · {composerLine.path}:{composerLine.line}</strong>
+                              <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => setComposerLine(null)}>
+                                Cancel
+                              </button>
                             </div>
                             <textarea
                               className="sa-textarea"
@@ -310,7 +314,9 @@ export function ReviewsView({
                               placeholder="Write inline review comment (held in local draft batch until submitted)..."
                             />
                             <div>
-                              <Button label="Add to Review Batch" size="sm" variant="primary" clickAction={addDraft} />
+                              <button type="button" className="sa-btn-primary sa-btn-sm" onClick={addDraft}>
+                                Add to Review Batch
+                              </button>
                             </div>
                           </div>
                         )}
@@ -326,16 +332,17 @@ export function ReviewsView({
                 <div key={c.id} className="sa-thread">
                   <div className="sa-settings-group-head">
                     <span className="sa-setting-name">@{c.author}</span>
-                    <Button
-                      label="Fix with Agent"
-                      size="sm"
-                      variant="primary"
-                      clickAction={() =>
+                    <button
+                      type="button"
+                      className="sa-btn-accent sa-btn-sm"
+                      onClick={() =>
                         onFixWithAgent(
                           `Address review comment from @${c.author} on PR #${detail.summary.number}${c.path ? ` (${c.path}${c.line ? `:${c.line}` : ""})` : ""}:\n\n> ${c.body}`,
                         )
                       }
-                    />
+                    >
+                      Fix with Agent
+                    </button>
                   </div>
                   <div className="sa-setting-desc">{c.body}</div>
                 </div>
@@ -344,13 +351,14 @@ export function ReviewsView({
               {drafts.map((d, i) => (
                 <div key={i} className="sa-thread draft">
                   <div className="sa-settings-group-head">
-                    <span className="sa-chip">Draft · {d.path}:{d.line}</span>
-                    <Button
-                      label="Discard"
-                      size="sm"
-                      variant="secondary"
-                      clickAction={() => setDrafts((prev) => prev.filter((_, idx) => idx !== i))}
-                    />
+                    <span className="sa-chip accent">Draft · {d.path}:{d.line}</span>
+                    <button
+                      type="button"
+                      className="sa-btn-ghost sa-btn-sm"
+                      onClick={() => setDrafts((prev) => prev.filter((_, idx) => idx !== i))}
+                    >
+                      Discard
+                    </button>
                   </div>
                   <div className="sa-setting-desc">{d.body}</div>
                 </div>
@@ -367,27 +375,26 @@ export function ReviewsView({
                 <span>Checklist {checklist.filter((c) => c.checked).length}/{checklist.length} (PR Review Body)</span>
               </span>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <Button label="Comment" size="sm" variant="secondary" isLoading={submitting} clickAction={() => void submitReview("comment")} />
-                <button
-                  type="button"
-                  className="sa-btn-danger"
-                  disabled={submitting}
-                  onClick={() => void submitReview("request_changes")}
-                >
+                <button type="button" className="sa-btn-secondary sa-btn-sm" disabled={submitting} onClick={() => void submitReview("comment")}>
+                  Comment
+                </button>
+                <button type="button" className="sa-btn-danger sa-btn-sm" disabled={submitting} onClick={() => void submitReview("request_changes")}>
                   Request changes
                 </button>
-                <Button label="Approve PR" size="sm" variant="primary" isLoading={submitting} clickAction={() => void submitReview("approve")} />
+                <button type="button" className="sa-btn-primary sa-btn-sm" disabled={submitting} onClick={() => void submitReview("approve")}>
+                  Approve PR
+                </button>
               </div>
             </div>
           </>
         ) : (
           <div className="sa-phase-placeholder">
-            <Text type="supporting" color="secondary">Select a pull request on the left to inspect its diff and checklist.</Text>
+            <div className="sa-setting-desc">Select a pull request on the left to inspect its diff and checklist.</div>
           </div>
         )}
       </main>
 
-      <aside className="sa-review-inspector">
+      <aside className="sa-inspector">
         <div className="sa-subnav-head">
           <div style={{ display: "flex", gap: 6 }}>
             <button
