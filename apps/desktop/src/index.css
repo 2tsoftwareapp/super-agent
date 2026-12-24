@@ -929,3 +929,18 @@ body.sa-resizing * { cursor: col-resize !important; }
 .sa-setting-row .sa-select-trigger { min-width: 260px; }
 .sa-btn-field { height: 38px; padding: 0 16px; }
 .sa-settings-group > .sa-kb-input { flex: 0 0 auto; }
+
+/* Magic-wand AI suggestion button overlaid on inputs */
+.sa-wand-field { position: relative; display: flex; flex: 1 1 auto; min-width: 0; width: 100%; }
+.sa-wand-field > .sa-kb-input, .sa-wand-field > .sa-textarea { padding-right: 38px; width: 100%; }
+.sa-wand-btn {
+  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; color: var(--sa-ink-muted); cursor: pointer;
+}
+.sa-wand-field:not(.multiline) .sa-wand-btn { top: 50%; transform: translateY(-50%); }
+@media (hover: hover) { .sa-wand-btn:hover:not(:disabled) { background: var(--sa-surface-hover); color: var(--sa-accent); } }
+.sa-wand-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--sa-ring); }
+.sa-wand-btn:disabled { opacity: 0.5; cursor: default; }
+.sa-spin { animation: sa-spin 0.9s linear infinite; }
+@keyframes sa-spin { to { transform: rotate(360deg); } }

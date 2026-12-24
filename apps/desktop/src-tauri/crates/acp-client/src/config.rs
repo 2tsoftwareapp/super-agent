@@ -236,8 +236,9 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             id: "claude-code".into(),
             display: "Claude Code".into(),
             kind: AgentKind::ExternalStdio,
-            command: Some("claude".into()),
-            args: vec!["--acp".into()],
+            // The `claude` CLI has no ACP mode; Anthropic's adapter wraps the Agent SDK behind ACP.
+            command: Some("npx".into()),
+            args: vec!["-y".into(), "@agentclientprotocol/claude-agent-acp".into()],
             default_model: Some("claude-sonnet-4-5".into()),
             detected: false,
         },

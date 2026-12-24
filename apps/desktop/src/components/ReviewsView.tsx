@@ -1,3 +1,4 @@
+import { WandField } from "./WandField";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
@@ -310,12 +311,21 @@ export function ReviewsView({
                                 Cancel
                               </button>
                             </div>
-                            <textarea
-                              className="sa-textarea"
+                            <WandField
+                              multiline
+                              field="Inline code review comment"
                               value={composerText}
-                              onChange={(e) => setComposerText(e.target.value)}
-                              placeholder="Write inline review comment (held in local draft batch until submitted)..."
-                            />
+                              projectRoot={projectRoot}
+                              context={`PR #${selectedPr ?? "?"}, file ${composerLine.path}, line ${composerLine.line}. Read that part of the file and write a constructive review comment.`}
+                              onSuggest={setComposerText}
+                            >
+                              <textarea
+                                className="sa-textarea"
+                                value={composerText}
+                                onChange={(e) => setComposerText(e.target.value)}
+                                placeholder="Write inline review comment (held in local draft batch until submitted)..."
+                              />
+                            </WandField>
                             <div>
                               <button type="button" className="sa-btn-primary sa-btn-sm" onClick={addDraft}>
                                 Add to Review Batch
@@ -469,12 +479,21 @@ export function ReviewsView({
               >
                 {runningAcpReview ? "Running ACP Review..." : "Re-run ACP Review"}
               </button>
-              <textarea
-                className="sa-textarea"
+              <WandField
+                multiline
+                field="Overall pull request review summary"
                 value={reviewSummary}
-                onChange={(e) => setReviewSummary(e.target.value)}
-                placeholder="Overall review summary to submit with drafts and checklist sign-off..."
-              />
+                projectRoot={projectRoot}
+                context={`PR #${selectedPr ?? "?"}. Draft inline comments so far: ${drafts.length}.`}
+                onSuggest={setReviewSummary}
+              >
+                <textarea
+                  className="sa-textarea"
+                  value={reviewSummary}
+                  onChange={(e) => setReviewSummary(e.target.value)}
+                  placeholder="Overall review summary to submit with drafts and checklist sign-off..."
+                />
+              </WandField>
             </>
           ) : (
             <>

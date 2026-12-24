@@ -52,6 +52,14 @@ pub async fn dispatch_rpc(
             let a: A = decode(params)?;
             ok_json(commands::check_gate(a.step, a.project_root, a.feature_slug)?)
         }
+        "suggest_text" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: commands::SuggestTextInput,
+            }
+            let a: A = decode(params)?;
+            Ok(json!({ "text": commands::suggest_text(a.input).await? }))
+        }
         "run_step" => {
             #[derive(Deserialize)]
             struct A {

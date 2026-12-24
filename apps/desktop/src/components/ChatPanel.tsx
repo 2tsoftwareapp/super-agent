@@ -1,3 +1,4 @@
+import { useSuggest } from "./WandField";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   listRuns,
@@ -19,7 +20,9 @@ import {
   KeyRound,
   Sparkles,
   Square,
+  Loader2,
   Terminal,
+  WandSparkles,
   Wrench,
   X,
 } from "lucide-react";
@@ -388,6 +391,13 @@ export function ChatPanel({
     if (!key || !context) return;
     updateWorkspace(key, context, (current) => ({ ...current, draft: value }));
   };
+  const wand = useSuggest({
+    field: "Prompt to send to a coding agent in a chat composer (clear, specific, actionable)",
+    value: input,
+    context: featureSlug ? `Active feature: ${featureSlug}` : "",
+    projectRoot,
+    onSuggest: setInput,
+  });
 
   useEffect(() => {
     if (!injectedPrompt || !key || !context) return;
@@ -530,7 +540,18 @@ export function ChatPanel({
       if (ev.type === "step_stream") {
         const p = ev.payload;
         if (p.kind === "run_context") {
-          if (p.feature_slug) rekeyRunWorkspace(ev.run_id, p.feature_slug);
+          if (p.feature_slug) {
+            const ctx = workspaceContextForRun(ev.run_id);
+            if (!ctx?.featureSlug) {
+              // Only rekey when a /speckit.specify run actually created a new feature.
+              let isSpecify = false;
+              updateRunWorkspace(ev.run_id, (cur) => {
+                isSpecify = cur.activeRunStep === "specify";
+                return cur;
+              });
+              if (isSpecify) rekeyRunWorkspace(ev.run_id, p.feature_slug);
+            }
+          }
           return;
         }
         const doneContext = p.kind === "done" ? workspaceContextForRun(ev.run_id) : null;
@@ -1048,6 +1069,16 @@ export function ChatPanel({
                   }}
                 >
                   /
+                </button>
+                <button
+                  type="button"
+                  className="sa-slash-trigger"
+                  disabled={!ready || running || wand.busy}
+                  title={input.trim() ? "Improve prompt with AI" : "Suggest a prompt with AI"}
+                  aria-label="Improve prompt with AI"
+                  onClick={() => void wand.run()}
+                >
+                  {wand.busy ? <Loader2 size={14} className="sa-spin" /> : <WandSparkles size={14} />}
                 </button>
                 {agents.length > 1 && (
                   <CustomSelect

@@ -8,7 +8,7 @@ pub mod protocol;
 pub mod transport;
 
 pub use config::{
-    AcpAgentEntry, AgentKind, AgentsConfig, ForgePreferences, GuardPreferences, McpPreferences,
+    augmented_path, AcpAgentEntry, AgentKind, AgentsConfig, ForgePreferences, GuardPreferences, McpPreferences,
     RoleProfileTarget,
 };
 pub use external::{

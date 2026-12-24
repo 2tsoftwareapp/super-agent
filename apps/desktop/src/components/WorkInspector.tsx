@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { ChevronDown, ChevronRight, GitPullRequest, RefreshCw } from "lucide-react";
 import { ArtifactPanel } from "./ArtifactPanel";
+import { WandField } from "./WandField";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { parseUnifiedDiff } from "../lib/diffParser";
 import { useAppToast } from "../lib/toast";
@@ -364,18 +365,35 @@ export function WorkInspector({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div className="sa-section-h">Team handoff</div>
-              <textarea
-                className="sa-textarea"
-                placeholder="Summary of completed work & key decisions…"
+              <WandField
+                multiline
+                field="Team handoff: summary of completed work and key decisions"
                 value={handoffSummary}
-                onChange={(e) => setHandoffSummary(e.target.value)}
-              />
-              <input
-                className="sa-kb-input"
-                placeholder="Next exact step for teammate…"
+                projectRoot={projectRoot}
+                context={`Active feature: ${featureSlug ?? "none"}. Inspect the repository's uncommitted changes (git status/diff) to summarize what was done. Next step field currently: ${handoffNext || "(empty)"}`}
+                onSuggest={setHandoffSummary}
+              >
+                <textarea
+                  className="sa-textarea"
+                  placeholder="Summary of completed work & key decisions…"
+                  value={handoffSummary}
+                  onChange={(e) => setHandoffSummary(e.target.value)}
+                />
+              </WandField>
+              <WandField
+                field="Team handoff: the next exact step for the teammate (one sentence)"
                 value={handoffNext}
-                onChange={(e) => setHandoffNext(e.target.value)}
-              />
+                projectRoot={projectRoot}
+                context={`Active feature: ${featureSlug ?? "none"}. Summary written so far: ${handoffSummary || "(empty)"}`}
+                onSuggest={setHandoffNext}
+              >
+                <input
+                  className="sa-kb-input"
+                  placeholder="Next exact step for teammate…"
+                  value={handoffNext}
+                  onChange={(e) => setHandoffNext(e.target.value)}
+                />
+              </WandField>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
                   type="button"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
+import { WAND_AGENT_KEY, WAND_FOLLOW_CHAT } from "./WandField";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { useAppToast } from "../lib/toast";
 import { useKeyStatus } from "../lib/providerKeys";
@@ -43,6 +44,7 @@ export function SettingsView({
   const keyStatus = useKeyStatus();
   const [section, setSection] = useState<SettingsSection>("acp");
   const [config, setConfig] = useState<AgentsConfig | null>(null);
+  const [wandAgent, setWandAgent] = useState(() => localStorage.getItem(WAND_AGENT_KEY) ?? WAND_FOLLOW_CHAT);
   const [skills, setSkills] = useState<SkillDef[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowDef[]>([]);
   const [mcpStatus, setMcpStatus] = useState<BuiltinMcpStatus | null>(null);
@@ -259,6 +261,35 @@ export function SettingsView({
                     </div>
                   );
                 })}
+              </div>
+            </section>
+
+            <section className="sa-settings-group">
+              <div className="sa-settings-group-head">
+                <h2 className="sa-doc-h2">Magic wand</h2>
+                <span className="sa-subnav-sub">AI suggestions in inputs</span>
+              </div>
+              <div className="sa-settings-surface">
+                <div className="sa-setting-row">
+                  <div className="sa-setting-meta">
+                    <span className="sa-setting-name">Suggestion agent</span>
+                    <span className="sa-setting-desc">
+                      Which agent drafts text when you press the wand. “Same as chat” follows the composer’s agent and model.
+                    </span>
+                  </div>
+                  <CustomSelect
+                    ariaLabel="Magic wand agent"
+                    value={wandAgent}
+                    options={[
+                      { value: WAND_FOLLOW_CHAT, label: "Same as chat", sub: "Agent and model from the composer" },
+                      ...agentOptions,
+                    ]}
+                    onChange={(id) => {
+                      localStorage.setItem(WAND_AGENT_KEY, id);
+                      setWandAgent(id);
+                    }}
+                  />
+                </div>
               </div>
             </section>
 

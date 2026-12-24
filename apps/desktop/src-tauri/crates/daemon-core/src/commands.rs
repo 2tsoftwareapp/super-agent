@@ -839,6 +839,183 @@ pub async fn probe_acp_agent(
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SuggestTextInput {
+    pub project_root: String,
+    /// What the field is for, e.g. "Team handoff summary".
+    pub field: String,
+    /// Text already typed in the field (may be empty).
+    #[serde(default)]
+    pub current: String,
+    /// Extra facts the UI knows (git status, PR title, sibling fields...).
+    #[serde(default)]
+    pub context: String,
+    pub provider_id: String,
+    pub model: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+}
+
+struct NoTools;
+
+#[async_trait::async_trait]
+impl agent_loop::ToolExecutor for NoTools {
+    async fn execute(&self, call: &providers::ToolCall) -> ToolResult {
+        ToolResult {
+            tool_call_id: call.id.clone(),
+            content: "tools are disabled for suggestions".into(),
+            is_error: true,
+        }
+    }
+    fn describe(&self, call: &providers::ToolCall) -> String {
+        call.name.clone()
+    }
+}
+
+/// Runs `claude -p` read-only (no tools, plan mode) and returns its trimmed stdout.
+async fn claude_print(project_root: &Path, model: &str, prompt: &str) -> Result<String, String> {
+    use tokio::io::AsyncWriteExt;
+    let mut cmd = tokio::process::Command::new("claude");
+    cmd.arg("-p").args(["--permission-mode", "plan", "--tools", ""]);
+    // Empty model = the CLI's own default (the UI only sends a model the user picked for this agent).
+    if !model.trim().is_empty() {
+        cmd.args(["--model", model]);
+    }
+    cmd.current_dir(project_root)
+        .env("PATH", acp_client::augmented_path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = cmd.spawn().map_err(|e| format!("could not start `claude`: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(prompt.as_bytes()).await.map_err(|e| e.to_string())?;
+    }
+    let out = tokio::time::timeout(std::time::Duration::from_secs(120), child.wait_with_output())
+        .await
+        .map_err(|_| "suggestion timed out".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let out_text = String::from_utf8_lossy(&out.stdout);
+        return Err(format!("claude -p failed: {}", if err.trim().is_empty() { out_text } else { err }.trim()));
+    }
+    let text = strip_code_fence(&String::from_utf8_lossy(&out.stdout)).trim().to_string();
+    if text.is_empty() {
+        return Err("agent returned no suggestion".into());
+    }
+    Ok(text)
+}
+
+/// One-shot "magic wand": asks the selected ACP agent to draft or improve a single text field.
+/// Read-only — no tools for the built-in agent, DenyAll permissions and a no-write policy otherwise.
+pub async fn suggest_text(input: SuggestTextInput) -> Result<String, String> {
+    let project_root = PathBuf::from(&input.project_root);
+    let system = "You write short text for form fields in a software-engineering tool. \
+        Output ONLY the text to put in the field: no preamble, no quotes, no markdown fences, no explanation. \
+        Be concrete and concise. If the field already has text, improve and complete it, keeping the author's intent."
+        .to_string();
+    let mut user_msg = format!("Field: {}\n", input.field);
+    if !input.context.trim().is_empty() {
+        user_msg.push_str(&format!("\nContext:\n{}\n", input.context));
+    }
+    if input.current.trim().is_empty() {
+        user_msg.push_str("\nThe field is empty. Draft it from the context.");
+    } else {
+        user_msg.push_str(&format!("\nCurrent text:\n{}\n\nImprove it.", input.current));
+    }
+
+    let agents_cfg = acp_client::AgentsConfig::load();
+    let requested = input
+        .agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or("builtin");
+    let (agent_id, profile_model) = if requested == "auto" {
+        match agents_cfg.profiles.get("reasoning") {
+            Some(t) => (t.agent_id.clone(), t.model.clone()),
+            None => ("builtin".to_string(), None),
+        }
+    } else {
+        (requested.to_string(), None)
+    };
+    let agent = agents_cfg
+        .agents
+        .iter()
+        .find(|a| a.id == agent_id)
+        .cloned()
+        .ok_or_else(|| format!("unknown ACP agent `{agent_id}` — check Settings → Agents"))?;
+    // Claude Code: a one-shot `claude -p` is simpler and faster than spinning up an ACP session.
+    if agent.id == "claude-code" {
+        return claude_print(&project_root, &input.model, &format!("{system}\n\n---\n\n{user_msg}")).await;
+    }
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let write_policy = acp_client::WritePolicy::ScopedWrite { allowed_globs: vec![] };
+    let turn = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        match agent.kind {
+            acp_client::AgentKind::Builtin => {
+                let provider = make_provider(&input.provider_id)?;
+                let config = agent_loop::LoopConfig {
+                    model: input.model.clone(),
+                    system,
+                    tools: Vec::new(),
+                    max_tokens: 1024,
+                    max_iterations: 1,
+                };
+                acp_client::run_builtin_turn(
+                    &project_root,
+                    &write_policy,
+                    provider.as_ref(),
+                    &config,
+                    user_msg,
+                    &NoTools,
+                    |_| {},
+                    cancel,
+                )
+                .await
+                .map_err(|e| e.to_string())
+            }
+            acp_client::AgentKind::ExternalStdio => {
+                let command = agent
+                    .command
+                    .clone()
+                    .filter(|_| agent.detected)
+                    .ok_or_else(|| format!("ACP agent `{}` is not installed", agent.display))?;
+                let model = profile_model
+                    .as_deref()
+                    .or(Some(input.model.as_str()))
+                    .filter(|m| !m.trim().is_empty());
+                acp_client::run_external_turn(
+                    acp_client::ExternalTurn {
+                        command: &command,
+                        args: &agent.args,
+                        project_root: &project_root,
+                        model,
+                        mode: Some("plan"),
+                        write_policy: &write_policy,
+                        mcp_servers: &[],
+                    },
+                    format!("{system}\n\n---\n\n{user_msg}"),
+                    &acp_client::DenyAll,
+                    |_| {},
+                    cancel,
+                )
+                .await
+                .map_err(|e| format!("{}: {e}", agent.display))
+            }
+        }
+    })
+    .await
+    .map_err(|_| "suggestion timed out".to_string())??;
+    let text = strip_code_fence(&strip_pseudo_tool_calls(&turn.final_text));
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err("agent returned no suggestion".into());
+    }
+    Ok(text)
+}
+
 /// Starts a step run in a detached background task owned by the daemon's `RunManager`
 /// and returns its `run_id` immediately.
 pub fn start_run_step(state: Arc<DaemonState>, input: RunStepInput) -> Result<String, String> {
@@ -911,7 +1088,13 @@ async fn run_step_inner(
 
     // Gate evaluation — structural enforcement for Spec Kit slash commands; freeform chat is always allowed.
     let state = PipelineState::scan(&project_root);
-    let feature = feature_or_active(&state, input.feature_slug.as_deref());
+    // In freeform chat with no feature selected (New chat), stay unattached instead of silently
+    // hijacking the last feature in the repo.
+    let feature = if speckit_step.is_none() && input.feature_slug.is_none() {
+        None
+    } else {
+        feature_or_active(&state, input.feature_slug.as_deref())
+    };
     if let Some(step) = speckit_step {
         match evaluate(step, feature, state.has_constitution) {
             GateVerdict::Block { reason } => {

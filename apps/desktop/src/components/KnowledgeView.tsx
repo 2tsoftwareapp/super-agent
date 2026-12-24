@@ -1,3 +1,4 @@
+import { WandField } from "./WandField";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { computeGraphBounds, layoutGraphNodes } from "../lib/graphLayout";
@@ -243,25 +244,50 @@ export function KnowledgeView({
               </button>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
-              <input
-                className="sa-kb-input"
-                placeholder="Slug (e.g. adr-004-caching)"
+              <WandField
+                field="Short kebab-case slug for a decision/gotcha note (e.g. adr-004-caching)"
                 value={promoteSlug}
-                onChange={(e) => setPromoteSlug(e.target.value)}
-              />
-              <input
-                className="sa-kb-input"
-                placeholder="Title (e.g. ADR-004: Caching Policy)"
+                projectRoot={projectRoot}
+                context={`Title: ${promoteTitle || "(empty)"}\nBody: ${promoteBody || "(empty)"}`}
+                onSuggest={setPromoteSlug}
+              >
+                <input
+                  className="sa-kb-input"
+                  placeholder="Slug (e.g. adr-004-caching)"
+                  value={promoteSlug}
+                  onChange={(e) => setPromoteSlug(e.target.value)}
+                />
+              </WandField>
+              <WandField
+                field="Title of a decision/gotcha note (e.g. ADR-004: Caching Policy)"
                 value={promoteTitle}
-                onChange={(e) => setPromoteTitle(e.target.value)}
-              />
+                projectRoot={projectRoot}
+                context={`Slug: ${promoteSlug || "(empty)"}\nBody: ${promoteBody || "(empty)"}`}
+                onSuggest={setPromoteTitle}
+              >
+                <input
+                  className="sa-kb-input"
+                  placeholder="Title (e.g. ADR-004: Caching Policy)"
+                  value={promoteTitle}
+                  onChange={(e) => setPromoteTitle(e.target.value)}
+                />
+              </WandField>
             </div>
-            <textarea
-              className="sa-textarea"
-              placeholder="Markdown decision or gotcha..."
+            <WandField
+              multiline
+              field="Markdown body of a project decision (ADR) or gotcha note"
               value={promoteBody}
-              onChange={(e) => setPromoteBody(e.target.value)}
-            />
+              projectRoot={projectRoot}
+              context={`Slug: ${promoteSlug || "(empty)"}\nTitle: ${promoteTitle || "(empty)"}`}
+              onSuggest={setPromoteBody}
+            >
+              <textarea
+                className="sa-textarea"
+                placeholder="Markdown decision or gotcha..."
+                value={promoteBody}
+                onChange={(e) => setPromoteBody(e.target.value)}
+              />
+            </WandField>
             <div>
               <button type="button" className="sa-btn-primary sa-btn-sm" onClick={() => void handlePromote()}>
                 Save Markdown to Repo
