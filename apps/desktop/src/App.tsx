@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc as invoke } from "./lib/daemon";
 import { WorkspaceHeader } from "./components/WorkspaceHeader";
 import { CommandPalette } from "./components/CommandPalette";
@@ -44,6 +44,9 @@ export function App({
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
   const [pipeline, setPipeline] = useState<PipelineState | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const activeChatIdRef = useRef<string | null>(null);
+  activeChatIdRef.current = activeChatId;
   const [activeStep, setActiveStep] = useState<StepId>(readInitialStep);
   const [refreshToken, setRefreshToken] = useState(0);
   const [showSetup, setShowSetup] = useState(false);
@@ -108,8 +111,9 @@ export function App({
         }
         setPipeline(state);
         setActiveFeature((current) => {
-          if (!selectNewest && current && state.features.some((f) => f.slug === current)) return current;
           if (selectNewest) return state.features[state.features.length - 1]?.slug ?? null;
+          if (activeChatIdRef.current) return null;
+          if (current && state.features.some((f) => f.slug === current)) return current;
           const remembered = localStorage.getItem("super-agent-feature");
           const valid = remembered && state.features.some((f) => f.slug === remembered);
           return valid ? remembered : state.features[state.features.length - 1]?.slug ?? null;
@@ -130,7 +134,10 @@ export function App({
 
   const openProject = useCallback((path: string, featureSlug?: string) => {
     if (projectRoot === path) {
-      if (featureSlug) setActiveFeature(featureSlug);
+      if (featureSlug) {
+        setActiveChatId(null);
+        setActiveFeature(featureSlug);
+      }
       return;
     }
     if (projectRoot) {
@@ -140,6 +147,7 @@ export function App({
     }
     addRecent(path);
     if (featureSlug) localStorage.setItem("super-agent-feature", featureSlug);
+    setActiveChatId(null);
     setActiveFeature(featureSlug ?? null);
     setProjectRoot(path);
   }, [projectRoot]);
@@ -216,11 +224,14 @@ export function App({
     [pipeline, activeFeature],
   );
 
-  const handleStepDone = useCallback((doneContext: WorkspaceContext | null, completedFeatureSlug: string | null) => {
+  const handleStepDone = useCallback((doneContext: WorkspaceContext | null, completedFeatureSlug: string | null, wasSpecify = false) => {
     if (projectRoot && (!doneContext || doneContext.projectRoot === projectRoot)) {
-      const completedSpecify = doneContext?.step === "specify" && completedFeatureSlug != null;
-      refreshPipeline(projectRoot, completedSpecify);
-      if (completedSpecify) setActiveStep("specify");
+      if (wasSpecify && completedFeatureSlug != null) {
+        setActiveChatId(null);
+        setActiveFeature(completedFeatureSlug);
+        setActiveStep("specify");
+      }
+      refreshPipeline(projectRoot, false);
     }
     setRefreshToken((t) => t + 1);
   }, [projectRoot, refreshPipeline]);
@@ -246,11 +257,18 @@ export function App({
     }
   }, [projectRoot, toast]);
 
-  const startNewWorkflow = () => {
+  const startNewChat = () => {
     setActiveView("work");
+    setActiveFeature(null);
+    setActiveChatId(crypto.randomUUID());
     setActiveStep("specify");
-    setInjectedPrompt({ id: Date.now(), text: "Specify a new feature: " });
+    setInjectedPrompt(null);
   };
+
+  const selectFeature = useCallback((slug: string | null) => {
+    setActiveChatId(null);
+    setActiveFeature(slug);
+  }, []);
 
   return (
     <>
@@ -262,9 +280,9 @@ export function App({
           onPickProject={() => void openProjectPicker()}
           pipeline={pipeline}
           activeFeature={activeFeature}
-          onSelectFeature={setActiveFeature}
+          onSelectFeature={selectFeature}
           onOpenMemory={() => setShowMemory(true)}
-          onNewWorkflow={startNewWorkflow}
+          onNewChat={startNewChat}
           activeView={activeView}
           onSelectView={setActiveView}
           reviewBadge={openPrCount}
@@ -298,6 +316,7 @@ export function App({
                   onSelectStep={setActiveStep}
                   projectRoot={projectRoot}
                   featureSlug={activeFeature}
+                  chatId={activeChatId}
                   repoLabel={repo.label}
                   branch={repo.branch}
                   onBranchChanged={repo.reloadBranch}

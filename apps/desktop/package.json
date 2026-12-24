@@ -14,6 +14,8 @@
     "daemon:status": "cargo run --manifest-path src-tauri/Cargo.toml -p super-agentd --bin super-agentd -- status",
     "daemon:stop": "cargo run --manifest-path src-tauri/Cargo.toml -p super-agentd --bin super-agentd -- stop",
     "dev:desktop": "pnpm daemon:build && pnpm tauri dev",
+    "dev:mock-daemon": "node scripts/mock-daemon.mjs",
+    "test:uat": "python3 scripts/uat-full-audit.py",
     "test:ui-conventions": "node scripts/check-ui-conventions.mjs",
     "test:regression": "node scripts/test-regression-helpers.mjs"
   },

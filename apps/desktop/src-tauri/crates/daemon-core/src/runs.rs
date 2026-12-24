@@ -41,6 +41,8 @@ pub struct RunMeta {
     pub run_id: String,
     pub project_root: String,
     pub feature_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
     pub step: String,
     pub user_input: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

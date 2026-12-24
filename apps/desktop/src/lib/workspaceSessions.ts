@@ -47,6 +47,8 @@ export interface WorkspaceState extends WorkspaceContext {
   approvals: ApprovalReq[];
   running: boolean;
   activeRunId: string | null;
+  /** Which step (e.g. "plan", "implement", "chat") is currently running in this session. */
+  activeRunStep?: string | null;
   failedPrompt: string | null;
   lastPrompt: string | null;
   /** Author stamped onto assistant messages streamed by the current run. */
@@ -54,6 +56,20 @@ export interface WorkspaceState extends WorkspaceContext {
 }
 
 export type WorkspaceMap = Record<string, WorkspaceState>;
+
+export function sessionKey(
+  projectRoot: string,
+  featureSlug: string | null,
+  chatId?: string | null,
+): string {
+  if (featureSlug) {
+    return JSON.stringify([projectRoot, featureSlug]);
+  }
+  if (chatId) {
+    return JSON.stringify([projectRoot, null, chatId]);
+  }
+  return JSON.stringify([projectRoot, null]);
+}
 
 export function workspaceKey(projectRoot: string, featureSlug: string | null, step: StepId): string {
   const scopedFeature = step === "constitution" ? null : featureSlug;
@@ -148,6 +164,7 @@ export function applyStepStreamToWorkspace(
       ...appendMessage(workspace, { role: "system", variant: "warning", text: p.reason }),
       running: false,
       activeRunId: null,
+      activeRunStep: null,
     };
   }
   if (p.kind === "done") {
@@ -155,6 +172,7 @@ export function applyStepStreamToWorkspace(
       ...workspace,
       running: false,
       activeRunId: null,
+      activeRunStep: null,
     };
   }
   if (p.kind === "error") {
@@ -167,6 +185,7 @@ export function applyStepStreamToWorkspace(
       }),
       running: false,
       activeRunId: null,
+      activeRunStep: null,
       failedPrompt: cancelled ? null : workspace.lastPrompt,
     };
   }
@@ -190,20 +209,25 @@ export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
 
   for (const run of runs) {
     latestSeq = Math.max(latestSeq, run.latest_seq ?? 0);
-    const step = run.step as StepId;
-    const context = normalizeWorkspaceContext({
+    const step = (run.step === "chat" ? "specify" : run.step) as StepId;
+    const context: WorkspaceContext = {
       projectRoot: run.project_root,
       featureSlug: run.feature_slug,
       step,
-    });
-    const key = workspaceKey(context.projectRoot, context.featureSlug, context.step);
+    };
+    const key = sessionKey(context.projectRoot, context.featureSlug, run.chat_id ?? null);
     runWorkspaces[run.run_id] = key;
+
+    const displayPrompt =
+      run.step !== "chat" && !run.user_input.trim().startsWith("/")
+        ? `/speckit.${run.step} ${run.user_input}`
+        : run.user_input;
 
     workspaces = upsertWorkspace(workspaces, key, context, (current) => {
       let next: WorkspaceState = {
         ...current,
-        messages: [...current.messages, { role: "user", text: run.user_input }],
-        lastPrompt: run.user_input,
+        messages: [...current.messages, { role: "user", text: displayPrompt }],
+        lastPrompt: displayPrompt,
         authorTag: run.author ?? current.authorTag,
       };
       for (const ev of run.events) {
@@ -229,6 +253,7 @@ export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
         ...next,
         running: isActive,
         activeRunId: isActive ? run.run_id : null,
+        activeRunStep: isActive ? run.step : null,
         approvals: isActive ? hydratedApprovals : [],
       };
     });

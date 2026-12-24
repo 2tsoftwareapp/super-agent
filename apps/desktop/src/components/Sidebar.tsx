@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
+import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import {
   Brain,
   ChevronDown,
@@ -48,7 +49,7 @@ export function Sidebar({
   activeFeature,
   onSelectFeature,
   onOpenMemory,
-  onNewWorkflow,
+  onNewChat,
   activeView,
   onSelectView,
   reviewBadge = 0,
@@ -71,7 +72,7 @@ export function Sidebar({
   activeFeature: string | null;
   onSelectFeature: (slug: string) => void;
   onOpenMemory: () => void;
-  onNewWorkflow: () => void;
+  onNewChat: () => void;
   activeView: PrimaryView;
   onSelectView: (view: PrimaryView) => void;
   reviewBadge?: number;
@@ -88,6 +89,7 @@ export function Sidebar({
 }) {
   const [handoffs, setHandoffs] = useState<Array<{ id: string; title: string; summary: string; rel_path: string }>>([]);
   const [handoffsOpen, setHandoffsOpen] = useState(false);
+  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "{}");
@@ -162,7 +164,7 @@ export function Sidebar({
             <PanelLeftOpen size={19.5} strokeWidth={1.75} />
           </button>
         )}
-        <button type="button" className="sa-rail-btn" aria-label="New workflow" title="New workflow" disabled={!projectRoot} onClick={onNewWorkflow}>
+        <button type="button" className="sa-rail-btn" aria-label="New chat" title="New chat" disabled={!projectRoot} onClick={onNewChat}>
           <Plus size={20.5} strokeWidth={1.75} />
         </button>
         <div className="sa-rail-sep" />
@@ -236,9 +238,9 @@ export function Sidebar({
       </div>
 
       <div className="sa-sidebar-actions">
-        <button type="button" className="sa-new-btn" disabled={!projectRoot} title={projectRoot ? undefined : "Open a project first"} onClick={onNewWorkflow}>
+        <button type="button" className="sa-new-btn" disabled={!projectRoot} title={projectRoot ? undefined : "Open a project first"} onClick={onNewChat}>
           <Plus size={17} strokeWidth={2} />
-          <span>New workflow</span>
+          <span>New chat</span>
         </button>
         <button
           type="button"
@@ -273,7 +275,8 @@ export function Sidebar({
         })}
       </nav>
 
-      <div className="sa-sidebar-scroll">
+      <div className="sa-scroll-wrap">
+      <div className="sa-sidebar-scroll" ref={sidebarScrollRef}>
         <div className="sa-nav-label">
           <span>Projects</span>
           <button
@@ -321,9 +324,9 @@ export function Sidebar({
                   <button
                     type="button"
                     className="sa-icon-btn sa-proj-act"
-                    aria-label={`New workflow in ${name}`}
-                    title="New workflow"
-                    onClick={onNewWorkflow}
+                    aria-label={`New chat in ${name}`}
+                    title="New chat"
+                    onClick={onNewChat}
                   >
                     <Plus size={16} strokeWidth={1.75} />
                   </button>
@@ -438,6 +441,8 @@ export function Sidebar({
               })}
           </>
         )}
+      </div>
+      <ScrollJumpButtons containerRef={sidebarScrollRef} />
       </div>
 
       <div className="sa-sidebar-foot">

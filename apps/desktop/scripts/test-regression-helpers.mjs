@@ -35,11 +35,18 @@ const { stripMarkdownComments } = loadTsModule(new URL("../src/lib/markdown.ts",
 const workspaceModulePath = new URL("../src/lib/workspaceSessions.ts", import.meta.url);
 const {
   workspaceKey,
+  sessionKey,
   upsertWorkspace,
   emptyWorkspace,
   appendStreamDelta,
   stepWorkspaceMatches,
+  hydrateWorkspacesFromRuns,
 } = loadTsModule(workspaceModulePath);
+const {
+  parseSlashCommand,
+  filterSlashCommands,
+  SPECKIT_SLASH_COMMANDS,
+} = loadTsModule(new URL("../src/lib/slashCommands.ts", import.meta.url));
 
 {
   const project = "/repo";
@@ -245,7 +252,6 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   const repoInfoSource = readFileSync(new URL("../src/lib/repoInfo.ts", import.meta.url), "utf8");
   const headerSource = readFileSync(new URL("../src/components/WorkspaceHeader.tsx", import.meta.url), "utf8");
   const paletteSource = readFileSync(new URL("../src/components/CommandPalette.tsx", import.meta.url), "utf8");
-  const stepperSource = readFileSync(new URL("../src/components/WorkflowStepper.tsx", import.meta.url), "utf8");
   const bannersSource = readFileSync(new URL("../src/components/WorkBanners.tsx", import.meta.url), "utf8");
   const inspectorSource = readFileSync(new URL("../src/components/WorkInspector.tsx", import.meta.url), "utf8");
   assert.match(appSource, /WorkspaceHeader/, "App mounts the workspace header above the chat");
@@ -258,7 +264,50 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(chatPanelSource, /ariaLabel="Git branch"/, "ChatPanel composer exposes the git branch selector");
   assert.match(chatPanelSource, /checkout_git_branch/, "ChatPanel can switch git branches");
   assert.match(paletteSource, /Escape/, "CommandPalette closes on Escape");
-  assert.match(stepperSource, /list_workflows/, "WorkflowStepper loads dynamic YAML workflows");
+  assert.doesNotMatch(chatPanelSource, /WorkflowStepper/, "top stage bar is removed in favor of /speckit.* slash commands");
+  assert.match(chatPanelSource, /parseSlashCommand/, "ChatPanel routes /speckit.* slash commands and defaults to freeform chat");
+  assert.match(chatPanelSource, /sessionKey\(context\.projectRoot, context\.featureSlug, chatId\)/, "ChatPanel isolates each New chat by chatId and unifies feature threads");
+  assert.match(appSource, /setActiveChatId\(crypto\.randomUUID\(\)\)/, "New chat generates a fresh chatId so it never reuses previous chat content");
+  assert.match(appSource, /if \(activeChatIdRef\.current\) return null;/, "refreshPipeline does not yank an active New chat back to an old feature");
+
+  // Runtime behavior locks for New chat isolation + slash command routing
+  const chatA = sessionKey("/repo", null, "chat-a");
+  const chatB = sessionKey("/repo", null, "chat-b");
+  assert.notEqual(chatA, chatB, "two New chat sessions must have distinct keys");
+  assert.equal(
+    sessionKey("/repo", "001-feat", "chat-a"),
+    sessionKey("/repo", "001-feat", null),
+    "feature threads stay unified regardless of chatId",
+  );
+  const hydrated = hydrateWorkspacesFromRuns([
+    {
+      run_id: "r1",
+      project_root: "/repo",
+      feature_slug: null,
+      chat_id: "chat-a",
+      step: "chat",
+      user_input: "old question",
+      status: "done",
+      started_at_ms: 1,
+      events: [{ seq: 1, run_id: "r1", ts_ms: 2, type: "step_stream", payload: { kind: "delta", text: "old answer" } }],
+      pending_approvals: [],
+      latest_seq: 1,
+    },
+  ]);
+  assert.equal(hydrated.workspaces[chatA]?.messages.length, 2, "hydrated run restores into its own chat session");
+  assert.equal(hydrated.workspaces[chatB], undefined, "hydrated runs never leak into a brand-new chat session");
+
+  assert.equal(parseSlashCommand("explain this repo"), null, "normal messages route to freeform chat");
+  assert.equal(parseSlashCommand("/speckit.plan auth")?.step, "plan", "/speckit.plan routes to plan step");
+  assert.equal(parseSlashCommand("/implement")?.step, "implement", "short slash alias /implement works");
+  assert.deepEqual(
+    SPECKIT_SLASH_COMMANDS.map((c) => c.order),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "Spec Kit slash commands carry sequential 1..9 flow numbers",
+  );
+  assert.equal(filterSlashCommands("/").length, 9, "typing / shows all 9 Spec Kit commands");
+  assert.equal(filterSlashCommands("/plan").length, 1, "typing /plan narrows autocomplete to /speckit.plan");
+  assert.equal(filterSlashCommands("/plan build it").length, 0, "typing space closes slash autocomplete");
   assert.match(bannersSource, /get_latest_handoff/, "WorkBanners shows teammate handoff resume strip");
   assert.match(bannersSource, /check_feature_spec_drift/, "WorkBanners shows spec-drift warning");
   assert.match(inspectorSource, /get_working_diff/, "WorkInspector Diff tab shows live working tree diff");
@@ -284,6 +333,9 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");
   assert.match(settingsSource, /Embedding Override/, "SettingsView renders inline Embedding Override controls");
   assert.match(settingsSource, /Sync &amp; PR Behavior/, "SettingsView renders Forge Sync & PR Behavior section");
+  const indexCss = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  assert.match(indexCss, /\.sa-diff-card\s*\{[^}]*flex-shrink:\s*0/, "diff cards do not collapse to thin lines in flex scroll containers");
+  assert.match(indexCss, /\.sa-kb-input\s*\{[^}]*min-height:\s*38px/, "text inputs never collapse to 0px inside flex-column containers");
   const tauriConf = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
   assert.equal(tauriConf.app.windows[0].maximized, true, "desktop window opens maximized by default");
 }

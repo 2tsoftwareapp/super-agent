@@ -79,6 +79,7 @@ export interface RunSnapshot {
   run_id: string;
   project_root: string;
   feature_slug: string | null;
+  chat_id?: string | null;
   step: string;
   user_input: string;
   author?: { name: string; detail: string };

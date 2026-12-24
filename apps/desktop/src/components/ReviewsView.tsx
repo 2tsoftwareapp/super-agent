@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
+import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { parseUnifiedDiff } from "../lib/diffParser";
 import { useAppToast } from "../lib/toast";
 import type {
@@ -37,6 +38,7 @@ export function ReviewsView({
   const [reviewSummary, setReviewSummary] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const diffStageRef = useRef<HTMLDivElement | null>(null);
   const [runningAcpReview, setRunningAcpReview] = useState(false);
 
   const loadPrs = useCallback(async () => {
@@ -211,8 +213,8 @@ export function ReviewsView({
         {detail ? (
           <>
             <div className="sa-pr-head">
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                   <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.02em" }}>
                     PR #{detail.summary.number} · {detail.summary.title}
                   </span>
@@ -224,7 +226,7 @@ export function ReviewsView({
                   {detail.linked_spec ? ` · Spec: ${detail.linked_spec}` : ""}
                 </div>
               </div>
-              <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={() => void checkoutWorktree()}>
+              <button type="button" className="sa-btn-secondary sa-btn-sm" style={{ flexShrink: 0 }} onClick={() => void checkoutWorktree()}>
                 Checkout Worktree
               </button>
             </div>
@@ -254,7 +256,8 @@ export function ReviewsView({
               )}
             </div>
 
-            <div className="sa-diff-stage">
+            <div className="sa-scroll-wrap">
+            <div className="sa-diff-stage" ref={diffStageRef}>
               {activeFile === "__linked_spec__" && detail.linked_spec ? (
                 <div className="sa-diff-card">
                   <div className="sa-diff-head">
@@ -363,6 +366,8 @@ export function ReviewsView({
                   <div className="sa-setting-desc">{d.body}</div>
                 </div>
               ))}
+            </div>
+            <ScrollJumpButtons containerRef={diffStageRef} />
             </div>
 
             <div className="sa-review-dock">

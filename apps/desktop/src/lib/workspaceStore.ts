@@ -2,9 +2,9 @@ import { useSyncExternalStore } from "react";
 import {
   appendMessage,
   hydrateWorkspacesFromRuns,
-  normalizeWorkspaceContext,
-  workspaceKey,
+  sessionKey,
   upsertWorkspace,
+  workspaceKey,
   type ApprovalReq,
   type Msg,
   type WorkspaceContext,
@@ -79,12 +79,12 @@ export function rekeyRunWorkspace(runId: string | null | undefined, featureSlug:
   if (!runId || !oldKey) return false;
   const current = workspaces[oldKey];
   if (!current) return false;
-  const context = normalizeWorkspaceContext({
+  const context: WorkspaceContext = {
     projectRoot: current.projectRoot,
     featureSlug,
     step: current.step,
-  });
-  const newKey = workspaceKey(context.projectRoot, context.featureSlug, context.step);
+  };
+  const newKey = sessionKey(context.projectRoot, context.featureSlug);
   if (newKey === oldKey) return true;
   const next = { ...current, ...context, key: newKey };
   workspaces = { ...workspaces };

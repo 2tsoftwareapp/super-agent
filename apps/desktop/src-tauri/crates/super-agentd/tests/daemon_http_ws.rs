@@ -87,6 +87,7 @@ async fn websocket_replays_missed_events_and_approval_survives_reconnect() {
         run_id: run_id.clone(),
         project_root: tmp.path().to_string_lossy().to_string(),
         feature_slug: None,
+        chat_id: None,
         step: "specify".into(),
         user_input: "hello".into(),
         author: None,

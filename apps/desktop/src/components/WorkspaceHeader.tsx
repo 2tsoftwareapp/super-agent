@@ -1,5 +1,4 @@
 import { PanelRightClose, PanelRightOpen, Search } from "lucide-react";
-import { STEPS } from "../lib/steps";
 import type { RepoInfo } from "../lib/repoInfo";
 import type { StepId } from "../types";
 
@@ -7,7 +6,6 @@ export function WorkspaceHeader({
   repo,
   projectRoot,
   featureSlug,
-  step,
   inspectorOpen,
   onToggleInspector,
   onOpenCommandPalette,
@@ -15,20 +13,23 @@ export function WorkspaceHeader({
   repo: RepoInfo;
   projectRoot: string | null;
   featureSlug: string | null;
-  step: StepId;
+  step?: StepId;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   onOpenCommandPalette: () => void;
 }) {
-  const stepLabel = STEPS.find((s) => s.id === step)?.label ?? step;
   const InspectorIcon = inspectorOpen ? PanelRightClose : PanelRightOpen;
 
   return (
     <header className="sa-wsheader">
       <div className="sa-wsheader-title">
         <strong className="sa-wsheader-feature">{featureSlug ?? (projectRoot ? repo.label : "No project open")}</strong>
-        <span className="sa-wsheader-slash">/</span>
-        <span className="sa-wsheader-step">{stepLabel}</span>
+        {projectRoot && featureSlug && (
+          <>
+            <span className="sa-wsheader-slash">/</span>
+            <span className="sa-wsheader-step">{repo.label}</span>
+          </>
+        )}
       </div>
 
       <div className="sa-wsheader-actions">

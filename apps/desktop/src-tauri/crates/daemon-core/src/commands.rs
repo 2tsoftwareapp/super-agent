@@ -31,6 +31,13 @@ pub fn check_gate(
     project_root: String,
     feature_slug: Option<String>,
 ) -> Result<GateInfo, String> {
+    if step.eq_ignore_ascii_case("chat") {
+        return Ok(GateInfo {
+            allowed: true,
+            needs_confirmation: false,
+            reason: None,
+        });
+    }
     let step = parse_step(&step)?;
     let state = PipelineState::scan(&project_root);
     let feature = feature_or_active(&state, feature_slug.as_deref());
@@ -89,6 +96,8 @@ pub struct RunStepInput {
     pub project_root: String,
     pub run_id: Option<String>,
     pub feature_slug: Option<String>,
+    #[serde(default)]
+    pub chat_id: Option<String>,
     pub user_input: String,
     pub provider_id: String,
     pub model: String,
@@ -833,7 +842,9 @@ pub async fn probe_acp_agent(
 /// Starts a step run in a detached background task owned by the daemon's `RunManager`
 /// and returns its `run_id` immediately.
 pub fn start_run_step(state: Arc<DaemonState>, input: RunStepInput) -> Result<String, String> {
-    let _ = parse_step(&input.step)?;
+    if !input.step.eq_ignore_ascii_case("chat") {
+        let _ = parse_step(&input.step)?;
+    }
     let run_id = input
         .run_id
         .clone()
@@ -855,6 +866,7 @@ pub fn start_run_step(state: Arc<DaemonState>, input: RunStepInput) -> Result<St
         run_id: run_id.clone(),
         project_root: input.project_root.clone(),
         feature_slug: input.feature_slug.clone(),
+        chat_id: input.chat_id.clone(),
         step: input.step.clone(),
         user_input: input.user_input.clone(),
         author,
@@ -890,34 +902,38 @@ async fn run_step_inner(
         daemon.runs.emit_stream(&run_id, p);
     };
 
-    let step = parse_step(&input.step)?;
+    let speckit_step: Option<Step> = if input.step.eq_ignore_ascii_case("chat") {
+        None
+    } else {
+        Some(parse_step(&input.step)?)
+    };
     let project_root = PathBuf::from(&input.project_root);
 
-    // Gate evaluation — structural enforcement before anything else.
+    // Gate evaluation — structural enforcement for Spec Kit slash commands; freeform chat is always allowed.
     let state = PipelineState::scan(&project_root);
     let feature = feature_or_active(&state, input.feature_slug.as_deref());
-    match evaluate(step, feature, state.has_constitution) {
-        GateVerdict::Block { reason } => {
-            emit(StepStreamPayload::GateBlocked { reason });
-            return Ok(RunStatus::Error);
+    if let Some(step) = speckit_step {
+        match evaluate(step, feature, state.has_constitution) {
+            GateVerdict::Block { reason } => {
+                emit(StepStreamPayload::GateBlocked { reason });
+                return Ok(RunStatus::Error);
+            }
+            GateVerdict::RequireConfirmation { reason } if !input.confirmed.unwrap_or(false) => {
+                emit(StepStreamPayload::GateBlocked {
+                    reason: format!("confirmation required — {reason}"),
+                });
+                return Ok(RunStatus::Error);
+            }
+            _ => {}
         }
-        GateVerdict::RequireConfirmation { reason } if !input.confirmed.unwrap_or(false) => {
-            emit(StepStreamPayload::GateBlocked {
-                reason: format!("confirmation required — {reason}"),
-            });
-            return Ok(RunStatus::Error);
-        }
-        _ => {}
+
+        // Snapshot backup: copy current artifacts before the agent may mutate them.
+        snapshot_artifacts(&project_root, input.feature_slug.as_deref(), &input.step);
     }
 
-    // Snapshot backup: copy current artifacts before the agent may mutate them.
-    // Cheap insurance against destructive overwrites — restore by copying back.
-    snapshot_artifacts(&project_root, input.feature_slug.as_deref(), &input.step);
-
     // Resolve feature dir. Specify always creates a NEW feature dir — upstream
-    // spec-kit behavior: each specification is a new numbered feature. Editing an
-    // existing spec is done via the artifact editor or clarify, never by re-specifying.
-    let feature_dir = if step == Step::Specify {
+    // spec-kit behavior: each specification is a new numbered feature.
+    let feature_dir = if speckit_step == Some(Step::Specify) {
         next_feature_dir(&project_root, &input.user_input)
     } else {
         match feature {
@@ -925,7 +941,7 @@ async fn run_step_inner(
             None => project_root.clone(),
         }
     };
-    let run_feature_slug = if step == Step::Specify {
+    let run_feature_slug = if speckit_step == Some(Step::Specify) {
         feature_dir
             .file_name()
             .and_then(|name| name.to_str())
@@ -933,7 +949,7 @@ async fn run_step_inner(
     } else {
         feature.map(|f| f.slug.clone())
     };
-    let mut specify_context_pending = step == Step::Specify;
+    let mut specify_context_pending = speckit_step == Some(Step::Specify);
     if !specify_context_pending {
         emit(StepStreamPayload::RunContext {
             feature_slug: run_feature_slug.clone(),
@@ -958,28 +974,49 @@ async fn run_step_inner(
         }
     }
 
-    // Verbatim template prompt.
-    let store = TemplateStore::load_verified(template_root()).map_err(|e| e.to_string())?;
-    let runner = StepRunner::new(&store);
-    let bundle = runner
-        .prepare(step, &input.user_input, context)
-        .map_err(|e| e.to_string())?;
+    let (system, mut user_msg) = if let Some(step) = speckit_step {
+        // Verbatim template prompt for Spec Kit slash commands.
+        let store = TemplateStore::load_verified(template_root()).map_err(|e| e.to_string())?;
+        let runner = StepRunner::new(&store);
+        let bundle = runner
+            .prepare(step, &input.user_input, context)
+            .map_err(|e| e.to_string())?;
 
-    let system = format!(
-        "You are executing the Spec Kit step `/speckit.{step}` strictly according to these instructions. \
-         Follow them exactly; do not improvise process steps.\n\n{template}\n\n\
-         IMPORTANT OUTPUT CONTRACT: Output ONLY the final artifact content in markdown, \
-         or for analysis/report steps, the report. Do not narrate your process.",
-        step = input.step.to_lowercase(),
-        template = bundle.template,
-    );
-    let mut user_msg = bundle.user_input.clone();
-    for ctx in &bundle.context {
-        user_msg.push_str(&format!(
-            "\n\n--- Current artifact `{}` ---\n{}",
-            ctx.rel_path, ctx.content
-        ));
-    }
+        let system = format!(
+            "You are executing the Spec Kit step `/speckit.{step}` strictly according to these instructions. \
+             Follow them exactly; do not improvise process steps.\n\n{template}\n\n\
+             IMPORTANT OUTPUT CONTRACT: Output ONLY the final artifact content in markdown, \
+             or for analysis/report steps, the report. Do not narrate your process.",
+            step = input.step.to_lowercase(),
+            template = bundle.template,
+        );
+        let mut msg = bundle.user_input.clone();
+        for ctx in &bundle.context {
+            msg.push_str(&format!(
+                "\n\n--- Current artifact `{}` ---\n{}",
+                ctx.rel_path, ctx.content
+            ));
+        }
+        (system, msg)
+    } else {
+        let system = format!(
+            "You are Super Agent, a helpful software engineering assistant working in the repository `{}`{}. \
+             Answer clearly, inspect files or run tools when helpful, and respect the user's approval mode.",
+            project_root.display(),
+            run_feature_slug
+                .as_deref()
+                .map(|s| format!(" (active feature: `{s}`)"))
+                .unwrap_or_default(),
+        );
+        let mut msg = input.user_input.clone();
+        for ctx in &context {
+            msg.push_str(&format!(
+                "\n\n--- Current artifact `{}` ---\n{}",
+                ctx.rel_path, ctx.content
+            ));
+        }
+        (system, msg)
+    };
 
     // Harness memory recall: inject relevant long-term memory as a bounded,
     // explicitly untrusted reference block before the run starts.
@@ -1018,7 +1055,7 @@ async fn run_step_inner(
     // toolset; artifact steps get read-only exploration tools — speckit templates
     // make models want to inspect the repository first, and without real tools
     // tool-trained models hallucinate tool-call markup as plain text.
-    let is_implement = step == Step::Implement;
+    let is_implement = speckit_step.is_none() || speckit_step == Some(Step::Implement);
     let mut tools = if is_implement { executor::tool_defs() } else { executor::read_only_tool_defs() };
     tools.extend(memory_tool_defs());
 
@@ -1350,52 +1387,54 @@ async fn run_step_inner(
         }
     };
 
-    // Write primary artifact through the sanitization boundary.
-    if let Some(rel) = StepRunner::primary_artifact(step) {
-        if !final_text.trim().is_empty() {
-            let writes = vec![speckit_core::runner::ArtifactWrite {
-                rel_path: rel.to_string(),
-                content: strip_code_fence(&strip_pseudo_tool_calls(&final_text)),
-            }];
-            match StepRunner::sanitize_writes(step, writes) {
-                Ok(accepted) => {
-                    for w in accepted {
-                        let target = if w.rel_path.starts_with(".specify") {
-                            project_root.join(&w.rel_path)
-                        } else {
-                            feature_dir.join(&w.rel_path)
-                        };
-                        if let Some(parent) = target.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        match std::fs::write(&target, &w.content) {
-                            Ok(_) => {
-                                if specify_context_pending {
-                                    emit(StepStreamPayload::RunContext {
-                                        feature_slug: run_feature_slug.clone(),
-                                    });
-                                    specify_context_pending = false;
-                                }
-                                emit(StepStreamPayload::ArtifactWritten {
-                                    path: target.to_string_lossy().into_owned(),
-                                });
+    // Write primary artifact through the sanitization boundary (Spec Kit steps only).
+    if let Some(step) = speckit_step {
+        if let Some(rel) = StepRunner::primary_artifact(step) {
+            if !final_text.trim().is_empty() {
+                let writes = vec![speckit_core::runner::ArtifactWrite {
+                    rel_path: rel.to_string(),
+                    content: strip_code_fence(&strip_pseudo_tool_calls(&final_text)),
+                }];
+                match StepRunner::sanitize_writes(step, writes) {
+                    Ok(accepted) => {
+                        for w in accepted {
+                            let target = if w.rel_path.starts_with(".specify") {
+                                project_root.join(&w.rel_path)
+                            } else {
+                                feature_dir.join(&w.rel_path)
+                            };
+                            if let Some(parent) = target.parent() {
+                                let _ = std::fs::create_dir_all(parent);
                             }
-                            Err(e) => emit(StepStreamPayload::Error {
-                                message: format!("write failed: {e}"),
-                            }),
+                            match std::fs::write(&target, &w.content) {
+                                Ok(_) => {
+                                    if specify_context_pending {
+                                        emit(StepStreamPayload::RunContext {
+                                            feature_slug: run_feature_slug.clone(),
+                                        });
+                                        specify_context_pending = false;
+                                    }
+                                    emit(StepStreamPayload::ArtifactWritten {
+                                        path: target.to_string_lossy().into_owned(),
+                                    });
+                                }
+                                Err(e) => emit(StepStreamPayload::Error {
+                                    message: format!("write failed: {e}"),
+                                }),
+                            }
                         }
                     }
+                    Err(e) => emit(StepStreamPayload::Error {
+                        message: e.to_string(),
+                    }),
                 }
-                Err(e) => emit(StepStreamPayload::Error {
-                    message: e.to_string(),
-                }),
             }
         }
     }
 
     // Converge: the report is ephemeral chat output unless persisted. Save it to the
     // feature dir and surface the verdict so the implement↔converge loop is trackable.
-    if step == Step::Converge && !final_text.trim().is_empty() {
+    if speckit_step == Some(Step::Converge) && !final_text.trim().is_empty() {
         let report_path = feature_dir.join("converge.md");
         let _ = std::fs::write(&report_path, strip_code_fence(&final_text));
         emit(StepStreamPayload::ArtifactWritten {
@@ -1415,7 +1454,7 @@ async fn run_step_inner(
         });
     }
 
-    let done_feature_slug = if step == Step::Specify && specify_context_pending {
+    let done_feature_slug = if speckit_step == Some(Step::Specify) && specify_context_pending {
         None
     } else {
         run_feature_slug.clone()

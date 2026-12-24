@@ -53,8 +53,12 @@ pub async fn ensure_daemon() -> Result<DaemonConnection, String> {
     if let Some(info) = DaemonInfo::read(&paths.daemon_json_path()) {
         if let Some(health) = probe_health(&info.base_url()).await {
             let mismatch = health.version != APP_VERSION;
-            if mismatch && health.active_runs == 0 {
-                // Safe to upgrade an idle daemon automatically.
+            let binary_newer = resolve_daemon_binary()
+                .ok()
+                .map(|bin| binary_modified_after(&bin, info.started_at_ms))
+                .unwrap_or(false);
+            if (mismatch || binary_newer) && health.active_runs == 0 {
+                // Safe to upgrade an idle stale daemon automatically.
                 let _ = request_stop(&info).await;
                 for _ in 0..25 {
                     if probe_health(&info.base_url()).await.is_none() {
@@ -68,7 +72,7 @@ pub async fn ensure_daemon() -> Result<DaemonConnection, String> {
                     token: info.token,
                     app_version: APP_VERSION.to_string(),
                     daemon_version: health.version,
-                    version_mismatch: mismatch,
+                    version_mismatch: mismatch || binary_newer,
                     pid: health.pid,
                     home: info.home,
                 });
@@ -125,6 +129,19 @@ async fn request_stop(info: &DaemonInfo) -> Result<(), String> {
     } else {
         Err(format!("daemon stop failed: HTTP {}", resp.status()))
     }
+}
+
+fn binary_modified_after(bin: &std::path::Path, started_at_ms: u64) -> bool {
+    let Ok(meta) = std::fs::metadata(bin) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) else {
+        return false;
+    };
+    (dur.as_millis() as u64) > started_at_ms
 }
 
 fn resolve_daemon_binary() -> Result<PathBuf, String> {

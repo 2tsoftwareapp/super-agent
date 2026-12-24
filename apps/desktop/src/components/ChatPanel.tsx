@@ -24,23 +24,28 @@ import {
   X,
 } from "lucide-react";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
+import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { SimpleMarkdown } from "./SimpleMarkdown";
-import { WorkflowStepper } from "./WorkflowStepper";
 import { WorkBanners } from "./WorkBanners";
-import { STEPS, STEP_ICONS } from "../lib/steps";
+import { STEPS, STEP_ICONS, stepStatus } from "../lib/steps";
 import type { CatalogEntry } from "../lib/models";
 import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
 import {
   appendMessage,
   applyStepStreamToWorkspace,
+  sessionKey,
   stepWorkspaceMatches,
-  workspaceKey,
   type ApprovalReq,
   type Msg,
   type WorkspaceContext,
   type WorkspaceState,
 } from "../lib/workspaceSessions";
+import {
+  filterSlashCommands,
+  parseSlashCommand,
+  type SlashCommandDef,
+} from "../lib/slashCommands";
 import {
   hydrateFromRuns,
   registerRun,
@@ -304,6 +309,7 @@ export function ChatPanel({
   pipeline,
   projectRoot,
   featureSlug,
+  chatId,
   repoLabel,
   branch,
   onBranchChanged,
@@ -317,12 +323,13 @@ export function ChatPanel({
   pipeline: PipelineState | null;
   projectRoot: string | null;
   featureSlug: string | null;
+  chatId?: string | null;
   repoLabel: string;
   branch: string | null;
   onBranchChanged: () => void;
   injectedPrompt?: { id: number; text: string } | null;
   onSelectStep: (s: StepId) => void;
-  onStepDone: (context: WorkspaceContext | null, completedFeatureSlug: string | null) => void;
+  onStepDone: (context: WorkspaceContext | null, completedFeatureSlug: string | null, wasSpecify?: boolean) => void;
   onOpenProject: () => Promise<void>;
   onOpenSetup: () => void;
 }) {
@@ -349,21 +356,29 @@ export function ChatPanel({
   const [gate, setGate] = useState<{ allowed: boolean; needs_confirmation: boolean; reason: string | null } | null>(null);
   const [liveModels, setLiveModels] = useState<Record<string, string[]>>({});
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const streamRef = useRef<HTMLDivElement | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const context: WorkspaceContext | null = projectRoot ? { projectRoot, featureSlug, step } : null;
-  const key = context ? workspaceKey(context.projectRoot, context.featureSlug, context.step) : null;
+  const key = context ? sessionKey(context.projectRoot, context.featureSlug, chatId) : null;
   const workspace = key ? workspaces[key] : undefined;
   const input = workspace?.draft ?? "";
   const messages = workspace?.messages ?? [];
   const approvals = workspace?.approvals ?? [];
   const running = workspace?.running ?? false;
   const activeRunId = workspace?.activeRunId ?? null;
+  const activeRunStep = workspace?.activeRunStep ?? null;
   const failedPrompt = workspace?.failedPrompt ?? null;
-  const anyRunning = Object.values(workspaces).some((candidate) => candidate.running);
-  const otherRun = Object.values(workspaces).find((candidate) => candidate.running && candidate.key !== key);
   const currentContextRef = useRef<{ key: string | null; context: WorkspaceContext | null }>({ key: null, context: null });
+  const [slashIndex, setSlashIndex] = useState(0);
+
+  const parsedSlash = useMemo(() => parseSlashCommand(input), [input]);
+  const slashMatches = useMemo(() => filterSlashCommands(input), [input]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slashMatches.length, input]);
 
   useEffect(() => {
     currentContextRef.current = { key, context };
@@ -519,9 +534,15 @@ export function ChatPanel({
           return;
         }
         const doneContext = p.kind === "done" ? workspaceContextForRun(ev.run_id) : null;
-        updateRunWorkspace(ev.run_id, (current) => applyStepStreamToWorkspace(current, p));
+        let wasSpecify = false;
+        updateRunWorkspace(ev.run_id, (current) => {
+          if (p.kind === "done") {
+            wasSpecify = current.activeRunStep === "specify";
+          }
+          return applyStepStreamToWorkspace(current, p);
+        });
         if (p.kind === "done") {
-          onStepDone(doneContext, p.feature_slug);
+          onStepDone(doneContext, p.feature_slug, wasSpecify);
         }
         return;
       }
@@ -617,33 +638,62 @@ export function ChatPanel({
     }
   };
 
+  const insertSlashCommand = (targetStep: StepId) => {
+    const cmd = `/speckit.${targetStep} `;
+    if (!key || !context) return;
+    updateWorkspace(key, context, (current) => {
+      const trimmed = current.draft.trim();
+      const shouldReplace = trimmed === "" || /^\/(?:speckit\.)?[a-z]+$/i.test(trimmed);
+      return {
+        ...current,
+        draft: shouldReplace ? cmd : current.draft,
+      };
+    });
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  const applySlashSelection = (def: SlashCommandDef) => {
+    setInput(`${def.command} `);
+    onSelectStep(def.step);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
   const run = async (submitted = input) => {
-    if (!projectRoot || !context || !key || !submitted.trim() || (gate && !gate.allowed) || running || anyRunning) return;
-    const userInput = submitted;
+    const trimmed = submitted.trim();
+    if (!projectRoot || !context || !key || !trimmed || running) return;
+    const slash = parseSlashCommand(trimmed);
+    const effectiveStep = slash ? slash.step : "chat";
+    const effectivePrompt = slash ? slash.prompt : trimmed;
+    const slashGate = slash ? stepGates[slash.step] : null;
+    if (slashGate && !slashGate.allowed) return;
+    if (slash) onSelectStep(slash.step);
+
     const runId = crypto.randomUUID();
     registerRun(runId, key);
     updateWorkspace(key, context, (current) => ({
       ...current,
       draft: "",
-      messages: [...current.messages, { role: "user", text: userInput }],
+      messages: [...current.messages, { role: "user", text: trimmed }],
       running: true,
       activeRunId: runId,
+      activeRunStep: effectiveStep,
       failedPrompt: null,
-      lastPrompt: userInput,
+      lastPrompt: trimmed,
       authorTag: runAuthor,
     }));
     try {
       await invoke("run_step", {
         input: {
-          step,
+          step: effectiveStep,
           project_root: projectRoot,
           feature_slug: featureSlug,
-          user_input: userInput,
+          chat_id: featureSlug ? null : chatId ?? null,
+          user_input: effectivePrompt,
           agent_id: isAuto ? AUTO_AGENT_ID : activeAgent?.id ?? BUILTIN_AGENT_ID,
           provider_id: providerId,
           model: runModel,
           approval_mode: approvalMode,
-          confirmed: gate?.needs_confirmation ? true : undefined,
+          confirmed: slashGate?.needs_confirmation || gate?.needs_confirmation ? true : undefined,
           run_id: runId,
           author: runAuthor,
         },
@@ -653,14 +703,15 @@ export function ChatPanel({
         ...appendMessage(current, { role: "system", variant: "error", text: `invoke failed: ${e}` }),
         running: false,
         activeRunId: null,
-        failedPrompt: userInput,
+        failedPrompt: trimmed,
       }));
     }
   };
 
   const ready = Boolean(projectRoot && (isAuto || (isExternal ? probe?.status === "ok" : providerHasKey)));
-  const gateBlocked = gate != null && !gate.allowed;
-  const target = blockedTarget(stepGates[step]?.reason ?? gate?.reason);
+  const activeSlashGate = parsedSlash ? stepGates[parsedSlash.step] : null;
+  const gateBlocked = activeSlashGate != null && !activeSlashGate.allowed;
+  const target = blockedTarget(activeSlashGate?.reason);
 
   const modelIds = useMemo(() => {
     const statics = staticModelsFor(providerId);
@@ -739,19 +790,25 @@ export function ChatPanel({
   const activeStepWorkspace = Object.values(workspaces).find((ws) =>
     projectRoot ? stepWorkspaceMatches(ws, projectRoot, featureSlug, step) : false,
   );
-  const starters = STARTER_PROMPTS[step] ?? [`Run /speckit.${step} for ${featureSlug ?? "the active project"}`];
+  const starters = useMemo(
+    () => [
+      `Summarize the architecture of ${repoLabel || "this repository"}`,
+      `/speckit.specify ${featureSlug ? "Draft a new feature specification" : "Build a new feature…"}`,
+      `/speckit.plan Design the implementation plan for ${featureSlug ?? "the active spec"}`,
+      `/speckit.implement Execute the next pending tasks`,
+    ],
+    [repoLabel, featureSlug],
+  );
 
   const blocks = groupMessages(messages);
   const StepIcon = STEP_ICONS[step];
-  const stepLabel = STEPS.find((s) => s.id === step)?.label ?? step;
   const agentName = isAuto ? "Auto" : activeAgent ? shortAgentName(activeAgent) : "Super Agent";
-  const canSend = ready && !!input.trim() && !gateBlocked && !anyRunning;
+  const canSend = ready && !!input.trim() && !gateBlocked && !running;
 
   return (
     <div className="sa-chat">
-      <WorkflowStepper projectRoot={projectRoot} activeStep={step} onSelectStep={onSelectStep} />
-
-      <div className="sa-stream">
+      <div className="sa-scroll-wrap">
+        <div className="sa-stream" ref={streamRef}>
         <div className="sa-stream-inner">
           <WorkBanners projectRoot={projectRoot} featureSlug={featureSlug} onResumeHandoff={setInput} />
 
@@ -760,15 +817,16 @@ export function ChatPanel({
               <div className="sa-hero-icon">
                 <StepIcon size={23} strokeWidth={1.6} />
               </div>
-              <h1 className="sa-hero-title">{stepLabel}</h1>
+              <h1 className="sa-hero-title">{featureSlug ?? (projectRoot ? repoLabel : "Super Agent")}</h1>
               <p className="sa-hero-sub">
-                {STEP_HINTS[step]}
+                Chat directly with {agentName} or type <span className="sa-mono">/speckit.*</span> to run structured Spec Kit stages
                 {projectRoot && (
                   <>
                     {" "}
                     in <span className="sa-mono">{repoLabel}</span>
                   </>
                 )}
+                .
               </p>
               {!projectRoot ? (
                 <button type="button" className="sa-btn-primary" onClick={() => void onOpenProject()}>
@@ -841,28 +899,31 @@ export function ChatPanel({
           <div ref={streamEndRef} />
         </div>
       </div>
+      {slashMatches.length === 0 && <ScrollJumpButtons containerRef={streamRef} showBottom centered />}
+      </div>
 
       <div className="sa-composer-dock">
         <div className="sa-composer-col">
-          {(gateBlocked || otherRun || failedPrompt || (activeStepWorkspace && activeStepWorkspace.approvals.length > 0)) && (
+          {(gateBlocked || failedPrompt || (activeStepWorkspace && activeStepWorkspace.approvals.length > 0)) && (
             <div className="sa-composer-notice">
               <span style={{ color: gateBlocked ? "var(--sa-danger)" : "var(--sa-warn)" }}>
                 {gateBlocked
-                  ? `${step} is blocked — ${gate?.reason}`
-                  : otherRun
-                    ? `${otherRun.step} is running; output is kept with that step.`
-                    : failedPrompt
-                      ? "Last run failed — restore your prompt below."
-                      : "approval pending — answer the request above to continue."}
+                  ? `${parsedSlash?.command ?? step} is blocked — ${activeSlashGate?.reason}`
+                  : failedPrompt
+                    ? "Last run failed — restore your prompt below."
+                    : "approval pending — answer the request above to continue."}
               </span>
-              {gateBlocked && target && target !== step && (
+              {gateBlocked && target && (
                 <button
                   type="button"
                   className="sa-btn-secondary sa-btn-sm"
                   aria-label={`Go to ${target}`}
-                  onClick={() => onSelectStep(target)}
+                  onClick={() => {
+                    onSelectStep(target);
+                    insertSlashCommand(target);
+                  }}
                 >
-                  Go to {STEPS.find((s) => s.id === target)?.label ?? target}
+                  Use /speckit.{target}
                 </button>
               )}
               {failedPrompt && (
@@ -880,6 +941,51 @@ export function ChatPanel({
             </div>
           )}
 
+          {slashMatches.length > 0 && (
+            <div className="sa-slash-menu" role="listbox" aria-label="Spec Kit slash commands">
+              {slashMatches.map((cmd, idx) => {
+                const cmdGate = stepGates[cmd.step];
+                const isBlocked = cmdGate != null && !cmdGate.allowed;
+                const isRunningStep = running && activeRunStep === cmd.step;
+                const isWaitingApproval = isRunningStep && approvals.length > 0;
+                const isDone = stepStatus(cmd.step, pipeline, featureSlug) === "done";
+                const badgeClass = isWaitingApproval
+                  ? "sa-chip warn sa-mono"
+                  : isRunningStep
+                    ? "sa-chip accent sa-mono"
+                    : isDone
+                      ? "sa-chip ok sa-mono"
+                      : "sa-chip sa-mono";
+                return (
+                  <button
+                    key={cmd.command}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === slashIndex}
+                    className={`sa-slash-item${idx === slashIndex ? " active" : ""}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applySlashSelection(cmd);
+                    }}
+                  >
+                    <span className="sa-slash-cmd sa-mono">{cmd.command}</span>
+                    <span className="sa-slash-desc">{cmd.description}</span>
+                    {isBlocked && <span className="sa-chip danger">blocked</span>}
+                    <span
+                      className={badgeClass}
+                      aria-label={`Step ${cmd.order} of 9${isWaitingApproval ? " (approval pending)" : isRunningStep ? " (running)" : isDone ? " (done)" : ""}`}
+                    >
+                      {isRunningStep && (
+                        <span className={`sa-dot ${isWaitingApproval ? "warn" : "accent"} pulse`} />
+                      )}
+                      {String(cmd.order).padStart(2, "0")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="sa-composer">
             <textarea
               ref={inputRef}
@@ -887,17 +993,38 @@ export function ChatPanel({
               rows={2}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (slashMatches.length > 0) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSlashIndex((i) => (i + 1) % slashMatches.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+                    return;
+                  }
+                  if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                    e.preventDefault();
+                    const picked = slashMatches[slashIndex] ?? slashMatches[0];
+                    if (picked) applySlashSelection(picked);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setInput("");
+                    return;
+                  }
+                }
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   void run();
                 }
               }}
-              disabled={!ready || gateBlocked}
+              disabled={!ready}
               placeholder={
-                gateBlocked
-                  ? `${step} is blocked — resolve the prerequisite first`
-                  : ready
-                    ? `Ask ${agentName} to work on ${stepLabel.toLowerCase()}…`
+                ready
+                  ? `Ask ${agentName} anything, or type / for Spec Kit commands…`
                     : !projectRoot
                       ? "Open a project to begin"
                       : isExternal
@@ -909,6 +1036,19 @@ export function ChatPanel({
             />
             <div className="sa-composer-bar">
               <div className="sa-composer-tools">
+                <button
+                  type="button"
+                  className="sa-slash-trigger"
+                  disabled={!ready || running}
+                  title="Spec Kit slash commands (/)"
+                  aria-label="Spec Kit slash commands"
+                  onClick={() => {
+                    setInput(input.startsWith("/") ? "" : "/");
+                    requestAnimationFrame(() => inputRef.current?.focus());
+                  }}
+                >
+                  /
+                </button>
                 {agents.length > 1 && (
                   <CustomSelect
                     ariaLabel="ACP agent"
@@ -919,7 +1059,7 @@ export function ChatPanel({
                     title={running ? "Stop the run before switching agent" : `Agent · ${agentName}`}
                     value={agentId}
                     options={agentOptions}
-                    disabled={running || anyRunning}
+                    disabled={running}
                     onChange={setAgentId}
                   />
                 )}
@@ -964,37 +1104,10 @@ export function ChatPanel({
                     }}
                   />
                 )}
-                <CustomSelect
-                  ariaLabel="Approval mode"
-                  compact
-                  ghost
-                  dropUp
-                  value={approvalMode}
-                  options={approvalOptions}
-                  onChange={setApprovalMode}
-                />
-                {branch && (
-                  <CustomSelect
-                    ariaLabel="Git branch"
-                    compact
-                    ghost
-                    dropUp
-                    hasSearch={branches.length > 8}
-                    icon={<GitBranch size={14} />}
-                    title={running ? "Stop the run before switching branch" : `Git branch · ${repoLabel}`}
-                    value={branch}
-                    options={(branches.includes(branch) ? branches : [branch, ...branches]).map((b) => ({
-                      value: b,
-                      label: b,
-                    }))}
-                    disabled={running || anyRunning || switchingBranch}
-                    onChange={(next) => void switchBranch(next)}
-                  />
-                )}
               </div>
 
               <div className="sa-composer-send">
-                {projectRoot && !providerHasKey && !running ? (
+                {projectRoot && !isExternal && !isAuto && !providerHasKey && !running ? (
                   <button type="button" className="sa-btn-primary sa-btn-sm" onClick={onOpenSetup}>
                     <KeyRound size={15} /> Connect provider
                   </button>
@@ -1023,9 +1136,38 @@ export function ChatPanel({
               </div>
             </div>
           </div>
-          <div className="sa-composer-hint">
-            <span>⏎ send · ⇧⏎ newline · ⌘K commands</span>
-            <span className="sa-mono">{featureSlug ?? "project"}/{step}</span>
+
+          <div className="sa-composer-footer">
+            <div className="sa-composer-footer-left">
+              {branch && (
+                <CustomSelect
+                  ariaLabel="Git branch"
+                  compact
+                  ghost
+                  dropUp
+                  hasSearch={branches.length > 8}
+                  icon={<GitBranch size={14} />}
+                  title={running ? "Stop the run before switching branch" : `Git branch · ${repoLabel}`}
+                  value={branch}
+                  options={(branches.includes(branch) ? branches : [branch, ...branches]).map((b) => ({
+                    value: b,
+                    label: b,
+                  }))}
+                  disabled={running || switchingBranch}
+                  onChange={(next) => void switchBranch(next)}
+                />
+              )}
+              <CustomSelect
+                ariaLabel="Approval mode"
+                compact
+                ghost
+                dropUp
+                value={approvalMode}
+                options={approvalOptions}
+                onChange={setApprovalMode}
+              />
+            </div>
+            <span className="sa-composer-footer-hint">⏎ send · ⇧⏎ newline · / speckit</span>
           </div>
         </div>
       </div>
