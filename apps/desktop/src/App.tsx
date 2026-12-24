@@ -206,7 +206,6 @@ export function App({
                     pipeline={pipeline}
                     activeFeature={activeFeature}
                     onSelectFeature={setActiveFeature}
-                    onOpenSetup={() => setActiveView("settings")}
                     onOpenMemory={() => setShowMemory(true)}
                   />
                 }

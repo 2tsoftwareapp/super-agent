@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   FolderOpen, MoreHorizontal,
-  Settings2, CircleCheck, FileText, LoaderCircle, ShieldQuestion, FolderPlus, Brain } from "lucide-react";
+  CircleCheck, FileText, LoaderCircle, ShieldQuestion, FolderPlus, Brain } from "lucide-react";
 import { SideNav, SideNavItem, SideNavSection, SideNavCollapseButton, useSideNavCollapse } from "@astryxdesign/core/SideNav";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
@@ -159,8 +159,7 @@ function ProjectRow({ path, isActive, onOpenProject }: {
   );
 }
 
-function SidebarFooter({ onOpenSetup, onOpenMemory, memoryEnabled }: {
-  onOpenSetup: () => void;
+function SidebarFooter({ onOpenMemory, memoryEnabled }: {
   onOpenMemory: () => void;
   memoryEnabled: boolean;
 }) {
@@ -178,14 +177,6 @@ function SidebarFooter({ onOpenSetup, onOpenMemory, memoryEnabled }: {
           icon={<Icon icon={Brain} size="sm" />}
           onClick={onOpenMemory}
         />
-        <Button
-          label="Provider settings"
-          variant="ghost"
-          size="sm"
-          isIconOnly
-          icon={<Icon icon={Settings2} size="sm" />}
-          onClick={onOpenSetup}
-        />
       </VStack>
     );
   }
@@ -199,14 +190,6 @@ function SidebarFooter({ onOpenSetup, onOpenMemory, memoryEnabled }: {
         isDisabled={!memoryEnabled}
         icon={<Icon icon={Brain} size="sm" />}
         onClick={onOpenMemory}
-      />
-      <Button
-        label="Provider settings"
-        variant="ghost"
-        size="sm"
-        width="100%"
-        icon={<Icon icon={Settings2} size="sm" />}
-        onClick={onOpenSetup}
       />
     </VStack>
   );
@@ -241,7 +224,6 @@ export function Sidebar({
   pipeline,
   activeFeature,
   onSelectFeature,
-  onOpenSetup,
   onOpenMemory,
 }: {
   projectRoot: string | null;
@@ -249,7 +231,6 @@ export function Sidebar({
   pipeline: PipelineState | null;
   activeFeature: string | null;
   onSelectFeature: (slug: string) => void;
-  onOpenSetup: () => void;
   onOpenMemory: () => void;
 }) {
   const [pathInput, setPathInput] = useState("");
@@ -269,7 +250,7 @@ export function Sidebar({
       resizable={{ defaultWidth: 280, minWidth: 220, maxWidth: 420, autoSaveId: "super-agent-sidebar-width" }}
       collapsible={{ hasButton: false }}
       header={<BrandHeader />}
-      footer={<SidebarFooter onOpenSetup={onOpenSetup} onOpenMemory={onOpenMemory} memoryEnabled={!!projectRoot} />}
+      footer={<SidebarFooter onOpenMemory={onOpenMemory} memoryEnabled={!!projectRoot} />}
     >
       <SideNavSection title="Projects">
         <VStack gap={1} paddingBlockEnd={1}>

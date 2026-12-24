@@ -201,13 +201,33 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(settingsSource, /detect_forge/, "SettingsView displays detected GitHub/GitLab forge");
 }
 {
-  const { layoutGraphNodes } = loadTsModule(new URL("../src/lib/graphLayout.ts", import.meta.url));
+  const { layoutGraphNodes, computeGraphBounds } = loadTsModule(new URL("../src/lib/graphLayout.ts", import.meta.url));
   const pos = layoutGraphNodes(["adr003", "spec001", "gotcha1"]);
   assert.equal(Object.keys(pos).length, 3, "layoutGraphNodes positions every node");
   assert.ok(
     pos.adr003.x !== pos.spec001.x || pos.adr003.y !== pos.spec001.y,
     "surrounding nodes do not overlap focal node",
   );
+
+  // Lock collision-free multi-ring layout for dense real-repo graphs (23+ nodes)
+  const denseIds = Array.from({ length: 25 }, (_, i) => `node-${i}`);
+  const densePos = layoutGraphNodes(denseIds);
+  const denseList = Object.values(densePos);
+  assert.equal(denseList.length, 25, "layoutGraphNodes positions all 25 nodes");
+  for (let i = 0; i < denseList.length; i += 1) {
+    for (let j = i + 1; j < denseList.length; j += 1) {
+      const a = denseList[i];
+      const b = denseList[j];
+      const overlaps =
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y;
+      assert.equal(overlaps, false, `nodes ${a.id} and ${b.id} must not overlap`);
+    }
+  }
+  const denseBounds = computeGraphBounds(densePos);
+  assert.ok(denseBounds.width > 760 && denseBounds.height > 440, "computeGraphBounds expands viewBox for dense graphs");
 
   const knowledgeSource = readFileSync(new URL("../src/components/KnowledgeView.tsx", import.meta.url), "utf8");
   const settingsSource = readFileSync(new URL("../src/components/SettingsView.tsx", import.meta.url), "utf8");

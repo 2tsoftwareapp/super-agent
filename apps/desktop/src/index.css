@@ -404,9 +404,10 @@
   background-size: 20px 20px; display: flex; align-items: center; justify-content: center;
 }
 .sa-graph-svg { width: 100%; height: 100%; transition: transform 150ms var(--sa-ease-out); }
-.sa-g-edge { stroke: var(--sa-line-strong); stroke-width: 1.3; }
-.sa-g-edge.hi { stroke: var(--sa-accent); stroke-width: 2; }
-.sa-g-edge-label { fill: var(--sa-ink-muted); font-family: var(--font-family-code, ui-monospace, monospace); font-size: 9.5px; text-anchor: middle; }
+.sa-g-edge { stroke: var(--sa-line-strong); stroke-width: 1.2; opacity: 0.35; }
+.sa-g-edge.hi { stroke: var(--sa-accent); stroke-width: 2; opacity: 1; }
+.sa-g-edge-label { fill: var(--sa-ink-muted); font-family: var(--font-family-code, ui-monospace, monospace); font-size: 10px; text-anchor: middle; }
+.sa-g-edge-label.hi { fill: var(--sa-ink-primary); font-weight: 600; }
 .sa-g-node { cursor: pointer; }
 .sa-g-node rect { fill: var(--sa-surface-raised); stroke: var(--sa-line-default); stroke-width: 1.3; }
 .sa-g-node.selected rect { fill: var(--sa-surface-popover); stroke: var(--sa-accent); stroke-width: 2; }

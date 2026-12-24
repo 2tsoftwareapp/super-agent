@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
-import { layoutGraphNodes } from "../lib/graphLayout";
+import { computeGraphBounds, layoutGraphNodes } from "../lib/graphLayout";
 import { useAppToast } from "../lib/toast";
 import type { KnowledgeGraph, KnowledgeNodeType } from "../types";
 
@@ -63,6 +63,8 @@ export function KnowledgeView({
     () => layoutGraphNodes(graph.nodes.map((n) => n.id)),
     [graph.nodes],
   );
+
+  const bounds = useMemo(() => computeGraphBounds(positions, 48), [positions]);
 
   const selectedNode = useMemo(
     () => graph.nodes.find((n) => n.id === selectedId) ?? graph.nodes[0] ?? null,
@@ -261,28 +263,37 @@ export function KnowledgeView({
           <div className="sa-graph-canvas">
             <svg
               className="sa-graph-svg"
-              viewBox="0 0 760 440"
+              viewBox={bounds.viewBox}
               style={{ transform: `scale(${zoom})` }}
               aria-label="Knowledge Graph"
             >
-              {graph.edges.map((edge, idx) => {
-                const a = positions[edge.from];
-                const b = positions[edge.to];
-                if (!a || !b) return null;
-                const x1 = a.x + a.width / 2;
-                const y1 = a.y + a.height / 2;
-                const x2 = b.x + b.width / 2;
-                const y2 = b.y + b.height / 2;
-                const hi = selectedNode && (edge.from === selectedNode.id || edge.to === selectedNode.id);
-                return (
-                  <g key={idx}>
-                    <line x1={x1} y1={y1} x2={x2} y2={y2} className={`sa-g-edge${hi ? " hi" : ""}`} />
-                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className="sa-g-edge-label">
-                      {edge.relation}
-                    </text>
-                  </g>
-                );
-              })}
+              {graph.edges
+                .map((edge, idx) => ({
+                  edge,
+                  idx,
+                  hi: Boolean(selectedNode && (edge.from === selectedNode.id || edge.to === selectedNode.id)),
+                }))
+                .sort((a, b) => Number(a.hi) - Number(b.hi))
+                .map(({ edge, idx, hi }) => {
+                  const a = positions[edge.from];
+                  const b = positions[edge.to];
+                  if (!a || !b) return null;
+                  const x1 = a.x + a.width / 2;
+                  const y1 = a.y + a.height / 2;
+                  const x2 = b.x + b.width / 2;
+                  const y2 = b.y + b.height / 2;
+                  const showLabel = hi || graph.edges.length <= 12;
+                  return (
+                    <g key={idx}>
+                      <line x1={x1} y1={y1} x2={x2} y2={y2} className={`sa-g-edge${hi ? " hi" : ""}`} />
+                      {showLabel && (
+                        <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className={`sa-g-edge-label${hi ? " hi" : ""}`}>
+                          {edge.relation}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
               {graph.nodes.map((node) => {
                 const pos = positions[node.id];
                 if (!pos) return null;
