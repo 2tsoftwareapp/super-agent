@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUp,
+  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -46,14 +47,50 @@ import {
 import { useAppToast } from "../lib/toast";
 import type { PipelineState, StepId } from "../types";
 
+// Mirrors `StepStreamPayload` in src-tauri/src/commands.rs.
 type StreamPayload =
   | { kind: "run_context"; run_id: string; feature_slug: string | null }
   | { kind: "delta"; run_id: string; text: string }
-  | { kind: "tool_start"; run_id: string; name: string; summary: string }
-  | { kind: "tool_end"; run_id: string; name: string; is_error: boolean; preview: string }
-  | { kind: "done"; run_id: string; iterations: number; feature_slug: string | null }
-  | { kind: "error"; run_id: string; message: string }
-  | { kind: "cancelled"; run_id: string };
+  | { kind: "tool_use"; run_id: string; name: string }
+  | { kind: "tool_result"; run_id: string; name: string; ok: boolean; detail: string }
+  | { kind: "artifact_written"; run_id: string; path: string }
+  | { kind: "gate_blocked"; run_id: string; reason: string }
+  | { kind: "done"; run_id: string; feature_slug: string | null }
+  | { kind: "error"; run_id: string; message: string };
+
+interface AcpAgent {
+  id: string;
+  display: string;
+  kind: "builtin" | "external-stdio";
+  command?: string | null;
+  detected: boolean;
+}
+
+interface AcpProbe {
+  agent_name: string | null;
+  agent_version: string | null;
+  models: { value: string; name: string }[];
+  current_model: string | null;
+  modes: string[];
+}
+
+type ProbeState =
+  | { status: "loading" }
+  | { status: "ok"; models: { value: string; name: string }[]; current: string | null }
+  | { status: "error"; message: string };
+
+const BUILTIN_AGENT_ID = "builtin";
+/** Let the machine's role profiles (agents.yaml) pick the agent per step. */
+const AUTO_AGENT_ID = "auto";
+const CANCELLED_MESSAGE = "cancelled by user";
+
+function shortAgentName(agent: AcpAgent): string {
+  return agent.kind === "builtin" ? "Super Agent" : agent.display;
+}
+
+function shortPath(path: string): string {
+  return path.split("/").slice(-3).join("/");
+}
 
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: "Anthropic",
@@ -219,8 +256,9 @@ function ApprovalCard({
   onAnswer,
 }: {
   req: ApprovalReq;
-  onAnswer: (id: string, decision: "allow" | "deny" | "allow-always") => void;
+  onAnswer: (id: string, approved: boolean, optionId?: string) => void;
 }) {
+  const agentOptions = req.options ?? [];
   return (
     <div className="sa-approval">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
@@ -231,16 +269,35 @@ function ApprovalCard({
         <span className="sa-mono sa-subnav-sub">approval pending</span>
       </div>
       <div className="sa-cmd-well">{req.detail}</div>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button type="button" className="sa-btn-primary sa-btn-sm" onClick={() => onAnswer(req.approval_id, "allow")}>
-          Approve &amp; Run
-        </button>
-        <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={() => onAnswer(req.approval_id, "allow-always")}>
-          Allow for session
-        </button>
-        <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => onAnswer(req.approval_id, "deny")}>
-          Deny
-        </button>
+      {req.chooser && (
+        <div className="sa-subnav-sub">The agent is asking you to choose — it is never answered automatically.</div>
+      )}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {agentOptions.length > 0 ? (
+          agentOptions.map((o, i) => {
+            const allow = o.kind.startsWith("allow");
+            const cls = !allow ? "sa-btn-ghost" : i === 0 || o.kind === "allow_once" ? "sa-btn-primary" : "sa-btn-secondary";
+            return (
+              <button
+                key={o.option_id}
+                type="button"
+                className={`${cls} sa-btn-sm`}
+                onClick={() => onAnswer(req.approval_id, allow, o.option_id)}
+              >
+                {o.name || o.kind}
+              </button>
+            );
+          })
+        ) : (
+          <>
+            <button type="button" className="sa-btn-primary sa-btn-sm" onClick={() => onAnswer(req.approval_id, true)}>
+              Approve &amp; Run
+            </button>
+            <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => onAnswer(req.approval_id, false)}>
+              Deny
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -282,6 +339,17 @@ export function ChatPanel({
   const keyStatus = useKeyStatus();
   const vendorConfigs = useVendorConfigs();
   const providerHasKey = !!keyStatus[providerId];
+  const [agents, setAgents] = useState<AcpAgent[]>([]);
+  const [hasRoleProfiles, setHasRoleProfiles] = useState(false);
+  const [agentId, setAgentId] = useState(() => localStorage.getItem("super-agent-acp-agent") ?? BUILTIN_AGENT_ID);
+  const [agentModels, setAgentModels] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("super-agent-acp-models") ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [probes, setProbes] = useState<Record<string, ProbeState>>({});
   const [gate, setGate] = useState<{ allowed: boolean; needs_confirmation: boolean; reason: string | null } | null>(null);
   const [liveModels, setLiveModels] = useState<Record<string, string[]>>({});
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
@@ -327,6 +395,66 @@ export function ChatPanel({
   useEffect(() => {
     localStorage.setItem("super-agent-approval-mode", approvalMode);
   }, [approvalMode]);
+  useEffect(() => {
+    localStorage.setItem("super-agent-acp-agent", agentId);
+  }, [agentId]);
+  useEffect(() => {
+    localStorage.setItem("super-agent-acp-models", JSON.stringify(agentModels));
+  }, [agentModels]);
+
+  // Installed ACP agents (agents.yaml). Only detected ones can run.
+  useEffect(() => {
+    invoke<{ agents: AcpAgent[]; profiles?: Record<string, { agent_id: string }> }>("get_agents_config")
+      .then((cfg) => {
+        const detected = Array.isArray(cfg?.agents) ? cfg.agents.filter((a) => a.detected) : [];
+        setAgents(detected);
+        // "Auto" only makes sense once a role profile points at an installed external agent.
+        setHasRoleProfiles(
+          Object.values(cfg?.profiles ?? {}).some((p) =>
+            detected.some((a) => a.id === p.agent_id && a.kind === "external-stdio"),
+          ),
+        );
+      })
+      .catch(() => setAgents([]));
+  }, []);
+
+  const isAuto = agentId === AUTO_AGENT_ID && hasRoleProfiles;
+  const activeAgent = agents.find((a) => a.id === agentId) ?? null;
+  const isExternal = activeAgent?.kind === "external-stdio";
+  // A stored agent that is no longer installed falls back to the built-in adapter.
+  useEffect(() => {
+    if (agentId === AUTO_AGENT_ID) {
+      if (agents.length > 0 && !hasRoleProfiles) setAgentId(BUILTIN_AGENT_ID);
+    } else if (agents.length > 0 && !agents.some((a) => a.id === agentId)) {
+      setAgentId(BUILTIN_AGENT_ID);
+    }
+  }, [agents, agentId, hasRoleProfiles]);
+
+  const probe = activeAgent ? probes[activeAgent.id] : undefined;
+  // The model sent to the backend: for ACP agents it is the agent-native id (e.g. `openai/gpt-5.2`).
+  const externalModel = isExternal && probe?.status === "ok"
+    ? (agentModels[activeAgent!.id] && probe.models.some((m) => m.value === agentModels[activeAgent!.id])
+        ? agentModels[activeAgent!.id]
+        : probe.current ?? "")
+    : "";
+  const runModel = isExternal ? externalModel : model;
+
+  // External agents advertise their own models; ask the agent itself (session/new).
+  const probeProject = projectRoot ?? "";
+  useEffect(() => {
+    if (!isExternal || !activeAgent || !projectRoot) return;
+    if (probes[activeAgent.id]?.status === "ok" || probes[activeAgent.id]?.status === "loading") return;
+    const id = activeAgent.id;
+    setProbes((prev) => ({ ...prev, [id]: { status: "loading" } }));
+    invoke<AcpProbe>("probe_acp_agent", { agentId: id, projectRoot })
+      .then((probe) =>
+        setProbes((prev) => ({
+          ...prev,
+          [id]: { status: "ok", models: probe.models ?? [], current: probe.current_model ?? null },
+        })),
+      )
+      .catch((e) => setProbes((prev) => ({ ...prev, [id]: { status: "error", message: String(e) } })));
+  }, [isExternal, activeAgent?.id, probeProject]);
 
   const configuredKey = Object.keys(keyStatus)
     .filter((id) => keyStatus[id])
@@ -390,18 +518,28 @@ export function ChatPanel({
         if (p.feature_slug) rekeyRunWorkspace(p.run_id, p.feature_slug);
       } else if (p.kind === "delta") {
         updateRunWorkspace(p.run_id, (current) => appendStreamDelta(current, p.text));
-      } else if (p.kind === "tool_start") {
+      } else if (p.kind === "tool_use") {
         updateRunWorkspace(p.run_id, (current) =>
-          appendMessage(current, { role: "system", variant: "tool", text: `${p.name}: ${p.summary}` }),
+          appendMessage(current, { role: "system", variant: "tool", text: `${p.name}: ` }),
         );
-      } else if (p.kind === "tool_end") {
+      } else if (p.kind === "tool_result") {
         updateRunWorkspace(p.run_id, (current) =>
           appendMessage(current, {
             role: "system",
-            variant: p.is_error ? "error" : "tool",
-            text: `${p.name} → ${p.preview}`,
+            variant: p.ok ? "tool" : "error",
+            text: `${p.name} → ${p.detail.length > 240 ? `${p.detail.slice(0, 240)}…` : p.detail}`,
           }),
         );
+      } else if (p.kind === "artifact_written") {
+        updateRunWorkspace(p.run_id, (current) =>
+          appendMessage(current, { role: "system", variant: "success", text: `Saved ${shortPath(p.path)}` }),
+        );
+      } else if (p.kind === "gate_blocked") {
+        updateRunWorkspace(p.run_id, (current) => ({
+          ...appendMessage(current, { role: "system", variant: "warning", text: p.reason }),
+          running: false,
+          activeRunId: null,
+        }));
       } else if (p.kind === "done") {
         const doneContext = workspaceContextForRun(p.run_id);
         updateRunWorkspace(p.run_id, (current) => ({
@@ -411,17 +549,16 @@ export function ChatPanel({
         }));
         onStepDone(doneContext, p.feature_slug);
       } else if (p.kind === "error") {
+        const cancelled = p.message === CANCELLED_MESSAGE;
         updateRunWorkspace(p.run_id, (current) => ({
-          ...appendMessage(current, { role: "system", variant: "error", text: p.message }),
+          ...appendMessage(current, {
+            role: "system",
+            variant: cancelled ? "info" : "error",
+            text: cancelled ? "Run cancelled." : p.message,
+          }),
           running: false,
           activeRunId: null,
-          failedPrompt: current.lastPrompt,
-        }));
-      } else if (p.kind === "cancelled") {
-        updateRunWorkspace(p.run_id, (current) => ({
-          ...appendMessage(current, { role: "system", variant: "info", text: "Run cancelled." }),
-          running: false,
-          activeRunId: null,
+          failedPrompt: cancelled ? null : current.lastPrompt,
         }));
       }
     });
@@ -459,7 +596,7 @@ export function ChatPanel({
     streamEndRef.current?.scrollIntoView({ behavior: "auto" });
   }, [messages.length, approvals.length]);
 
-  const answerApproval = async (id: string, decision: "allow" | "deny" | "allow-always") => {
+  const answerApproval = async (id: string, approved: boolean, optionId?: string) => {
     const req = approvals.find((a) => a.approval_id === id);
     if (key && context) {
       updateWorkspace(key, context, (current) => ({
@@ -468,7 +605,7 @@ export function ChatPanel({
       }));
     }
     try {
-      await invoke("respond_approval", { approvalId: id, decision });
+      await invoke("respond_approval", { approvalId: id, approved, optionId: optionId ?? null });
     } catch (e) {
       toast.error("Approval response failed", String(e));
       if (req?.runId) {
@@ -492,6 +629,7 @@ export function ChatPanel({
       activeRunId: runId,
       failedPrompt: null,
       lastPrompt: userInput,
+      authorTag: runAuthor,
     }));
     try {
       await invoke("run_step", {
@@ -500,8 +638,9 @@ export function ChatPanel({
           project_root: projectRoot,
           feature_slug: featureSlug,
           user_input: userInput,
+          agent_id: isAuto ? AUTO_AGENT_ID : activeAgent?.id ?? BUILTIN_AGENT_ID,
           provider_id: providerId,
-          model,
+          model: runModel,
           approval_mode: approvalMode,
           confirmed: gate?.needs_confirmation ? true : undefined,
           run_id: runId,
@@ -517,7 +656,7 @@ export function ChatPanel({
     }
   };
 
-  const ready = Boolean(projectRoot && providerHasKey);
+  const ready = Boolean(projectRoot && (isAuto || (isExternal ? probe?.status === "ok" : providerHasKey)));
   const gateBlocked = gate != null && !gate.allowed;
   const target = blockedTarget(stepGates[step]?.reason ?? gate?.reason);
 
@@ -570,6 +709,25 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providerId, modelOptions, keyStatus, liveModels, vendorConfigs]);
 
+  const agentOptions: SelectOption[] = [
+    ...agents.map((a) => ({
+      value: a.id,
+      label: shortAgentName(a),
+      sub: a.kind === "builtin" ? "In-process · uses your API keys" : `ACP · ${a.command ?? a.id}`,
+      dot: "ok" as const,
+    })),
+    ...(hasRoleProfiles
+      ? [{ value: AUTO_AGENT_ID, label: "Auto", sub: "Role profiles pick the agent per step", dot: "ok" as const }]
+      : []),
+  ];
+  const externalModelOptions: SelectOption[] =
+    probe?.status === "ok"
+      ? probe.models.map((m) => ({ value: m.value, label: m.name, sub: m.value === m.name ? undefined : m.value }))
+      : [];
+  const runAuthor = isExternal && activeAgent
+    ? { name: shortAgentName(activeAgent), detail: externalModel || "default model" }
+    : { name: "Super Agent", detail: `${providerName(providerId)} · ${model}` };
+
   const approvalOptions: SelectOption[] = [
     { value: "ask", label: "Ask shell", sub: "Confirm shell & out-of-scope writes" },
     { value: "auto-edit", label: "Auto edit", sub: "Auto file edits; confirm shell" },
@@ -584,7 +742,7 @@ export function ChatPanel({
   const blocks = groupMessages(messages);
   const StepIcon = STEP_ICONS[step];
   const stepLabel = STEPS.find((s) => s.id === step)?.label ?? step;
-  const agentName = "Super Agent";
+  const agentName = isAuto ? "Auto" : activeAgent ? shortAgentName(activeAgent) : "Super Agent";
   const canSend = ready && !!input.trim() && !gateBlocked && !anyRunning;
 
   return (
@@ -660,8 +818,8 @@ export function ChatPanel({
                       <span className="sa-avatar">
                         <Sparkles size={12.5} strokeWidth={2} />
                       </span>
-                      <strong>{agentName}</strong>
-                      <span className="sa-muted">{providerName(providerId)} · {model}</span>
+                      <strong>{m.author?.name ?? agentName}</strong>
+                      <span className="sa-muted">{m.author?.detail ?? `${providerName(providerId)} · ${model}`}</span>
                     </div>
                     <SimpleMarkdown>{m.text}</SimpleMarkdown>
                   </div>
@@ -740,27 +898,70 @@ export function ChatPanel({
                     ? `Ask ${agentName} to work on ${stepLabel.toLowerCase()}…`
                     : !projectRoot
                       ? "Open a project to begin"
-                      : `Connect ${PROVIDER_LABELS[providerId] ?? providerId} to run agents`
+                      : isExternal
+                        ? probe?.status === "error"
+                          ? `${agentName} could not start: ${probe.message}`
+                          : `Connecting to ${agentName}…`
+                        : `Connect ${PROVIDER_LABELS[providerId] ?? providerId} to run agents`
               }
             />
             <div className="sa-composer-bar">
               <div className="sa-composer-tools">
-                <CustomSelect
-                  ariaLabel="Model"
-                  compact
-                  ghost
-                  dropUp
-                  hasSearch
-                  title={`${providerName(providerId)} · ${model}`}
-                  value={`${providerId}::${model}`}
-                  options={modelChoices}
-                  onChange={(next) => {
-                    const at = next.indexOf("::");
-                    if (at < 0) return;
-                    setProviderId(next.slice(0, at));
-                    setModel(next.slice(at + 2));
-                  }}
-                />
+                {agents.length > 1 && (
+                  <CustomSelect
+                    ariaLabel="ACP agent"
+                    compact
+                    ghost
+                    dropUp
+                    icon={<Bot size={14} />}
+                    title={running ? "Stop the run before switching agent" : `Agent · ${agentName}`}
+                    value={agentId}
+                    options={agentOptions}
+                    disabled={running || anyRunning}
+                    onChange={setAgentId}
+                  />
+                )}
+                {isExternal && activeAgent ? (
+                  <CustomSelect
+                    ariaLabel="Model"
+                    compact
+                    ghost
+                    dropUp
+                    hasSearch
+                    title={
+                      probe?.status === "error"
+                        ? probe.message
+                        : probe?.status === "ok"
+                          ? `${agentName} · ${externalModel || "default model"}`
+                          : `Reading models from ${agentName}…`
+                    }
+                    value={externalModel}
+                    options={
+                      externalModelOptions.length > 0
+                        ? externalModelOptions
+                        : [{ value: "", label: probe?.status === "error" ? "Unavailable" : probe?.status === "ok" ? "Agent default" : "Loading models…" }]
+                    }
+                    disabled={probe?.status !== "ok" || externalModelOptions.length === 0 || running}
+                    onChange={(next) => setAgentModels((prev) => ({ ...prev, [activeAgent.id]: next }))}
+                  />
+                ) : (
+                  <CustomSelect
+                    ariaLabel="Model"
+                    compact
+                    ghost
+                    dropUp
+                    hasSearch
+                    title={`${providerName(providerId)} · ${model}`}
+                    value={`${providerId}::${model}`}
+                    options={modelChoices}
+                    onChange={(next) => {
+                      const at = next.indexOf("::");
+                      if (at < 0) return;
+                      setProviderId(next.slice(0, at));
+                      setModel(next.slice(at + 2));
+                    }}
+                  />
+                )}
                 <CustomSelect
                   ariaLabel="Approval mode"
                   compact

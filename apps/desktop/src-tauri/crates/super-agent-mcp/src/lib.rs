@@ -133,4 +133,46 @@ mod tests {
         assert!(!is_write_tool("list_issues"));
         assert!(!is_write_tool("lsp_references"));
     }
+
+    #[tokio::test]
+    async fn loopback_mcp_handles_notifications_ping_and_plain_string_results() {
+        struct Text;
+        #[async_trait]
+        impl McpToolHandler for Text {
+            fn list_tools(&self) -> Vec<McpToolInfo> {
+                vec![]
+            }
+            async fn call_tool(&self, _: &str, _: Value) -> Result<Value, String> {
+                Ok(Value::String("plain text".into()))
+            }
+        }
+        let srv = LoopbackMcpServer::start(Arc::new(Text)).await.unwrap();
+        let client = reqwest::Client::new();
+        let note = client
+            .post(srv.endpoint_url())
+            .bearer_auth(&srv.token)
+            .json(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(note.status(), 202);
+        assert!(note.text().await.unwrap().is_empty());
+
+        let ping: Value = client
+            .post(srv.endpoint_url())
+            .bearer_auth(&srv.token)
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(ping["result"], json!({}));
+
+        let call: Value = client
+            .post(srv.endpoint_url())
+            .bearer_auth(&srv.token)
+            .json(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "x"}}))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(call["result"]["content"][0]["text"], "plain text");
+
+        let get = client.get(srv.endpoint_url()).bearer_auth(&srv.token).send().await.unwrap();
+        assert_eq!(get.status(), 405);
+    }
 }

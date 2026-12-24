@@ -281,15 +281,50 @@ pub fn config_path() -> PathBuf {
     base.join("super-agent").join("agents.yaml")
 }
 
-pub fn is_command_on_path(cmd: &str) -> bool {
-    let path_var = std::env::var_os("PATH").unwrap_or_default();
-    for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(cmd);
-        if candidate.is_file() {
-            return true;
+/// Directories where agent CLIs are commonly installed. A GUI-launched app inherits a minimal
+/// PATH, so these are searched in addition to it.
+fn extra_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        for rel in [".opencode/bin", ".local/bin", ".cargo/bin", ".bun/bin", ".volta/bin", ".npm-global/bin"] {
+            dirs.push(home.join(rel));
         }
     }
-    false
+    for abs in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        dirs.push(PathBuf::from(abs));
+    }
+    dirs
+}
+
+/// PATH for spawned agents: the inherited one plus the well-known install dirs.
+pub fn augmented_path() -> std::ffi::OsString {
+    let mut parts: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    for d in extra_bin_dirs() {
+        if !parts.contains(&d) {
+            parts.push(d);
+        }
+    }
+    std::env::join_paths(parts).unwrap_or_default()
+}
+
+/// Resolve a bare command name to an absolute path using [`augmented_path`]; paths pass through.
+pub fn resolve_command(cmd: &str) -> PathBuf {
+    if cmd.contains('/') {
+        return PathBuf::from(cmd);
+    }
+    for dir in std::env::split_paths(&augmented_path()) {
+        let candidate = dir.join(cmd);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(cmd)
+}
+
+pub fn is_command_on_path(cmd: &str) -> bool {
+    resolve_command(cmd).is_file()
 }
 
 impl AgentsConfig {

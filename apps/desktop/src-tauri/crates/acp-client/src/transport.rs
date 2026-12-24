@@ -32,6 +32,8 @@ pub enum AcpError {
     Protocol(String),
     #[error("acp command timed out")]
     Timeout,
+    #[error("cancelled")]
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +47,28 @@ pub struct HandshakeResult {
 pub struct TurnOutcome {
     pub final_text: String,
     pub guard_report: GuardReport,
+}
+
+/// `Standard` turns are never reverted, so skip hashing the whole tree for them.
+pub(crate) fn capture_if_enforced(
+    root: &Path,
+    policy: &WritePolicy,
+) -> std::io::Result<Option<BaselineSnapshot>> {
+    if matches!(policy, WritePolicy::Standard) {
+        Ok(None)
+    } else {
+        BaselineSnapshot::capture(root).map(Some)
+    }
+}
+
+pub(crate) fn enforce_if_captured(
+    snapshot: Option<BaselineSnapshot>,
+    policy: &WritePolicy,
+) -> std::io::Result<GuardReport> {
+    match snapshot {
+        Some(s) => s.enforce(policy),
+        None => Ok(GuardReport::default()),
+    }
 }
 
 /// Run one turn through the Built-in ACP Adapter with Strict Host Guard enforcement.
@@ -62,7 +86,7 @@ where
     E: ToolExecutor + ?Sized,
     F: FnMut(SessionUpdate) + Send,
 {
-    let snapshot = BaselineSnapshot::capture(project_root)?;
+    let snapshot = capture_if_enforced(project_root, write_policy)?;
     let mut call_seq: u64 = 0;
 
     let (final_text, _messages) = agent_loop::run(
@@ -84,6 +108,7 @@ where
                 on_update(SessionUpdate::ToolCallUpdate {
                     id: format!("builtin-call-{call_seq}"),
                     name,
+                    detail: String::new(),
                     is_error,
                 });
             }
@@ -99,7 +124,7 @@ where
     )
     .await?;
 
-    let guard_report = snapshot.enforce(write_policy)?;
+    let guard_report = enforce_if_captured(snapshot, write_policy)?;
     Ok(TurnOutcome {
         final_text,
         guard_report,

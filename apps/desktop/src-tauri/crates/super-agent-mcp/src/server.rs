@@ -142,6 +142,15 @@ async fn handle_http_connection(
         }
     }
 
+    if path == "/mcp" && method != "POST" {
+        // Streamable HTTP clients may probe with GET for an SSE stream; we only serve POST.
+        return write_http_response(
+            &mut write_half,
+            "405 Method Not Allowed",
+            &json!({"error": "use POST"}).to_string(),
+        )
+        .await;
+    }
     if method != "POST" || path != "/mcp" {
         return write_http_response(
             &mut write_half,
@@ -179,7 +188,13 @@ async fn handle_http_connection(
     let rpc_method = req.get("method").and_then(Value::as_str).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or(Value::Null);
 
+    // JSON-RPC notifications (no id, e.g. `notifications/initialized`) get 202 Accepted and no body.
+    if req.get("id").is_none() {
+        return write_http_response(&mut write_half, "202 Accepted", "").await;
+    }
+
     let resp = match rpc_method {
+        "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
         "initialize" => json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -215,7 +230,11 @@ async fn handle_http_connection(
                     "jsonrpc": "2.0",
                     "id": id,
                     "result": {
-                        "content": [{ "type": "text", "text": val.to_string() }],
+                        // Plain strings go through verbatim; anything else is serialized JSON.
+                        "content": [{ "type": "text", "text": match &val {
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        } }],
                         "isError": false
                     }
                 }),

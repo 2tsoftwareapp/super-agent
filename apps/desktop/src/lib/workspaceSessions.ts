@@ -2,14 +2,24 @@ import type { StepId } from "../types";
 
 export type Msg =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string }
+  | { role: "assistant"; text: string; author?: MsgAuthor }
   | { role: "system"; variant: "info" | "success" | "error" | "warning" | "tool"; text: string };
+
+/** Which agent/model produced an assistant message, captured when the run started. */
+export interface MsgAuthor {
+  name: string;
+  detail: string;
+}
 
 export interface ApprovalReq {
   approval_id: string;
   tool: string;
   detail: string;
   preview: string | null;
+  /** Choices offered by an external ACP agent (empty for built-in tool approvals). */
+  options?: { option_id: string; name: string; kind: string }[];
+  /** The agent asked a question instead of a yes/no. */
+  chooser?: boolean;
   step: StepId;
   projectRoot: string;
   featureSlug: string | null;
@@ -31,6 +41,8 @@ export interface WorkspaceState extends WorkspaceContext {
   activeRunId: string | null;
   failedPrompt: string | null;
   lastPrompt: string | null;
+  /** Author stamped onto assistant messages streamed by the current run. */
+  authorTag?: MsgAuthor;
 }
 
 export type WorkspaceMap = Record<string, WorkspaceState>;
@@ -79,7 +91,7 @@ export function appendStreamDelta(workspace: WorkspaceState, text: string): Work
   if (last?.role === "assistant") {
     messages[messages.length - 1] = { ...last, text: last.text + text };
   } else {
-    messages.push({ role: "assistant", text });
+    messages.push({ role: "assistant", text, author: workspace.authorTag });
   }
   return { ...workspace, messages };
 }

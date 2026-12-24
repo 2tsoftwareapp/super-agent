@@ -87,7 +87,15 @@ pub enum StepStreamPayload {
 /// the oneshot until the UI calls respond_approval.
 #[derive(Default)]
 pub struct ApprovalRegistry {
-    pub pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
+    pub pending: Mutex<HashMap<String, oneshot::Sender<ApprovalAnswer>>>,
+}
+
+/// The user's answer to an approval request. `option_id` is set when the user picked one of the
+/// options an external ACP agent offered (e.g. "always allow", or one answer of a question).
+#[derive(Debug, Clone, Default)]
+pub struct ApprovalAnswer {
+    pub approved: bool,
+    pub option_id: Option<String>,
 }
 
 /// Token for the currently-running step, if any. One run at a time —
@@ -123,6 +131,7 @@ pub fn respond_approval(
     registry: tauri::State<'_, ApprovalRegistry>,
     approval_id: String,
     approved: bool,
+    option_id: Option<String>,
 ) -> Result<(), String> {
     let tx = registry
         .pending
@@ -130,7 +139,9 @@ pub fn respond_approval(
         .map_err(|e| e.to_string())?
         .remove(&approval_id);
     match tx {
-        Some(tx) => tx.send(approved).map_err(|_| "loop already gone".to_string()),
+        Some(tx) => tx
+            .send(ApprovalAnswer { approved, option_id })
+            .map_err(|_| "loop already gone".to_string()),
         None => Err(format!("no pending approval: {approval_id}")),
     }
 }
@@ -145,7 +156,21 @@ pub enum ApprovalRequestPayload {
         /// Content preview for write_file (first 2000 chars) so reviewers
         /// never approve blind. None for other tools.
         preview: Option<String>,
+        /// Choices offered by an external ACP agent. Empty for built-in tool approvals.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<ApprovalOption>,
+        /// The agent is asking a question rather than a yes/no: never auto-approved.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        chooser: bool,
     },
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct ApprovalOption {
+    pub option_id: String,
+    pub name: String,
+    /// `allow_once` | `allow_always` | `reject_once` | `reject_always`
+    pub kind: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,6 +182,10 @@ pub struct RunStepInput {
     pub user_input: String,
     pub provider_id: String,
     pub model: String,
+    /// ACP agent id from `agents.yaml` (`builtin`, `opencode`, ...). Defaults to `builtin`.
+    /// For external agents `model` is the agent-native model id (e.g. `openai/gpt-5.2`).
+    #[serde(default)]
+    pub agent_id: Option<String>,
     /// "ask" | "auto-edit" | "full-auto"; defaults to ask.
     pub approval_mode: Option<String>,
     pub confirmed: Option<bool>,
@@ -749,6 +778,156 @@ async fn execute_memory_tool(
     }
 }
 
+/// Bridges an external ACP agent's `session/request_permission` to the desktop approval dialog.
+struct TauriPermissions<'a> {
+    app: &'a AppHandle,
+    registry: &'a ApprovalRegistry,
+    project_root: &'a Path,
+    run_id: Option<String>,
+    mode: executor::ApprovalMode,
+}
+
+#[async_trait::async_trait]
+impl acp_client::PermissionHandler for TauriPermissions<'_> {
+    async fn decide(&self, request: &acp_client::PermissionRequest) -> acp_client::PermissionChoice {
+        use acp_client::PermissionChoice::{Behavior, Option as Picked};
+        use acp_client::PermissionOutcome::{AllowOnce, Cancelled, RejectOnce};
+        let chooser = request.is_chooser();
+        // Full-auto approves plain allow/deny prompts, but a question must reach a human.
+        let choice = if self.mode == executor::ApprovalMode::FullAuto && !chooser {
+            Behavior(AllowOnce)
+        } else {
+            let approval_id = uuid_simple();
+            let (tx, rx) = oneshot::channel::<ApprovalAnswer>();
+            match self.registry.pending.lock() {
+                Ok(mut pending) => {
+                    pending.insert(approval_id.clone(), tx);
+                }
+                Err(_) => return Behavior(Cancelled),
+            }
+            let _ = self.app.emit(
+                "approval-request",
+                payload_with_run_id(
+                    ApprovalRequestPayload::Request {
+                        approval_id: approval_id.clone(),
+                        tool: request.tool_name.clone(),
+                        detail: request.detail.clone(),
+                        preview: None,
+                        options: request
+                            .options
+                            .iter()
+                            .map(|o| ApprovalOption {
+                                option_id: o.option_id.clone(),
+                                name: o.name.clone(),
+                                kind: o.kind.clone(),
+                            })
+                            .collect(),
+                        chooser,
+                    },
+                    &self.run_id,
+                ),
+            );
+            let answer = tokio::time::timeout(std::time::Duration::from_secs(600), rx).await;
+            if let Ok(mut pending) = self.registry.pending.lock() {
+                pending.remove(&approval_id);
+            }
+            match answer {
+                Ok(Ok(a)) => match a.option_id {
+                    Some(id) => Picked(id),
+                    None if a.approved => Behavior(AllowOnce),
+                    None => Behavior(RejectOnce),
+                },
+                _ => Behavior(RejectOnce),
+            }
+        };
+        let approved = match &choice {
+            Behavior(o) => matches!(o, AllowOnce | acp_client::PermissionOutcome::AllowAlways),
+            Picked(id) => request.options.iter().any(|o| &o.option_id == id && o.is_allow()),
+        };
+        executor::audit_append(self.project_root, &request.tool_name, &request.detail, approved);
+        choice
+    }
+}
+
+/// Tools of this app (memory, code search, LSP) exposed to external ACP agents over a loopback
+/// MCP server that lives exactly as long as one run and is bound to that run's project.
+struct RunMcpTools {
+    memory: std::sync::Arc<memory_bridge::MemoryBridge>,
+    lsp: std::sync::Arc<lsp::LspManager>,
+    project_root: PathBuf,
+    project_key: String,
+    data_dir: PathBuf,
+    embedding: Option<providers::embeddings::EmbeddingConfig>,
+}
+
+#[async_trait::async_trait]
+impl super_agent_mcp::McpToolHandler for RunMcpTools {
+    fn list_tools(&self) -> Vec<super_agent_mcp::McpToolInfo> {
+        memory_tool_defs()
+            .into_iter()
+            .map(|t| super_agent_mcp::McpToolInfo {
+                name: t.name,
+                description: t.description,
+                input_schema: t.input_schema,
+            })
+            .collect()
+    }
+
+    async fn call_tool(&self, name: &str, arguments: serde_json::Value) -> Result<serde_json::Value, String> {
+        let call = providers::ToolCall {
+            id: "mcp".into(),
+            name: name.to_string(),
+            input: arguments,
+        };
+        let result = match name {
+            "memory_search" | "memory_write_page" => {
+                execute_memory_tool(&self.memory, &self.project_key, &call).await
+            }
+            "goto_definition" | "find_references" | "document_symbols" => {
+                execute_lsp_tool(&self.lsp, &self.project_root, &call).await
+            }
+            "code_search" => {
+                execute_code_search_tool(&self.data_dir, &self.project_root, &call, self.embedding.as_ref()).await
+            }
+            other => return Err(format!("unknown tool `{other}`")),
+        };
+        if result.is_error {
+            Err(result.content)
+        } else {
+            Ok(serde_json::Value::String(result.content))
+        }
+    }
+}
+
+/// Endpoint of the loopback MCP server of the run in progress, for `get_mcp_status`.
+static ACTIVE_MCP: Mutex<Option<super_agent_mcp::BuiltinMcpStatus>> = Mutex::new(None);
+
+/// Spawn an ACP agent just long enough to read which models/modes it offers.
+#[tauri::command]
+pub async fn probe_acp_agent(
+    agent_id: String,
+    project_root: String,
+) -> Result<acp_client::AgentProbe, String> {
+    let cfg = acp_client::AgentsConfig::load();
+    let agent = cfg
+        .agents
+        .iter()
+        .find(|a| a.id == agent_id)
+        .ok_or_else(|| format!("unknown agent `{agent_id}`"))?;
+    let command = match (&agent.kind, &agent.command) {
+        (acp_client::AgentKind::ExternalStdio, Some(cmd)) => cmd.clone(),
+        _ => return Err("only external ACP agents can be probed".into()),
+    };
+    if !agent.detected {
+        return Err(format!("`{command}` was not found on this machine"));
+    }
+    let cwd = PathBuf::from(&project_root);
+    let cwd = if cwd.is_dir() { cwd } else { std::env::temp_dir() };
+    acp_client::probe_external_agent(&command, &agent.args, &cwd)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn run_step(
     app: AppHandle,
@@ -890,7 +1069,6 @@ pub async fn run_step(
         }
     }
 
-    let provider = make_provider(&input.provider_id)?;
     let mode = match input.approval_mode.as_deref() {
         Some("full-auto") => executor::ApprovalMode::FullAuto,
         Some("auto-edit") => executor::ApprovalMode::AutoEdit,
@@ -936,7 +1114,7 @@ pub async fn run_step(
             let detail = summarize_tool_call(call);
             let approved = if executor::tool_requires_approval(&call.name, self.mode) {
                 let approval_id = uuid_simple();
-                let (tx, rx) = oneshot::channel::<bool>();
+                let (tx, rx) = oneshot::channel::<ApprovalAnswer>();
                 match self.registry.pending.lock() {
                     Ok(mut pending) => {
                         pending.insert(approval_id.clone(), tx);
@@ -965,12 +1143,14 @@ pub async fn run_step(
                             tool: call.name.clone(),
                             detail: detail.clone(),
                             preview,
+                            options: Vec::new(),
+                            chooser: false,
                         },
                         &self.run_id,
                     ),
                 );
                 match tokio::time::timeout(std::time::Duration::from_secs(600), rx).await {
-                    Ok(Ok(v)) => v,
+                    Ok(Ok(answer)) => answer.approved,
                     _ => false,
                 }
             } else {
@@ -1074,31 +1254,176 @@ pub async fn run_step(
         max_iterations: if is_implement { 40 } else { 15 },
     };
 
-    let emit_ref = &emit;
-    let run_result = agent_loop::run(
-        provider.as_ref(),
-        &loop_config,
-        user_msg,
-        &tauri_executor,
-        |ev| match ev {
-            agent_loop::LoopEvent::Delta(text) => emit_ref(StepStreamPayload::Delta { text }),
-            agent_loop::LoopEvent::ToolUse { name } => emit_ref(StepStreamPayload::ToolUse { name }),
-            agent_loop::LoopEvent::ToolFinished { .. } => {}
-            agent_loop::LoopEvent::Usage { .. } => {}
-        },
-        cancel_token,
-    )
-    .await;
+    // Every run goes through the ACP host. Artifact steps may only touch the audit trail; implement
+    // may edit freely. Agents run their own tools, so the Strict Host Guard reverts anything else.
+    let write_policy = if is_implement {
+        acp_client::WritePolicy::Standard
+    } else {
+        acp_client::WritePolicy::ScopedWrite {
+            allowed_globs: vec![".speckit-desktop/**".into()],
+        }
+    };
+    let agents_cfg = acp_client::AgentsConfig::load();
+    let requested_agent = input
+        .agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or("builtin");
+    // "auto": repo workflows speak in abstract roles; this machine's role profile decides the agent.
+    let (agent_id, profile_model) = if requested_agent == "auto" {
+        let role = if is_implement { "coder" } else { "reasoning" };
+        match agents_cfg.profiles.get(role) {
+            Some(target) => (target.agent_id.clone(), target.model.clone()),
+            None => ("builtin".to_string(), None),
+        }
+    } else {
+        (requested_agent.to_string(), None)
+    };
+    let Some(agent) = agents_cfg.agents.iter().find(|a| a.id == agent_id).cloned() else {
+        emit(StepStreamPayload::Error {
+            message: format!("unknown ACP agent `{agent_id}` — check Settings → Agents"),
+        });
+        return Ok(());
+    };
 
-    let final_text = match run_result {
-        Ok((text, _transcript)) => text,
-        Err(agent_loop::LoopError::StreamInterrupted) => {
+    let emit_ref = &emit;
+    let forward = |update: acp_client::SessionUpdate, relay_tool_results: bool| match update {
+        acp_client::SessionUpdate::AgentMessageChunk { text } => {
+            emit_ref(StepStreamPayload::Delta { text })
+        }
+        acp_client::SessionUpdate::ToolCall { name, .. } => {
+            emit_ref(StepStreamPayload::ToolUse { name })
+        }
+        // The built-in executor already reports tool results itself; external agents only report via ACP.
+        acp_client::SessionUpdate::ToolCallUpdate { name, detail, is_error, .. } if relay_tool_results => {
+            emit_ref(StepStreamPayload::ToolResult { name, ok: !is_error, detail })
+        }
+        _ => {}
+    };
+
+    let turn_result = match agent.kind {
+        acp_client::AgentKind::Builtin => {
+            let provider = make_provider(&input.provider_id)?;
+            acp_client::run_builtin_turn(
+                &project_root,
+                &write_policy,
+                provider.as_ref(),
+                &loop_config,
+                user_msg,
+                &tauri_executor,
+                |u| forward(u, false),
+                cancel_token,
+            )
+            .await
+        }
+        acp_client::AgentKind::ExternalStdio => {
+            let Some(command) = agent.command.clone() else {
+                emit(StepStreamPayload::Error {
+                    message: format!("ACP agent `{}` has no command configured", agent.display),
+                });
+                return Ok(());
+            };
+            if !agent.detected {
+                emit(StepStreamPayload::Error {
+                    message: format!("ACP agent `{}` is not installed (`{command}` not found)", agent.display),
+                });
+                return Ok(());
+            }
+            // ACP has no system-prompt channel: the step template and the user message travel together.
+            let contract = if is_implement {
+                ""
+            } else {
+                "\n\nYou are in a read-only planning turn: do NOT edit or create files yourself. Your FINAL message must be the complete artifact document itself (markdown only); the host writes it to disk."
+            };
+            let prompt = format!("{}{contract}\n\n---\n\n{user_msg}", loop_config.system);
+            // Under "auto" the role profile's model wins; otherwise the composer's pick.
+            let model = profile_model
+                .as_deref()
+                .or(Some(input.model.as_str()))
+                .filter(|m| !m.trim().is_empty());
+            let permissions = TauriPermissions {
+                app: &app,
+                registry: &registry,
+                project_root: &project_root,
+                run_id: run_id.clone(),
+                mode,
+            };
+            // Share this app's memory / code search / LSP with the agent over a per-run loopback MCP
+            // server. The agent only receives it if it advertises HTTP MCP support.
+            let mcp_server = super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(RunMcpTools {
+                memory: memory.inner().clone(),
+                lsp: lsp_manager.inner().clone(),
+                project_root: project_root.clone(),
+                project_key: project_key.clone(),
+                data_dir: search_data_dir.clone(),
+                embedding: embedding_config.clone(),
+            }))
+            .await
+            .ok();
+            let mcp_specs: Vec<acp_client::McpServerSpec> = mcp_server
+                .iter()
+                .map(|srv| {
+                    acp_client::McpServerSpec::http(
+                        "super-agent",
+                        srv.endpoint_url(),
+                        vec![("Authorization".into(), format!("Bearer {}", srv.token))],
+                    )
+                })
+                .collect();
+            if let Some(srv) = &mcp_server {
+                if let Ok(mut active) = ACTIVE_MCP.lock() {
+                    *active = Some(srv.status());
+                }
+            }
+            let result = acp_client::run_external_turn(
+                acp_client::ExternalTurn {
+                    command: &command,
+                    args: &agent.args,
+                    project_root: &project_root,
+                    model,
+                    mode: Some(if is_implement { "build" } else { "plan" }),
+                    write_policy: &write_policy,
+                    mcp_servers: &mcp_specs,
+                },
+                prompt,
+                &permissions,
+                |u| forward(u, true),
+                cancel_token,
+            )
+            .await;
+            if let Ok(mut active) = ACTIVE_MCP.lock() {
+                *active = None;
+            }
+            drop(mcp_server);
+            result
+        }
+    };
+
+    let final_text = match turn_result {
+        Ok(outcome) => {
+            for v in &outcome.guard_report.violations {
+                emit(StepStreamPayload::ToolResult {
+                    name: "host-guard".into(),
+                    ok: false,
+                    detail: format!(
+                        "{} `{}` — {}",
+                        if v.reverted { "reverted" } else { "could not revert" },
+                        v.rel_path,
+                        v.reason
+                    ),
+                });
+            }
+            outcome.final_text
+        }
+        Err(acp_client::AcpError::Loop(agent_loop::LoopError::StreamInterrupted)) => {
             emit(StepStreamPayload::Error {
                 message: "stream interrupted — artifact NOT written to avoid truncation".into(),
             });
             return Ok(());
         }
-        Err(agent_loop::LoopError::Cancelled) => {
+        Err(acp_client::AcpError::Loop(agent_loop::LoopError::Cancelled))
+        | Err(acp_client::AcpError::Cancelled) => {
             emit(StepStreamPayload::Error {
                 message: "cancelled by user".into(),
             });
@@ -1106,7 +1431,7 @@ pub async fn run_step(
         }
         Err(e) => {
             emit(StepStreamPayload::Error {
-                message: e.to_string(),
+                message: format!("{}: {e}", agent.display),
             });
             return Ok(());
         }
@@ -1534,18 +1859,21 @@ pub fn list_workflows(project_root: Option<String>) -> Vec<workflow_engine::Work
     workflow_engine::WorkflowRegistry::load(root.as_deref()).list()
 }
 
+/// The loopback MCP server is per run (bound to that run's project), so it only exists while an
+/// external ACP agent is working; report that honestly instead of a fake endpoint.
 #[tauri::command]
 pub fn get_mcp_status() -> super_agent_mcp::BuiltinMcpStatus {
+    if let Some(active) = ACTIVE_MCP.lock().ok().and_then(|g| g.clone()) {
+        return active;
+    }
     super_agent_mcp::BuiltinMcpStatus {
-        running: true,
-        endpoint: "http://127.0.0.1:<ephemeral>/mcp".into(),
-        transport: "Loopback Streamable HTTP + stdio shim".into(),
+        running: false,
+        endpoint: "starts with each external ACP agent run".into(),
+        transport: "Loopback Streamable HTTP (bearer token, per run)".into(),
         tool_groups: vec![
-            "lsp".into(),
-            "code_search".into(),
             "memory".into(),
-            "speckit".into(),
-            "forge".into(),
+            "code_search".into(),
+            "lsp".into(),
         ],
     }
 }

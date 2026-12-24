@@ -18,6 +18,10 @@ agent-loop = { path = "../agent-loop" }
 providers = { path = "../providers" }
 executor = { path = "../executor" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = "3"
+super-agent-mcp = { path = "../super-agent-mcp" }
 futures-util = "0.3"

@@ -87,7 +87,7 @@ const chatPanelSource = readFileSync(new URL("../src/components/ChatPanel.tsx", 
 const artifactPanelSource = readFileSync(new URL("../src/components/ArtifactPanel.tsx", import.meta.url), "utf8");
 
 {
-  assert.match(chatPanelSource, /^\s+model,$/m, "the selected model is sent to the backend");
+  assert.match(chatPanelSource, /^\s+model: runModel,$/m, "the selected model (built-in or agent-native) is sent to the backend");
   assert.match(chatPanelSource, /description: "custom"/, "a persisted custom model stays visible in the selector options");
   assert.match(chatPanelSource, /hasSearch/, "the model selector offers search like the other chat selectors");
   assert.doesNotMatch(chatPanelSource, /Typeahead/, "the model picker uses the same Selector control as the other chat selects");
@@ -262,7 +262,18 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(inspectorSource, /write_team_handoff/, "WorkInspector Checks tab writes file-per-item handoff");
   assert.match(sidebarSource, /Recent handoffs/, "Sidebar displays recent teammate handoffs");
   assert.doesNotMatch(sidebarSource, /SuperAgentLogo/, "Sidebar does not use a separate logo component");
-  assert.doesNotMatch(chatPanelSource, /ACP Agent/, "ChatPanel must not offer an agent picker that run_step ignores");
+  // The agent picker is only honest if the choice reaches the backend and runs through the ACP host.
+  assert.match(chatPanelSource, /ariaLabel="ACP agent"/, "ChatPanel offers an ACP agent picker");
+  assert.match(chatPanelSource, /agent_id: isAuto \? AUTO_AGENT_ID : activeAgent\?\.id/, "ChatPanel sends the chosen agent to run_step");
+  assert.match(commandsSource, /pub agent_id: Option<String>/, "RunStepInput accepts agent_id");
+  assert.match(commandsSource, /acp_client::run_external_turn\(/, "run_step drives external ACP agents through the ACP host");
+  assert.match(commandsSource, /acp_client::run_builtin_turn\(/, "built-in runs go through the ACP host too (Strict Host Guard)");
+  assert.doesNotMatch(commandsSource, /agent_loop::run\(/, "run_step must not bypass the ACP host with a direct agent_loop::run");
+  assert.match(commandsSource, /pub option_id: Option<String>|option_id: Option<String>,/, "respond_approval carries the agent's chosen option id");
+  assert.match(chatPanelSource, /respond_approval", \{ approvalId: id, approved, optionId/, "ChatPanel answers approvals with approved + optionId");
+  assert.match(commandsSource, /LoopbackMcpServer::start\(/, "external runs start the per-run loopback MCP server");
+  assert.match(commandsSource, /mcp_servers: &mcp_specs/, "MCP server specs reach the ACP host");
+  assert.match(chatPanelSource, /kind: "tool_use"[\s\S]*kind: "tool_result"/, "ChatPanel handles the tool events the backend actually emits");
   assert.match(paletteSource, /ArrowDown/, "CommandPalette supports keyboard arrow navigation");
   assert.match(readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8"), /Re-run ACP Review/, "ReviewsView supports Re-run ACP Review");
   assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");
