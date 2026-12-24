@@ -111,12 +111,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--sa-accent); }
   display: flex; flex-direction: row; height: 100dvh; width: 100%;
   background: var(--sa-surface-base); color: var(--sa-ink-primary); overflow: hidden;
 }
-.sa-brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; letter-spacing: -0.015em; }
-.sa-brand-mark {
-  width: 23px; height: 23px; border-radius: 6px;
-  background: var(--sa-fill-inverse); color: var(--sa-ink-inverse);
-  display: grid; place-items: center; font-weight: 700; font-size: 11.5px; flex-shrink: 0;
-}
+.sa-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; letter-spacing: -0.015em; }
+.sa-logo { flex-shrink: 0; display: block; }
 .sa-sep-v { width: 1px; height: 16px; background: var(--sa-line-default); flex-shrink: 0; }
 .sa-status-inline { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--sa-ink-secondary); white-space: nowrap; }
 .sa-kbd {

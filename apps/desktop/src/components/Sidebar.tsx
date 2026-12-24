@@ -19,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import { getRecents, removeRecent } from "../lib/recents";
+import { Logo } from "./Logo";
 import { ResizeHandle } from "./ResizeHandle";
 import type { RepoInfo } from "../lib/repoInfo";
 import { useWorkspaces } from "../lib/workspaceStore";
@@ -220,7 +221,7 @@ export function Sidebar({
       />
       <div className="sa-sidebar-head">
         <div className="sa-brand">
-          <span className="sa-brand-mark">SA</span>
+          <Logo size={22} />
           <span>Super Agent</span>
         </div>
         <button
