@@ -180,7 +180,7 @@ export function SettingsView({
       <aside className="sa-subnav" aria-label="Settings sections">
         <div className="sa-subnav-head">
           <Text type="body" weight="semibold">Settings</Text>
-          <Text type="supporting" size="xsm" color="secondary">Local</Text>
+          <Text type="supporting" size="xsm" color="secondary">Machine-local</Text>
         </div>
         <div className="sa-subnav-group">
           <div className="sa-nav-label"><span>Runtime</span></div>

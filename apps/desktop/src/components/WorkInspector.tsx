@@ -88,14 +88,15 @@ export function WorkInspector({
             className={`sa-file-pill${tab === "diff" ? " active" : ""}`}
             onClick={() => setTab("diff")}
           >
-            Diff {parsedDiff.length > 0 ? `(${parsedDiff.length})` : ""}
+            <span>Diff</span>
+            {parsedDiff.length > 0 && <span className="sa-subnav-sub">{parsedDiff.length}</span>}
           </button>
           <button
             type="button"
             className={`sa-file-pill${tab === "checks" ? " active" : ""}`}
             onClick={() => setTab("checks")}
           >
-            Checks &amp; Handoff
+            Checks &amp; PR
           </button>
         </div>
         <IconButton

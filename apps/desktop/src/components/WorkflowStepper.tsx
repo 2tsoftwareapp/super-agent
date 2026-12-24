@@ -65,48 +65,6 @@ export function WorkflowStepper({
 
   return (
     <div className="sa-stage-bar">
-      <div className="sa-stage-top">
-        <div className="sa-stage-left">
-          {workflowOptions.length > 0 && (
-            <CustomSelect
-              ariaLabel="Active workflow"
-              compact
-              value={activeWorkflow?.id ?? workflowId}
-              options={workflowOptions}
-              onChange={(nextId) => {
-                setWorkflowId(nextId);
-                const nextWf = workflows.find((w) => w.id === nextId);
-                if (nextWf) {
-                  const firstPreset = Object.keys(nextWf.presets)[0] ?? "default";
-                  setPreset(firstPreset);
-                }
-              }}
-            />
-          )}
-          {presetKeys.length > 1 && (
-            <div className="sa-seg-control" role="tablist" aria-label="Workflow preset">
-              {presetKeys.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`sa-seg-btn${preset === p ? " active" : ""}`}
-                  onClick={() => setPreset(p)}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <span className="sa-chip">
-          <span className="sa-dot ok" />
-          <span>
-            Strict Guard · {activeSkill ? activeSkill.permission_profile : activeWfStep?.workspace ?? "scoped"}
-          </span>
-        </span>
-      </div>
-
       <div className="sa-stepper" role="tablist" aria-label="Workflow steps">
         {visibleSteps.map((st, idx) => {
           const isCurrent = st.speckit_step === activeStep;
@@ -126,6 +84,48 @@ export function WorkflowStepper({
             </span>
           );
         })}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        {workflowOptions.length > 1 && (
+          <CustomSelect
+            ariaLabel="Active workflow"
+            compact
+            value={activeWorkflow?.id ?? workflowId}
+            options={workflowOptions.map((o) => ({
+              ...o,
+              label: o.label.replace(/\s*\(.*?\)\s*/g, "").trim(),
+            }))}
+            onChange={(nextId) => {
+              setWorkflowId(nextId);
+              const nextWf = workflows.find((w) => w.id === nextId);
+              if (nextWf) {
+                const firstPreset = Object.keys(nextWf.presets)[0] ?? "default";
+                setPreset(firstPreset);
+              }
+            }}
+          />
+        )}
+        {presetKeys.length > 1 && (
+          <div className="sa-seg-control" role="tablist" aria-label="Workflow preset">
+            {presetKeys.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`sa-seg-btn${preset === p ? " active" : ""}`}
+                onClick={() => setPreset(p)}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        )}
+        <span className="sa-chip">
+          <span className="sa-dot ok" />
+          <span>
+            Strict Guard · {activeSkill ? activeSkill.permission_profile : activeWfStep?.workspace ?? "scoped"}
+          </span>
+        </span>
       </div>
     </div>
   );

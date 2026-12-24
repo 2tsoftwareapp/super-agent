@@ -874,23 +874,32 @@ export function ChatPanel({
     <VStack height="100%" width="100%" gap={0} style={{ position: "relative" }}>
       <WorkflowStepper projectRoot={projectRoot} activeStep={step} onSelectStep={onSelectStep} />
       <WorkBanners projectRoot={projectRoot} featureSlug={featureSlug} onResumeHandoff={setInput} />
-      <VStack gap={0} width="100%" style={{ borderBottom: "1px solid var(--color-border)" }}>
-        <HStack padding={2} vAlign="center" gap={2} width="100%">
-          <StepNavigator
-            step={step}
-            pipeline={pipeline}
-            projectRoot={projectRoot}
-            featureSlug={featureSlug}
-            workspaces={workspaces}
-            stepGates={stepGates}
-            onSelectStep={onSelectStep}
-          />
-          <StackItem size="fill" style={{ minWidth: 0 }}>
-            <Text type="supporting" size="xsm" color="secondary" maxLines={1}>{STEP_HINTS[step]}</Text>
-          </StackItem>
-          {featureSlug && <Badge variant="neutral" label={featureSlug} />}
-        </HStack>
-      </VStack>
+      <div
+        style={{
+          padding: "6px 18px",
+          borderBottom: "1px solid var(--sa-line-subtle)",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          fontSize: 11.5,
+          color: "var(--sa-ink-muted)",
+          minWidth: 0,
+        }}
+      >
+        <StepNavigator
+          step={step}
+          pipeline={pipeline}
+          projectRoot={projectRoot}
+          featureSlug={featureSlug}
+          workspaces={workspaces}
+          stepGates={stepGates}
+          onSelectStep={onSelectStep}
+        />
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+          {STEP_HINTS[step]}
+        </span>
+        {featureSlug && <span className="sa-chip sa-mono">{featureSlug}</span>}
+      </div>
       <div key={step} className="super-agent-step-content" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
       <ChatLayout
         density="compact"

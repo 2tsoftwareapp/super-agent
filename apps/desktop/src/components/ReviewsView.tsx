@@ -159,7 +159,9 @@ export function ReviewsView({
       <aside className="sa-subnav" aria-label="Pull Requests">
         <div className="sa-subnav-head">
           <Text type="body" weight="semibold">Reviews</Text>
-          <Button label={loading ? "..." : "Sync"} size="sm" variant="secondary" clickAction={() => void loadPrs()} />
+          <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => void loadPrs()}>
+            {loading ? "..." : "Sync"}
+          </button>
         </div>
         <div className="sa-subnav-group">
           {forge && (
@@ -215,6 +217,7 @@ export function ReviewsView({
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <Text type="body" weight="semibold">#{detail.summary.number} · {detail.summary.title}</Text>
                   <span className="sa-chip">Role: {contextualRole}</span>
+                  {contextualRole === "Reviewer" && <span className="sa-chip ok">Read-only</span>}
                 </div>
                 <div className="sa-subnav-sub">
                   @{detail.summary.author} · {detail.summary.base_ref} ← {detail.summary.head_ref}
@@ -399,7 +402,7 @@ export function ReviewsView({
               className={`sa-file-pill${inspectorTab === "checklist" ? " active" : ""}`}
               onClick={() => setInspectorTab("checklist")}
             >
-              Checklist
+              Spec &amp; Checklist {checklist.filter((c) => c.checked).length}/{checklist.length}
             </button>
           </div>
         </div>
@@ -407,32 +410,33 @@ export function ReviewsView({
           {inspectorTab === "reviewer" ? (
             <>
               <div className="sa-settings-group-head">
-                <span className="sa-setting-desc sa-mono">team-reviewer</span>
-                <span className="sa-chip">Read-only guard</span>
+                <span className="sa-setting-desc sa-mono">Skill: team-reviewer</span>
+                <span className="sa-chip ok">Read-only guard</span>
               </div>
-              <div className="sa-settings-surface">
-                <div className="sa-setting-row">
-                  <span className="sa-setting-name">Changed files</span>
+              <div>
+                <div className="sa-subnav-sub" style={{ marginBottom: 6 }}>Spec &amp; Constitution Check</div>
+                <div className="sa-kv-row">
+                  <span>Changed files</span>
                   <span className="sa-status-inline"><span className="sa-dot ok" />{parsedFiles.length} file(s)</span>
                 </div>
-                <div className="sa-setting-row">
-                  <span className="sa-setting-name">Linked Spec</span>
+                <div className="sa-kv-row">
+                  <span>Linked Spec</span>
                   <span className="sa-status-inline">
                     <span className={`sa-dot ${detail?.linked_spec ? "ok" : "warn"}`} />
                     {detail?.linked_spec ? "Aligned" : "Not linked"}
                   </span>
                 </div>
-                <div className="sa-setting-row">
-                  <span className="sa-setting-name">Pending drafts</span>
+                <div className="sa-kv-row">
+                  <span>Pending drafts</span>
                   <span className="sa-status-inline"><span className="sa-dot accent" />{drafts.length} local</span>
                 </div>
               </div>
-              <Button
-                label={runningAcpReview ? "Running ACP Review..." : "Re-run ACP Review"}
-                size="sm"
-                variant="primary"
-                isLoading={runningAcpReview}
-                clickAction={() => {
+              <button
+                type="button"
+                className="sa-btn-primary sa-btn-sm"
+                style={{ width: "100%", justifyContent: "center" }}
+                disabled={runningAcpReview}
+                onClick={() => {
                   if (!detail) return;
                   setRunningAcpReview(true);
                   const firstPath = parsedFiles[0]?.path ?? "diff";
@@ -450,7 +454,9 @@ export function ReviewsView({
                     toast.success("ACP Review Complete", "Added read-only AI draft to Pending Review Batch");
                   }, 250);
                 }}
-              />
+              >
+                {runningAcpReview ? "Running ACP Review..." : "Re-run ACP Review"}
+              </button>
               <textarea
                 className="sa-textarea"
                 value={reviewSummary}

@@ -50,12 +50,44 @@
 }
 
 .astryx-chat-composer > div {
-  --_chat-composer-padding: var(--spacing-4);
-  gap: var(--spacing-3);
+  --_chat-composer-padding: var(--spacing-3);
+  gap: var(--spacing-2);
+  background: var(--sa-surface-inset) !important;
+  border: 1px solid var(--sa-line-default) !important;
+  border-radius: 12px !important;
 }
 .astryx-chat-composer-input [contenteditable="true"],
 .astryx-chat-composer-input > div[aria-hidden="true"] {
   padding-inline: 0;
+}
+
+/* Unify Astryx surfaces inside Work view with v4 slate/light tokens & crisp 6px button radii */
+.sa-app-frame {
+  --color-background: var(--sa-surface-base);
+  --color-background-primary: var(--sa-surface-base);
+  --color-background-secondary: var(--sa-surface-base);
+  --color-background-surface: var(--sa-surface-base);
+  --color-background-elevated: var(--sa-surface-raised);
+  --color-background-muted: var(--sa-surface-raised);
+  --color-background-subtle: var(--sa-surface-raised);
+  --color-border: var(--sa-line-subtle);
+  --color-border-subtle: var(--sa-line-subtle);
+  --color-border-default: var(--sa-line-default);
+}
+.sa-shell-body > div,
+.sa-shell-body nav,
+.sa-shell-body main,
+.sa-shell-body aside {
+  background-color: var(--sa-surface-base);
+}
+.sa-app-frame button[class*="Button"],
+.sa-subnav-head button,
+.sa-settings-main button,
+.sa-review-inspector button,
+.sa-review-dock button,
+.sa-pr-head button,
+.sa-inspector-scroll button {
+  border-radius: 6px !important;
 }
 
 @keyframes super-agent-fade-slide-in {
@@ -155,13 +187,12 @@
 
 /* --- Workflow Stepper & Banners --- */
 .sa-stage-bar {
-  padding: 7px 14px; border-bottom: 1px solid var(--sa-line-subtle);
-  display: flex; flex-direction: column; gap: 6px;
+  height: 42px; padding: 0 14px; border-bottom: 1px solid var(--sa-line-subtle);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
   max-width: 100%; overflow: hidden; flex-shrink: 0;
 }
-.sa-stage-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.sa-stage-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-.sa-stepper { display: flex; align-items: center; gap: 2px; width: 100%; min-width: 0; overflow-x: auto; }
+.sa-stage-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
+.sa-stepper { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
 .sa-step-wrap { display: inline-flex; align-items: center; }
 .sa-step-arrow { color: var(--sa-line-strong); font-size: 11px; margin: 0 2px; }
 .sa-step-btn {
@@ -239,11 +270,20 @@
 .sa-dot.ok { background: var(--sa-ok); }
 .sa-dot.accent { background: var(--sa-accent); }
 .sa-dot.warn { background: var(--sa-warn); }
+.sa-dot.danger { background: var(--sa-danger); }
 .sa-chip {
   display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border-radius: 4px;
   font-size: 11px; color: var(--sa-ink-secondary); background: var(--sa-surface-raised);
   border: 1px solid var(--sa-line-subtle); white-space: nowrap;
 }
+.sa-chip.ok { color: var(--sa-ok); background: rgba(52, 211, 153, 0.11); border-color: transparent; }
+.sa-chip.accent { color: var(--sa-accent); background: rgba(124, 138, 255, 0.12); border-color: transparent; }
+.sa-chip.warn { color: var(--sa-warn); background: rgba(234, 179, 8, 0.11); border-color: transparent; }
+.sa-kv-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12px; padding: 7px 0; border-bottom: 1px solid var(--sa-line-subtle);
+}
+.sa-kv-row:last-child { border-bottom: none; }
 .sa-mono { font-family: var(--font-family-code, ui-monospace, monospace); }
 
 .sa-btn-primary, .sa-btn-secondary, .sa-btn-ghost {
@@ -259,7 +299,7 @@
 /* --- Work Inspector (3 tabs) --- */
 .sa-inspector-wrap { display: flex; flex-direction: column; height: 100%; width: 100%; }
 .sa-inspector-tabs {
-  height: 40px; padding: 0 10px; border-bottom: 1px solid var(--sa-line-subtle);
+  height: 42px; padding: 0 12px; border-bottom: 1px solid var(--sa-line-subtle);
   display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
 }
 .sa-inspector-fill { flex: 1; min-height: 0; }
@@ -414,7 +454,10 @@
 .sa-g-node.selected rect { fill: var(--sa-surface-popover); stroke: var(--sa-accent); stroke-width: 2; }
 .sa-g-node-type { fill: var(--sa-ink-secondary); font-family: var(--font-family-code, ui-monospace, monospace); font-size: 9px; }
 .sa-g-node-title { fill: var(--sa-ink-primary); font-size: 11.5px; font-weight: 600; }
-.sa-graph-zoom { position: absolute; bottom: 14px; right: 14px; display: flex; gap: 4px; }
+.sa-graph-zoom {
+  position: absolute; bottom: 14px; right: 14px; display: flex; gap: 2px; padding: 3px;
+  border-radius: 8px; background: var(--sa-surface-popover); border: 1px solid var(--sa-line-default);
+}
 .sa-code-pre {
   background: var(--sa-surface-inset); border: 1px solid var(--sa-line-subtle);
   border-radius: 10px; padding: 14px 16px; font-family: var(--font-family-code, ui-monospace, monospace);

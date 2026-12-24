@@ -205,14 +205,27 @@ function BrandHeader({ onNewWorkflow }: { onNewWorkflow?: () => void }) {
     );
   }
   return (
-    <HStack gap={2} vAlign="center" padding={3} width="100%" style={{ borderBottom: "1px solid var(--sa-line-subtle)" }}>
+    <div
+      style={{
+        height: 42,
+        padding: "0 10px 0 14px",
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        width: "100%",
+        borderBottom: "1px solid var(--sa-line-subtle)",
+        flexShrink: 0,
+      }}
+    >
       <Text type="body" weight="semibold" maxLines={1}>Work</Text>
-      <StackItem size="fill" />
+      <div style={{ flex: 1 }} />
       {onNewWorkflow && (
-        <Button label="New" size="sm" variant="primary" onClick={onNewWorkflow} />
+        <button type="button" className="sa-btn-primary sa-btn-sm" onClick={onNewWorkflow}>
+          New
+        </button>
       )}
       <SideNavCollapseButton size="sm" />
-    </HStack>
+    </div>
   );
 }
 
