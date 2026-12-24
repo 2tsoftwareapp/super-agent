@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Brain,
-  Check,
   ChevronDown,
   ChevronRight,
   Command,
   FolderGit2,
   FolderPlus,
+  X,
   GitPullRequest,
   LayoutGrid,
   Moon,
@@ -18,11 +18,13 @@ import {
   Share2,
   Sun,
 } from "lucide-react";
-import { getRecents } from "../lib/recents";
+import { getRecents, removeRecent } from "../lib/recents";
 import { ResizeHandle } from "./ResizeHandle";
 import type { RepoInfo } from "../lib/repoInfo";
 import { useWorkspaces } from "../lib/workspaceStore";
 import type { KnowledgeGraph, PipelineState, PrimaryView } from "../types";
+
+const EXPANDED_KEY = "super-agent-projects-expanded";
 
 type Feature = PipelineState["features"][number];
 
@@ -62,7 +64,7 @@ export function Sidebar({
 }: {
   projectRoot: string | null;
   repo: RepoInfo;
-  onOpenProject: (path: string) => void;
+  onOpenProject: (path: string, featureSlug?: string) => void;
   onPickProject: () => void;
   pipeline: PipelineState | null;
   activeFeature: string | null;
@@ -85,8 +87,15 @@ export function Sidebar({
 }) {
   const [handoffs, setHandoffs] = useState<Array<{ id: string; title: string; summary: string; rel_path: string }>>([]);
   const [handoffsOpen, setHandoffsOpen] = useState(false);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const switcherRef = useRef<HTMLDivElement | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [otherFeatures, setOtherFeatures] = useState<Record<string, Feature[] | "error">>({});
+  const [, bumpRecents] = useState(0);
   const workspaces = useWorkspaces();
 
   useEffect(() => {
@@ -113,21 +122,26 @@ export function Sidebar({
       .catch(() => setHandoffs([]));
   }, [projectRoot]);
 
+  const isExpanded = (path: string) => expanded[path] ?? path === projectRoot;
+  const toggleProject = (path: string) =>
+    setExpanded((prev) => {
+      const next = { ...prev, [path]: !(prev[path] ?? path === projectRoot) };
+      localStorage.setItem(EXPANDED_KEY, JSON.stringify(next));
+      return next;
+    });
+
+  // Sessions of the *other* projects are scanned lazily when their row is expanded.
+  const expandedOthers = Object.keys(expanded)
+    .filter((path) => expanded[path] && path !== projectRoot)
+    .sort()
+    .join("\n");
   useEffect(() => {
-    if (!switcherOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) setSwitcherOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSwitcherOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [switcherOpen]);
+    for (const path of expandedOthers ? expandedOthers.split("\n") : []) {
+      invoke<PipelineState>("scan_pipeline", { projectRoot: path })
+        .then((state) => setOtherFeatures((prev) => ({ ...prev, [path]: state.features })))
+        .catch(() => setOtherFeatures((prev) => ({ ...prev, [path]: "error" })));
+    }
+  }, [expandedOthers]);
 
   const features: Feature[] = pipeline?.features ?? [];
   const ThemeIcon = themeMode === "dark" ? Sun : Moon;
@@ -191,7 +205,7 @@ export function Sidebar({
     );
   }
 
-  const recents = getRecents().filter((p) => p !== projectRoot);
+  const projects = Array.from(new Set([...(projectRoot ? [projectRoot] : []), ...getRecents()]));
 
   return (
     <aside className="sa-sidebar" aria-label="Workspace navigation" style={{ width }}>
@@ -259,120 +273,130 @@ export function Sidebar({
       </nav>
 
       <div className="sa-sidebar-scroll">
-        <div className="sa-project" ref={switcherRef}>
+        <div className="sa-nav-label">
+          <span>Projects</span>
           <button
             type="button"
-            className="sa-project-btn"
-            aria-haspopup="menu"
-            aria-expanded={switcherOpen}
-            title={projectRoot ? `${repo.label}\n${projectRoot}` : "Open a project"}
-            onClick={() => setSwitcherOpen((v) => !v)}
+            className="sa-icon-btn sa-nav-label-add"
+            aria-label="Open project…"
+            title="Open project…"
+            onClick={onPickProject}
           >
-            <FolderGit2 size={16} strokeWidth={1.75} />
-            <span className="sa-project-name">{projectRoot ? repo.forge?.repo || repo.label : "No project open"}</span>
-            <ChevronDown size={15} className="sa-project-chev" />
+            <FolderPlus size={16} strokeWidth={1.75} />
           </button>
-          {switcherOpen && (
-            <div className="sa-project-menu" role="menu">
-              {repo.forge && repo.forge.kind !== "unknown" && (
-                <div className="sa-menu-info" title={`${repo.forge.host} · ${repo.forge.owner}/${repo.forge.repo}`}>
-                  <span className={`sa-dot ${repo.forge.cli_available ? "ok" : "warn"}`} />
-                  <span>
-                    {repo.forge.kind === "github" ? "GitHub" : "GitLab"}
-                    {repo.forge.authenticated_user ? ` · @${repo.forge.authenticated_user}` : ""}
-                  </span>
-                </div>
-              )}
-              {projectRoot && (
-                <div className="sa-menu-row current" role="menuitemradio" aria-checked="true" title={projectRoot}>
-                  <FolderGit2 size={15} strokeWidth={1.75} />
-                  <span>{repo.forge?.repo || repo.label}</span>
-                  <Check size={15} strokeWidth={2} className="sa-menu-check" />
-                </div>
-              )}
-              {recents.length > 0 && <div className="sa-menu-label">Recent</div>}
-              {recents.map((path) => (
-                <button
-                  key={path}
-                  type="button"
-                  role="menuitem"
-                  className="sa-menu-row"
-                  title={path}
-                  onClick={() => {
-                    setSwitcherOpen(false);
-                    onOpenProject(path);
-                  }}
-                >
-                  <FolderGit2 size={15} strokeWidth={1.75} />
-                  <span>{baseName(path)}</span>
-                </button>
-              ))}
-              <div className="sa-menu-sep" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="sa-menu-row"
-                onClick={() => {
-                  setSwitcherOpen(false);
-                  onPickProject();
-                }}
-              >
-                <FolderPlus size={15} strokeWidth={1.75} />
-                <span>Open project…</span>
-              </button>
-            </div>
-          )}
         </div>
 
-        <div className="sa-nav-label">
-          <span>Workflows</span>
-          <span className="sa-tabular">{features.length}</span>
-        </div>
-
-        {!projectRoot && (
+        {projects.length === 0 && (
           <button type="button" className="sa-wf-row" onClick={onPickProject}>
             <FolderPlus size={16} strokeWidth={1.75} />
             <span className="sa-wf-title">Open project…</span>
           </button>
         )}
-        {projectRoot && features.length === 0 && (
-          <div className="sa-sidebar-empty">No features in specs/ yet. Click New workflow to specify one.</div>
-        )}
 
-        {features.map((f) => {
-          const [total, done] = f.artifacts.task_progress;
-          const docs = [f.artifacts.spec, f.artifacts.plan, f.artifacts.tasks].filter(Boolean).length;
-          // The constitution step is project-level: surface its state on the active workflow only.
-          const owns = (ws: (typeof workspaces)[string]) =>
-            ws.projectRoot === projectRoot &&
-            (ws.featureSlug === f.slug || (ws.step === "constitution" && f.slug === activeFeature));
-          const isRunning = Object.values(workspaces).some((ws) => owns(ws) && ws.running);
-          const hasApproval = Object.values(workspaces).some((ws) => owns(ws) && ws.approvals.length > 0);
-          const complete = total > 0 && done === total;
-          const dotClass = hasApproval ? "warn" : isRunning ? "accent pulse" : complete || docs === 3 ? "ok" : "muted";
-          const meta = hasApproval
-            ? "approval pending"
-            : isRunning
-              ? "running"
-              : total > 0
-                ? `${done}/${total}`
-                : `${docs}/3`;
-          const isActive = activeView === "work" && f.slug === activeFeature;
+        {projects.map((path) => {
+          const isCurrent = path === projectRoot;
+          const open = isExpanded(path);
+          const name = isCurrent ? repo.forge?.repo || repo.label : baseName(path);
+          const list: Feature[] | "error" | undefined = isCurrent ? features : otherFeatures[path];
+          const count = Array.isArray(list) ? list.length : null;
+          const anyRunning = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
           return (
-            <button
-              key={f.slug}
-              type="button"
-              className={`sa-wf-row${isActive ? " active" : ""}`}
-              title={`${docs}/3 docs${total > 0 ? ` · ${done}/${total} tasks` : ""}`}
-              onClick={() => {
-                onSelectFeature(f.slug);
-                onSelectView("work");
-              }}
-            >
-              <span className={`sa-dot ${dotClass}`} aria-label={hasApproval ? "approval pending" : isRunning ? "running" : "idle"} />
-              <span className="sa-wf-title">{f.slug}</span>
-              <span className={`sa-wf-meta sa-tabular${hasApproval ? " warn" : ""}`}>{meta}</span>
-            </button>
+            <div key={path} className={`sa-proj${isCurrent ? " current" : ""}`}>
+              <div className="sa-proj-head">
+                <button
+                  type="button"
+                  className="sa-proj-btn"
+                  aria-expanded={open}
+                  title={`${name}\n${path}`}
+                  onClick={() => toggleProject(path)}
+                >
+                  {open ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
+                  <FolderGit2 size={16} strokeWidth={1.75} />
+                  <span className="sa-proj-name">{name}</span>
+                  {anyRunning && <span className="sa-dot accent pulse" aria-label="running" />}
+                  {count !== null && <span className="sa-wf-meta sa-tabular">{count}</span>}
+                </button>
+                {isCurrent ? (
+                  <button
+                    type="button"
+                    className="sa-icon-btn sa-proj-act"
+                    aria-label={`New workflow in ${name}`}
+                    title="New workflow"
+                    onClick={onNewWorkflow}
+                  >
+                    <Plus size={16} strokeWidth={1.75} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="sa-icon-btn sa-proj-act"
+                    aria-label={`Remove ${name} from list`}
+                    title="Remove from list"
+                    onClick={() => {
+                      removeRecent(path);
+                      bumpRecents((n) => n + 1);
+                    }}
+                  >
+                    <X size={15} strokeWidth={1.75} />
+                  </button>
+                )}
+              </div>
+
+              {open && (
+                <div className="sa-proj-sessions">
+                  {list === undefined && <div className="sa-sidebar-empty">Loading…</div>}
+                  {list === "error" && <div className="sa-sidebar-empty">Couldn't read this project.</div>}
+                  {Array.isArray(list) && list.length === 0 && (
+                    <div className="sa-sidebar-empty">
+                      No features in specs/ yet.{" "}
+                      {isCurrent ? "Click + to specify one." : (
+                        <button type="button" className="sa-link" onClick={() => onOpenProject(path)}>
+                          Open project
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {Array.isArray(list) &&
+                    list.map((f) => {
+                      const [total, done] = f.artifacts.task_progress;
+                      const docs = [f.artifacts.spec, f.artifacts.plan, f.artifacts.tasks].filter(Boolean).length;
+                      // The constitution step is project-level: surface its state on the active workflow only.
+                      const owns = (ws: (typeof workspaces)[string]) =>
+                        ws.projectRoot === path &&
+                        (ws.featureSlug === f.slug || (isCurrent && ws.step === "constitution" && f.slug === activeFeature));
+                      const isRunning = Object.values(workspaces).some((ws) => owns(ws) && ws.running);
+                      const hasApproval = Object.values(workspaces).some((ws) => owns(ws) && ws.approvals.length > 0);
+                      const complete = total > 0 && done === total;
+                      const dotClass = hasApproval ? "warn" : isRunning ? "accent pulse" : complete || docs === 3 ? "ok" : "muted";
+                      const meta = hasApproval
+                        ? "approval pending"
+                        : isRunning
+                          ? "running"
+                          : total > 0
+                            ? `${done}/${total}`
+                            : `${docs}/3`;
+                      const isActive = isCurrent && activeView === "work" && f.slug === activeFeature;
+                      return (
+                        <button
+                          key={f.slug}
+                          type="button"
+                          className={`sa-wf-row${isActive ? " active" : ""}`}
+                          title={`${docs}/3 docs${total > 0 ? ` · ${done}/${total} tasks` : ""}`}
+                          onClick={() => {
+                            if (isCurrent) onSelectFeature(f.slug);
+                            else onOpenProject(path, f.slug);
+                            onSelectView("work");
+                          }}
+                        >
+                          <span className={`sa-dot ${dotClass}`} aria-label={hasApproval ? "approval pending" : isRunning ? "running" : "idle"} />
+                          <span className="sa-wf-title">{f.slug}</span>
+                          <span className={`sa-wf-meta sa-tabular${hasApproval ? " warn" : ""}`}>{meta}</span>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
           );
         })}
 

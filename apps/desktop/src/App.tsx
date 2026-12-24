@@ -128,14 +128,19 @@ export function App({
     if (last) setProjectRoot(last);
   }, []);
 
-  const openProject = useCallback((path: string) => {
-    if (projectRoot && projectRoot !== path) {
+  const openProject = useCallback((path: string, featureSlug?: string) => {
+    if (projectRoot === path) {
+      if (featureSlug) setActiveFeature(featureSlug);
+      return;
+    }
+    if (projectRoot) {
       void invoke("close_project_lsp", { projectRoot }).catch((error) => {
         console.warn("LSP shutdown failed", error);
       });
     }
     addRecent(path);
-    setActiveFeature(null);
+    if (featureSlug) localStorage.setItem("super-agent-feature", featureSlug);
+    setActiveFeature(featureSlug ?? null);
     setProjectRoot(path);
   }, [projectRoot]);
 
