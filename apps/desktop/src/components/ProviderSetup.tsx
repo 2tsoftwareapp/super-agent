@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Trash2, X } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "../lib/daemon";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { useKeyStatus, useVendorConfigs, storeKey, deleteKey } from "../lib/providerKeys";
 import { useAppToast } from "../lib/toast";

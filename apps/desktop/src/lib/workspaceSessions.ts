@@ -1,4 +1,12 @@
 import type { StepId } from "../types";
+import type { DaemonStepStreamPayload, RunSnapshot } from "./daemon";
+
+const CANCELLED_MESSAGE = "cancelled by user";
+
+function shortArtifactPath(path: string): string {
+  const parts = path.split(/[/\\]/);
+  return parts.length > 2 ? parts.slice(-2).join("/") : path;
+}
 
 export type Msg =
   | { role: "user"; text: string }
@@ -109,4 +117,122 @@ export function stepWorkspaceMatches(
   return workspace.projectRoot === projectRoot
     && workspace.step === step
     && (step === "constitution" || workspace.featureSlug === featureSlug);
+}
+
+export function applyStepStreamToWorkspace(
+  workspace: WorkspaceState,
+  p: DaemonStepStreamPayload,
+): WorkspaceState {
+  if (p.kind === "delta") {
+    return appendStreamDelta(workspace, p.text);
+  }
+  if (p.kind === "tool_use") {
+    return appendMessage(workspace, { role: "system", variant: "tool", text: `${p.name}: ` });
+  }
+  if (p.kind === "tool_result") {
+    return appendMessage(workspace, {
+      role: "system",
+      variant: p.ok ? "tool" : "error",
+      text: `${p.name} → ${p.detail.length > 240 ? `${p.detail.slice(0, 240)}…` : p.detail}`,
+    });
+  }
+  if (p.kind === "artifact_written") {
+    return appendMessage(workspace, {
+      role: "system",
+      variant: "success",
+      text: `Saved ${shortArtifactPath(p.path)}`,
+    });
+  }
+  if (p.kind === "gate_blocked") {
+    return {
+      ...appendMessage(workspace, { role: "system", variant: "warning", text: p.reason }),
+      running: false,
+      activeRunId: null,
+    };
+  }
+  if (p.kind === "done") {
+    return {
+      ...workspace,
+      running: false,
+      activeRunId: null,
+    };
+  }
+  if (p.kind === "error") {
+    const cancelled = p.message === CANCELLED_MESSAGE;
+    return {
+      ...appendMessage(workspace, {
+        role: "system",
+        variant: cancelled ? "info" : "error",
+        text: cancelled ? "Run cancelled." : p.message,
+      }),
+      running: false,
+      activeRunId: null,
+      failedPrompt: cancelled ? null : workspace.lastPrompt,
+    };
+  }
+  return workspace;
+}
+
+export interface HydratedRuns {
+  workspaces: WorkspaceMap;
+  runWorkspaces: Record<string, string>;
+  latestSeq: number;
+}
+
+/**
+ * Rebuilds workspace chat histories, active run indicators, and pending approval cards
+ * from daemon `RunSnapshot`s after a UI restart or reconnect.
+ */
+export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
+  let workspaces: WorkspaceMap = {};
+  const runWorkspaces: Record<string, string> = {};
+  let latestSeq = 0;
+
+  for (const run of runs) {
+    latestSeq = Math.max(latestSeq, run.latest_seq ?? 0);
+    const step = run.step as StepId;
+    const context = normalizeWorkspaceContext({
+      projectRoot: run.project_root,
+      featureSlug: run.feature_slug,
+      step,
+    });
+    const key = workspaceKey(context.projectRoot, context.featureSlug, context.step);
+    runWorkspaces[run.run_id] = key;
+
+    workspaces = upsertWorkspace(workspaces, key, context, (current) => {
+      let next: WorkspaceState = {
+        ...current,
+        messages: [...current.messages, { role: "user", text: run.user_input }],
+        lastPrompt: run.user_input,
+        authorTag: run.author ?? current.authorTag,
+      };
+      for (const ev of run.events) {
+        latestSeq = Math.max(latestSeq, ev.seq);
+        if (ev.type === "step_stream") {
+          next = applyStepStreamToWorkspace(next, ev.payload);
+        }
+      }
+      const isActive = run.status === "running" || run.status === "waiting_approval";
+      const hydratedApprovals: ApprovalReq[] = run.pending_approvals.map((a) => ({
+        approval_id: a.approval_id,
+        tool: a.tool,
+        detail: a.detail,
+        preview: a.preview,
+        options: a.options,
+        chooser: a.chooser,
+        step: context.step,
+        projectRoot: context.projectRoot,
+        featureSlug: context.featureSlug,
+        runId: run.run_id,
+      }));
+      return {
+        ...next,
+        running: isActive,
+        activeRunId: isActive ? run.run_id : null,
+        approvals: isActive ? hydratedApprovals : [],
+      };
+    });
+  }
+
+  return { workspaces, runWorkspaces, latestSeq };
 }

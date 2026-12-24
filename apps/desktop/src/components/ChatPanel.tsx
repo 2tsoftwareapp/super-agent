@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import {
+  listRuns,
+  rpc as invoke,
+  subscribeDaemonEvents,
+  type DaemonEvent,
+} from "../lib/daemon";
 import {
   ArrowUp,
   Bot,
@@ -29,16 +33,19 @@ import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
 import {
   appendMessage,
-  appendStreamDelta,
+  applyStepStreamToWorkspace,
   stepWorkspaceMatches,
   workspaceKey,
   type ApprovalReq,
   type Msg,
   type WorkspaceContext,
+  type WorkspaceState,
 } from "../lib/workspaceSessions";
 import {
+  hydrateFromRuns,
   registerRun,
   rekeyRunWorkspace,
+  removeApprovalEverywhere,
   updateRunWorkspace,
   updateWorkspace,
   useWorkspaces,
@@ -46,17 +53,6 @@ import {
 } from "../lib/workspaceStore";
 import { useAppToast } from "../lib/toast";
 import type { PipelineState, StepId } from "../types";
-
-// Mirrors `StepStreamPayload` in src-tauri/src/commands.rs.
-type StreamPayload =
-  | { kind: "run_context"; run_id: string; feature_slug: string | null }
-  | { kind: "delta"; run_id: string; text: string }
-  | { kind: "tool_use"; run_id: string; name: string }
-  | { kind: "tool_result"; run_id: string; name: string; ok: boolean; detail: string }
-  | { kind: "artifact_written"; run_id: string; path: string }
-  | { kind: "gate_blocked"; run_id: string; reason: string }
-  | { kind: "done"; run_id: string; feature_slug: string | null }
-  | { kind: "error"; run_id: string; message: string };
 
 interface AcpAgent {
   id: string;
@@ -512,76 +508,81 @@ export function ChatPanel({
   }, [projectRoot, step, featureSlug, pipeline]);
 
   useEffect(() => {
-    const unlistenStream = listen<StreamPayload>("step-stream", (event) => {
-      const p = event.payload;
-      if (p.kind === "run_context") {
-        if (p.feature_slug) rekeyRunWorkspace(p.run_id, p.feature_slug);
-      } else if (p.kind === "delta") {
-        updateRunWorkspace(p.run_id, (current) => appendStreamDelta(current, p.text));
-      } else if (p.kind === "tool_use") {
-        updateRunWorkspace(p.run_id, (current) =>
-          appendMessage(current, { role: "system", variant: "tool", text: `${p.name}: ` }),
-        );
-      } else if (p.kind === "tool_result") {
-        updateRunWorkspace(p.run_id, (current) =>
-          appendMessage(current, {
-            role: "system",
-            variant: p.ok ? "tool" : "error",
-            text: `${p.name} → ${p.detail.length > 240 ? `${p.detail.slice(0, 240)}…` : p.detail}`,
-          }),
-        );
-      } else if (p.kind === "artifact_written") {
-        updateRunWorkspace(p.run_id, (current) =>
-          appendMessage(current, { role: "system", variant: "success", text: `Saved ${shortPath(p.path)}` }),
-        );
-      } else if (p.kind === "gate_blocked") {
-        updateRunWorkspace(p.run_id, (current) => ({
-          ...appendMessage(current, { role: "system", variant: "warning", text: p.reason }),
-          running: false,
-          activeRunId: null,
-        }));
-      } else if (p.kind === "done") {
-        const doneContext = workspaceContextForRun(p.run_id);
-        updateRunWorkspace(p.run_id, (current) => ({
-          ...current,
-          running: false,
-          activeRunId: null,
-        }));
-        onStepDone(doneContext, p.feature_slug);
-      } else if (p.kind === "error") {
-        const cancelled = p.message === CANCELLED_MESSAGE;
-        updateRunWorkspace(p.run_id, (current) => ({
-          ...appendMessage(current, {
-            role: "system",
-            variant: cancelled ? "info" : "error",
-            text: cancelled ? "Run cancelled." : p.message,
-          }),
-          running: false,
-          activeRunId: null,
-          failedPrompt: cancelled ? null : current.lastPrompt,
-        }));
-      }
-    });
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
 
-    const unlistenApproval = listen<ApprovalReq>("approval-request", (event) => {
-      const req = event.payload;
-      const runId = req.runId;
-      if (runId) {
-        updateRunWorkspace(runId, (current) => ({
-          ...current,
-          approvals: [...current.approvals, req],
-        }));
-      } else if (currentContextRef.current.key && currentContextRef.current.context) {
-        updateWorkspace(currentContextRef.current.key, currentContextRef.current.context, (current) => ({
-          ...current,
-          approvals: [...current.approvals, req],
-        }));
+    const handleDaemonEvent = (ev: DaemonEvent) => {
+      if (ev.type === "step_stream") {
+        const p = ev.payload;
+        if (p.kind === "run_context") {
+          if (p.feature_slug) rekeyRunWorkspace(ev.run_id, p.feature_slug);
+          return;
+        }
+        const doneContext = p.kind === "done" ? workspaceContextForRun(ev.run_id) : null;
+        updateRunWorkspace(ev.run_id, (current) => applyStepStreamToWorkspace(current, p));
+        if (p.kind === "done") {
+          onStepDone(doneContext, p.feature_slug);
+        }
+        return;
       }
-    });
 
+      if (ev.type === "approval_request") {
+        const r = ev.request;
+        const ctx = workspaceContextForRun(r.run_id) ?? currentContextRef.current.context;
+        const req: ApprovalReq = {
+          approval_id: r.approval_id,
+          tool: r.tool,
+          detail: r.detail,
+          preview: r.preview,
+          options: r.options,
+          chooser: r.chooser,
+          step: ctx?.step ?? step,
+          projectRoot: ctx?.projectRoot ?? projectRoot ?? "",
+          featureSlug: ctx?.featureSlug ?? featureSlug,
+          runId: r.run_id,
+        };
+        const appendApproval = (current: WorkspaceState): WorkspaceState =>
+          current.approvals.some((a) => a.approval_id === req.approval_id)
+            ? current
+            : { ...current, approvals: [...current.approvals, req] };
+
+        if (!updateRunWorkspace(r.run_id, appendApproval)) {
+          if (currentContextRef.current.key && currentContextRef.current.context) {
+            updateWorkspace(currentContextRef.current.key, currentContextRef.current.context, appendApproval);
+          }
+        }
+        return;
+      }
+
+      if (ev.type === "approval_resolved") {
+        removeApprovalEverywhere(ev.approval_id);
+      }
+    };
+
+    const start = async () => {
+      let afterSeq = 0;
+      try {
+        const runs = await listRuns();
+        if (cancelled) return;
+        afterSeq = hydrateFromRuns(runs);
+      } catch {
+        // Daemon may still be warming up; subscribeDaemonEvents will hydrate on reconnect.
+      }
+      if (cancelled) return;
+      unsubscribe = subscribeDaemonEvents(handleDaemonEvent, {
+        afterSeq,
+        onReconnect: () => {
+          void listRuns().then((runs) => {
+            if (!cancelled) hydrateFromRuns(runs);
+          }).catch(() => {});
+        },
+      });
+    };
+
+    void start();
     return () => {
-      void unlistenStream.then((fn) => fn());
-      void unlistenApproval.then((fn) => fn());
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [onStepDone]);
 
@@ -644,6 +645,7 @@ export function ChatPanel({
           approval_mode: approvalMode,
           confirmed: gate?.needs_confirmation ? true : undefined,
           run_id: runId,
+          author: runAuthor,
         },
       });
     } catch (e) {

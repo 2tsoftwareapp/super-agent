@@ -1,0 +1,51 @@
+//! Tauri-free core engine for `super-agentd`.
+//!
+//! Owns `MemoryBridge`, `LspManager`, `RunManager`, `EventBus`, and all RPC handlers
+//! so the daemon can run detached from the desktop UI.
+
+pub mod commands;
+pub mod events;
+pub mod paths;
+pub mod rpc;
+pub mod runs;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use events::EventBus;
+use paths::DaemonPaths;
+use runs::RunManager;
+
+pub const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct DaemonState {
+    pub paths: DaemonPaths,
+    pub memory: Arc<memory_bridge::MemoryBridge>,
+    pub lsp: Arc<lsp::LspManager>,
+    pub events: Arc<EventBus>,
+    pub runs: Arc<RunManager>,
+    pub started_at: Instant,
+}
+
+impl DaemonState {
+    pub fn open(paths: DaemonPaths) -> Result<Arc<Self>, String> {
+        paths.ensure_dirs().map_err(|e| e.to_string())?;
+        paths.migrate_legacy_memory_if_needed();
+        let memory = memory_bridge::MemoryBridge::open(&paths.memory_dir())
+            .map_err(|e| e.to_string())?;
+        let events = Arc::new(EventBus::default());
+        let runs = Arc::new(RunManager::new(paths.runs_dir(), Arc::clone(&events)));
+        Ok(Arc::new(Self {
+            paths,
+            memory: Arc::new(memory),
+            lsp: Arc::new(lsp::LspManager::default()),
+            events,
+            runs,
+            started_at: Instant::now(),
+        }))
+    }
+
+    pub fn uptime_secs(&self) -> u64 {
+        self.started_at.elapsed().as_secs()
+    }
+}

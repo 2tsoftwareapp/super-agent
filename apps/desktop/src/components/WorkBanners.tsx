@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "../lib/daemon";
 import type { HandoffEntry, SpecDriftReport } from "../types";
 
 export function WorkBanners({

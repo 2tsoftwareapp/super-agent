@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "../lib/daemon";
 import { Check, ClipboardCheck, Copy, Eye, Pencil } from "lucide-react";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 import { useAppToast } from "../lib/toast";

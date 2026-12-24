@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "./daemon";
 import type { ForgeInfo } from "../types";
 
 export interface RepoInfo {

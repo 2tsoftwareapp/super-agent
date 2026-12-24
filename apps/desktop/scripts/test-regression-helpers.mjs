@@ -99,8 +99,8 @@ const artifactPanelSource = readFileSync(new URL("../src/components/ArtifactPane
   assert.match(chatPanelSource, /run_id: runId/, "run_step sends a client-generated run id");
   assert.match(chatPanelSource, /updateRunWorkspace/, "stream events update the originating workspace rather than the visible step");
   assert.match(chatPanelSource, /registerRun\(runId, key\)/, "runs are registered against their workspace before invocation");
-  assert.match(chatPanelSource, /rekeyRunWorkspace\(p\.run_id, p\.feature_slug\)/, "specify workspaces follow the feature created by the backend");
-  assert.match(chatPanelSource, /workspaceContextForRun\(p\.run_id\)/, "done handling uses the pinned run context rather than the visible step");
+  assert.match(chatPanelSource, /rekeyRunWorkspace\(ev\.run_id, p\.feature_slug\)/, "specify workspaces follow the feature created by the backend");
+  assert.match(chatPanelSource, /workspaceContextForRun\(ev\.run_id\)/, "done handling uses the pinned run context rather than the visible step");
   assert.doesNotMatch(chatPanelSource, /kind === "done"[\s\S]{0,500}failedPrompt: null/, "a trailing done event must not erase a failed prompt restored for retry");
   assert.match(chatPanelSource, /cancel_run", \{ runId: activeRunId \}/, "stop cancellation targets the run displayed in the current workspace");
 }
@@ -112,7 +112,10 @@ const artifactPanelSource = readFileSync(new URL("../src/components/ArtifactPane
 
 
 const appSource = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-const commandsSource = readFileSync(new URL("../src-tauri/src/commands.rs", import.meta.url), "utf8");
+const commandsSource =
+  readFileSync(new URL("../src-tauri/crates/daemon-core/src/commands.rs", import.meta.url), "utf8") +
+  "\n" +
+  readFileSync(new URL("../src-tauri/crates/daemon-core/src/events.rs", import.meta.url), "utf8");
 {
   assert.match(appSource, /if \(selectNewest\) return state\.features\[state\.features\.length - 1\]/, "specify completion selects the newest created feature");
   assert.match(appSource, /setActiveStep\("specify"\)/, "specify completion returns to the workspace whose spec is opened");
@@ -273,7 +276,9 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(chatPanelSource, /respond_approval", \{ approvalId: id, approved, optionId/, "ChatPanel answers approvals with approved + optionId");
   assert.match(commandsSource, /LoopbackMcpServer::start\(/, "external runs start the per-run loopback MCP server");
   assert.match(commandsSource, /mcp_servers: &mcp_specs/, "MCP server specs reach the ACP host");
-  assert.match(chatPanelSource, /kind: "tool_use"[\s\S]*kind: "tool_result"/, "ChatPanel handles the tool events the backend actually emits");
+  const daemonClientSource = readFileSync(new URL("../src/lib/daemon.ts", import.meta.url), "utf8");
+  assert.match(daemonClientSource, /kind: "tool_use"[\s\S]*kind: "tool_result"/, "daemon client handles the tool events the backend actually emits");
+  assert.match(chatPanelSource, /applyStepStreamToWorkspace/, "ChatPanel applies daemon step stream events through the shared reducer");
   assert.match(paletteSource, /ArrowDown/, "CommandPalette supports keyboard arrow navigation");
   assert.match(readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8"), /Re-run ACP Review/, "ReviewsView supports Re-run ACP Review");
   assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");

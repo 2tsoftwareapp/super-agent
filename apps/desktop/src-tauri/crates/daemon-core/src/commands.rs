@@ -5,15 +5,15 @@
 
 use providers::live::{AnthropicProvider, OpenAiCompatProvider};
 use providers::{Credential, Provider, ToolResult};
-use std::collections::HashMap;
-use std::sync::Mutex;
-use tokio::sync::oneshot;
 use serde::{Deserialize, Serialize};
 use speckit_core::gates::{evaluate, GateVerdict};
 use speckit_core::runner::{ArtifactContext, StepRunner};
 use speckit_core::{PipelineState, Step, TemplateStore};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::{now_ms, ApprovalOption, ApprovalRequestInfo, StepStreamPayload};
+use crate::runs::{RunAuthor, RunManager, RunMeta, RunStatus};
+use crate::DaemonState;
+use std::sync::Arc;
 
 #[derive(Debug, Serialize)]
 pub struct GateInfo {
@@ -22,12 +22,10 @@ pub struct GateInfo {
     pub reason: Option<String>,
 }
 
-#[tauri::command]
 pub fn scan_pipeline(project_root: String) -> Result<PipelineState, String> {
     Ok(PipelineState::scan(&project_root))
 }
 
-#[tauri::command]
 pub fn check_gate(
     step: String,
     project_root: String,
@@ -55,122 +53,34 @@ pub fn check_gate(
     })
 }
 
-#[tauri::command]
 pub fn store_provider_key(provider_id: String, key: String) -> Result<String, String> {
     providers::credentials::store(&provider_id, &key).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub fn delete_provider_key(provider_id: String) -> Result<(), String> {
     providers::credentials::delete(&provider_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub fn has_provider_key(provider_id: String) -> bool {
     providers::credentials::retrieve(&provider_id).is_ok()
 }
 
-#[derive(Debug, Serialize, Clone)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum StepStreamPayload {
-    RunContext { feature_slug: Option<String> },
-    Delta { text: String },
-    ToolUse { name: String },
-    ToolResult { name: String, ok: bool, detail: String },
-    ArtifactWritten { path: String },
-    GateBlocked { reason: String },
-    Done { feature_slug: Option<String> },
-    Error { message: String },
+pub fn cancel_run(state: &DaemonState, run_id: Option<String>) -> Result<(), String> {
+    state.runs.cancel_run(run_id.as_deref())
 }
 
-/// Pending approval requests: id → resolver channel. The agent loop parks on
-/// the oneshot until the UI calls respond_approval.
-#[derive(Default)]
-pub struct ApprovalRegistry {
-    pub pending: Mutex<HashMap<String, oneshot::Sender<ApprovalAnswer>>>,
-}
-
-/// The user's answer to an approval request. `option_id` is set when the user picked one of the
-/// options an external ACP agent offered (e.g. "always allow", or one answer of a question).
-#[derive(Debug, Clone, Default)]
-pub struct ApprovalAnswer {
-    pub approved: bool,
-    pub option_id: Option<String>,
-}
-
-/// Token for the currently-running step, if any. One run at a time —
-/// starting a new run replaces (and implicitly abandons) the old token.
-pub struct ActiveRun {
-    pub run_id: Option<String>,
-    pub token: tokio_util::sync::CancellationToken,
-}
-
-#[derive(Default)]
-pub struct RunCancellation {
-    pub current: Mutex<Option<ActiveRun>>,
-}
-
-#[tauri::command]
-pub fn cancel_run(
-    registry: tauri::State<'_, RunCancellation>,
-    run_id: Option<String>,
-) -> Result<(), String> {
-    let guard = registry.current.lock().map_err(|e| e.to_string())?;
-    match guard.as_ref() {
-        Some(active) if run_id.is_none() || active.run_id == run_id => {
-            active.token.cancel();
-            Ok(())
-        }
-        Some(_) => Err("run is no longer active".into()),
-        None => Err("no run in progress".into()),
-    }
-}
-
-#[tauri::command]
 pub fn respond_approval(
-    registry: tauri::State<'_, ApprovalRegistry>,
+    state: &DaemonState,
     approval_id: String,
     approved: bool,
     option_id: Option<String>,
 ) -> Result<(), String> {
-    let tx = registry
-        .pending
-        .lock()
-        .map_err(|e| e.to_string())?
-        .remove(&approval_id);
-    match tx {
-        Some(tx) => tx
-            .send(ApprovalAnswer { approved, option_id })
-            .map_err(|_| "loop already gone".to_string()),
-        None => Err(format!("no pending approval: {approval_id}")),
-    }
+    state.runs.respond_approval(&approval_id, approved, option_id)
 }
 
-#[derive(Debug, Serialize, Clone)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ApprovalRequestPayload {
-    Request {
-        approval_id: String,
-        tool: String,
-        detail: String,
-        /// Content preview for write_file (first 2000 chars) so reviewers
-        /// never approve blind. None for other tools.
-        preview: Option<String>,
-        /// Choices offered by an external ACP agent. Empty for built-in tool approvals.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        options: Vec<ApprovalOption>,
-        /// The agent is asking a question rather than a yes/no: never auto-approved.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        chooser: bool,
-    },
-}
-
-#[derive(Debug, Serialize, Clone)]
-pub struct ApprovalOption {
-    pub option_id: String,
-    pub name: String,
-    /// `allow_once` | `allow_always` | `reject_once` | `reject_always`
-    pub kind: String,
+pub fn template_count() -> Result<usize, String> {
+    let store = TemplateStore::load_verified(template_root()).map_err(|e| e.to_string())?;
+    Ok(store.len())
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,18 +99,35 @@ pub struct RunStepInput {
     /// "ask" | "auto-edit" | "full-auto"; defaults to ask.
     pub approval_mode: Option<String>,
     pub confirmed: Option<bool>,
+    #[serde(default)]
+    pub author: Option<RunAuthor>,
 }
 
 fn template_root() -> PathBuf {
     if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         return p.into();
     }
-    // dev fallback: speckit-templates bundled inside the desktop app
-    let dev = PathBuf::from("../speckit-templates");
-    if dev.is_dir() {
-        return dev;
+    for candidate in [
+        PathBuf::from("../speckit-templates"),
+        PathBuf::from("apps/desktop/speckit-templates"),
+        PathBuf::from("speckit-templates"),
+    ] {
+        if candidate.is_dir() {
+            return candidate;
+        }
     }
-    // absolute fallback for running from repo root
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors().take(6) {
+            let candidate = ancestor.join("speckit-templates");
+            if candidate.is_dir() {
+                return candidate;
+            }
+            let desktop_candidate = ancestor.join("apps/desktop/speckit-templates");
+            if desktop_candidate.is_dir() {
+                return desktop_candidate;
+            }
+        }
+    }
     PathBuf::from("speckit-templates")
 }
 
@@ -285,27 +212,17 @@ fn save_embedding_settings_to(data_dir: &Path, settings: &EmbeddingSettings) -> 
     std::fs::write(embedding_settings_path(data_dir), body).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn get_embedding_settings(app: AppHandle) -> Result<EmbeddingSettings, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?;
-    load_embedding_settings_from(&dir)
+pub fn get_embedding_settings(state: &DaemonState) -> Result<EmbeddingSettings, String> {
+    load_embedding_settings_from(state.paths.data_dir())
 }
 
-#[tauri::command]
 pub fn save_embedding_settings(
-    app: AppHandle,
+    state: &DaemonState,
     provider_id: Option<String>,
     model: Option<String>,
 ) -> Result<EmbeddingSettings, String> {
     let settings = validate_embedding_settings(provider_id, model)?;
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?;
-    save_embedding_settings_to(&dir, &settings)?;
+    save_embedding_settings_to(state.paths.data_dir(), &settings)?;
     Ok(settings)
 }
 
@@ -367,8 +284,8 @@ fn next_feature_dir(project_root: &Path, user_input: &str) -> PathBuf {
     specs.join(format!("{:03}-{}", max_n + 1, slugify(user_input)))
 }
 
-const STREAM_EVENT: &str = "step-stream";
 
+#[cfg(test)]
 fn payload_with_run_id<T: Serialize>(payload: T, run_id: &Option<String>) -> serde_json::Value {
     let mut value = serde_json::to_value(payload).unwrap_or_else(|_| serde_json::json!({}));
     if let Some(object) = value.as_object_mut() {
@@ -778,59 +695,47 @@ async fn execute_memory_tool(
     }
 }
 
-/// Bridges an external ACP agent's `session/request_permission` to the desktop approval dialog.
-struct TauriPermissions<'a> {
-    app: &'a AppHandle,
-    registry: &'a ApprovalRegistry,
+/// Bridges an external ACP agent's `session/request_permission` to the daemon's RunManager.
+struct DaemonPermissions<'a> {
+    runs: &'a RunManager,
     project_root: &'a Path,
-    run_id: Option<String>,
+    run_id: String,
     mode: executor::ApprovalMode,
 }
 
 #[async_trait::async_trait]
-impl acp_client::PermissionHandler for TauriPermissions<'_> {
+impl acp_client::PermissionHandler for DaemonPermissions<'_> {
     async fn decide(&self, request: &acp_client::PermissionRequest) -> acp_client::PermissionChoice {
         use acp_client::PermissionChoice::{Behavior, Option as Picked};
         use acp_client::PermissionOutcome::{AllowOnce, Cancelled, RejectOnce};
         let chooser = request.is_chooser();
-        // Full-auto approves plain allow/deny prompts, but a question must reach a human.
         let choice = if self.mode == executor::ApprovalMode::FullAuto && !chooser {
             Behavior(AllowOnce)
         } else {
             let approval_id = uuid_simple();
-            let (tx, rx) = oneshot::channel::<ApprovalAnswer>();
-            match self.registry.pending.lock() {
-                Ok(mut pending) => {
-                    pending.insert(approval_id.clone(), tx);
-                }
+            let info = ApprovalRequestInfo {
+                approval_id: approval_id.clone(),
+                run_id: self.run_id.clone(),
+                tool: request.tool_name.clone(),
+                detail: request.detail.clone(),
+                preview: None,
+                options: request
+                    .options
+                    .iter()
+                    .map(|o| ApprovalOption {
+                        option_id: o.option_id.clone(),
+                        name: o.name.clone(),
+                        kind: o.kind.clone(),
+                    })
+                    .collect(),
+                chooser,
+            };
+            let rx = match self.runs.request_approval(&self.run_id, info) {
+                Ok(rx) => rx,
                 Err(_) => return Behavior(Cancelled),
-            }
-            let _ = self.app.emit(
-                "approval-request",
-                payload_with_run_id(
-                    ApprovalRequestPayload::Request {
-                        approval_id: approval_id.clone(),
-                        tool: request.tool_name.clone(),
-                        detail: request.detail.clone(),
-                        preview: None,
-                        options: request
-                            .options
-                            .iter()
-                            .map(|o| ApprovalOption {
-                                option_id: o.option_id.clone(),
-                                name: o.name.clone(),
-                                kind: o.kind.clone(),
-                            })
-                            .collect(),
-                        chooser,
-                    },
-                    &self.run_id,
-                ),
-            );
+            };
             let answer = tokio::time::timeout(std::time::Duration::from_secs(600), rx).await;
-            if let Ok(mut pending) = self.registry.pending.lock() {
-                pending.remove(&approval_id);
-            }
+            self.runs.clear_pending_approval(&self.run_id, &approval_id);
             match answer {
                 Ok(Ok(a)) => match a.option_id {
                     Some(id) => Picked(id),
@@ -899,11 +804,8 @@ impl super_agent_mcp::McpToolHandler for RunMcpTools {
     }
 }
 
-/// Endpoint of the loopback MCP server of the run in progress, for `get_mcp_status`.
-static ACTIVE_MCP: Mutex<Option<super_agent_mcp::BuiltinMcpStatus>> = Mutex::new(None);
 
 /// Spawn an ACP agent just long enough to read which models/modes it offers.
-#[tauri::command]
 pub async fn probe_acp_agent(
     agent_id: String,
     project_root: String,
@@ -928,27 +830,64 @@ pub async fn probe_acp_agent(
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn run_step(
-    app: AppHandle,
-    registry: tauri::State<'_, ApprovalRegistry>,
-    cancellation: tauri::State<'_, RunCancellation>,
-    memory: tauri::State<'_, std::sync::Arc<memory_bridge::MemoryBridge>>,
-    lsp_manager: tauri::State<'_, std::sync::Arc<lsp::LspManager>>,
+/// Starts a step run in a detached background task owned by the daemon's `RunManager`
+/// and returns its `run_id` immediately.
+pub fn start_run_step(state: Arc<DaemonState>, input: RunStepInput) -> Result<String, String> {
+    let _ = parse_step(&input.step)?;
+    let run_id = input
+        .run_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let author = input.author.clone().or_else(|| {
+        let name = input
+            .agent_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("builtin")
+            .to_string();
+        Some(RunAuthor {
+            name,
+            detail: input.model.clone(),
+        })
+    });
+    let meta = RunMeta {
+        run_id: run_id.clone(),
+        project_root: input.project_root.clone(),
+        feature_slug: input.feature_slug.clone(),
+        step: input.step.clone(),
+        user_input: input.user_input.clone(),
+        author,
+        status: RunStatus::Running,
+        started_at_ms: now_ms(),
+        finished_at_ms: None,
+    };
+    let cancel_token = state.runs.register_run(meta);
+    let spawned_run_id = run_id.clone();
+    tokio::spawn(async move {
+        match run_step_inner(Arc::clone(&state), spawned_run_id.clone(), input, cancel_token).await {
+            Ok(status) => state.runs.finish_run(&spawned_run_id, status),
+            Err(message) => {
+                state
+                    .runs
+                    .emit_stream(&spawned_run_id, StepStreamPayload::Error { message });
+                state.runs.finish_run(&spawned_run_id, RunStatus::Error);
+            }
+        }
+    });
+    Ok(run_id)
+}
+
+async fn run_step_inner(
+    daemon: Arc<DaemonState>,
+    run_id: String,
     input: RunStepInput,
-) -> Result<(), String> {
-    let cancel_token = tokio_util::sync::CancellationToken::new();
-    cancellation
-        .current
-        .lock()
-        .map_err(|e| e.to_string())?
-        .replace(ActiveRun {
-            run_id: input.run_id.clone(),
-            token: cancel_token.clone(),
-        });
-    let run_id = input.run_id.clone();
+    cancel_token: tokio_util::sync::CancellationToken,
+) -> Result<RunStatus, String> {
+    let memory = Arc::clone(&daemon.memory);
+    let lsp_manager = Arc::clone(&daemon.lsp);
     let emit = |p: StepStreamPayload| {
-        let _ = app.emit(STREAM_EVENT, payload_with_run_id(p, &run_id));
+        daemon.runs.emit_stream(&run_id, p);
     };
 
     let step = parse_step(&input.step)?;
@@ -960,13 +899,13 @@ pub async fn run_step(
     match evaluate(step, feature, state.has_constitution) {
         GateVerdict::Block { reason } => {
             emit(StepStreamPayload::GateBlocked { reason });
-            return Ok(());
+            return Ok(RunStatus::Error);
         }
         GateVerdict::RequireConfirmation { reason } if !input.confirmed.unwrap_or(false) => {
             emit(StepStreamPayload::GateBlocked {
                 reason: format!("confirmation required — {reason}"),
             });
-            return Ok(());
+            return Ok(RunStatus::Error);
         }
         _ => {}
     }
@@ -1083,11 +1022,10 @@ pub async fn run_step(
     let mut tools = if is_implement { executor::tool_defs() } else { executor::read_only_tool_defs() };
     tools.extend(memory_tool_defs());
 
-    struct TauriExecutor<'a> {
-        app: &'a AppHandle,
-        registry: &'a ApprovalRegistry,
+    struct DaemonExecutor<'a> {
+        runs: &'a RunManager,
         project_root: &'a Path,
-        run_id: Option<String>,
+        run_id: String,
         mode: executor::ApprovalMode,
         denylist: &'a [String],
         memory: &'a memory_bridge::MemoryBridge,
@@ -1098,10 +1036,8 @@ pub async fn run_step(
     }
 
     #[async_trait::async_trait]
-    impl agent_loop::ToolExecutor for TauriExecutor<'_> {
+    impl agent_loop::ToolExecutor for DaemonExecutor<'_> {
         async fn execute(&self, call: &providers::ToolCall) -> ToolResult {
-            // Memory tools act on the agent-owned memory store, never the
-            // project — they bypass approval gates by design.
             if call.name == "memory_search" || call.name == "memory_write_page" {
                 return execute_memory_tool(self.memory, self.project_key, call).await;
             }
@@ -1114,19 +1050,6 @@ pub async fn run_step(
             let detail = summarize_tool_call(call);
             let approved = if executor::tool_requires_approval(&call.name, self.mode) {
                 let approval_id = uuid_simple();
-                let (tx, rx) = oneshot::channel::<ApprovalAnswer>();
-                match self.registry.pending.lock() {
-                    Ok(mut pending) => {
-                        pending.insert(approval_id.clone(), tx);
-                    }
-                    Err(_) => {
-                        return ToolResult {
-                            tool_call_id: call.id.clone(),
-                            content: "approval registry poisoned".into(),
-                            is_error: true,
-                        };
-                    }
-                }
                 let preview = if call.name == "write_file" {
                     call.input
                         .get("content")
@@ -1135,21 +1058,28 @@ pub async fn run_step(
                 } else {
                     None
                 };
-                let _ = self.app.emit(
-                    "approval-request",
-                    payload_with_run_id(
-                        ApprovalRequestPayload::Request {
-                            approval_id,
-                            tool: call.name.clone(),
-                            detail: detail.clone(),
-                            preview,
-                            options: Vec::new(),
-                            chooser: false,
-                        },
-                        &self.run_id,
-                    ),
-                );
-                match tokio::time::timeout(std::time::Duration::from_secs(600), rx).await {
+                let info = ApprovalRequestInfo {
+                    approval_id: approval_id.clone(),
+                    run_id: self.run_id.clone(),
+                    tool: call.name.clone(),
+                    detail: detail.clone(),
+                    preview,
+                    options: Vec::new(),
+                    chooser: false,
+                };
+                let rx = match self.runs.request_approval(&self.run_id, info) {
+                    Ok(rx) => rx,
+                    Err(e) => {
+                        return ToolResult {
+                            tool_call_id: call.id.clone(),
+                            content: format!("approval error: {e}"),
+                            is_error: true,
+                        };
+                    }
+                };
+                let ans = tokio::time::timeout(std::time::Duration::from_secs(600), rx).await;
+                self.runs.clear_pending_approval(&self.run_id, &approval_id);
+                match ans {
                     Ok(Ok(answer)) => answer.approved,
                     _ => false,
                 }
@@ -1167,16 +1097,13 @@ pub async fn run_step(
             }
             match executor::execute_tool(self.project_root, &call.name, &call.input, self.denylist).await {
                 Ok(out) => {
-                    let _ = self.app.emit(
-                        STREAM_EVENT,
-                        payload_with_run_id(
-                            StepStreamPayload::ToolResult {
-                                name: call.name.clone(),
-                                ok: true,
-                                detail,
-                            },
-                            &self.run_id,
-                        ),
+                    self.runs.emit_stream(
+                        &self.run_id,
+                        StepStreamPayload::ToolResult {
+                            name: call.name.clone(),
+                            ok: true,
+                            detail,
+                        },
                     );
                     ToolResult {
                         tool_call_id: call.id.clone(),
@@ -1185,16 +1112,13 @@ pub async fn run_step(
                     }
                 }
                 Err(e) => {
-                    let _ = self.app.emit(
-                        STREAM_EVENT,
-                        payload_with_run_id(
-                            StepStreamPayload::ToolResult {
-                                name: call.name.clone(),
-                                ok: false,
-                                detail: e.to_string(),
-                            },
-                            &self.run_id,
-                        ),
+                    self.runs.emit_stream(
+                        &self.run_id,
+                        StepStreamPayload::ToolResult {
+                            name: call.name.clone(),
+                            ok: false,
+                            detail: e.to_string(),
+                        },
                     );
                     ToolResult {
                         tool_call_id: call.id.clone(),
@@ -1209,10 +1133,7 @@ pub async fn run_step(
         }
     }
 
-    let search_data_dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("super-agent-memory-fallback"));
+    let search_data_dir = daemon.paths.data_dir().to_path_buf();
     let saved_embedding_settings = load_embedding_settings_from(&search_data_dir)?;
     let embedding_provider = std::env::var("SUPER_AGENT_EMBEDDING_PROVIDER")
         .ok()
@@ -1227,18 +1148,17 @@ pub async fn run_step(
         embedding_provider.as_deref(),
         embedding_model.as_deref(),
     );
-    let tauri_executor = TauriExecutor {
-        app: &app,
-        registry: &registry,
+    let daemon_executor = DaemonExecutor {
+        runs: &daemon.runs,
         project_root: &project_root,
         run_id: run_id.clone(),
         mode,
         denylist: &denylist,
-        memory: &memory,
+        memory: memory.as_ref(),
         project_key: &project_key,
         data_dir: &search_data_dir,
         embedding_config: embedding_config.as_ref(),
-        lsp: lsp_manager.inner().as_ref(),
+        lsp: lsp_manager.as_ref(),
     };
     let loop_config = agent_loop::LoopConfig {
         model: input.model.clone(),
@@ -1284,7 +1204,7 @@ pub async fn run_step(
         emit(StepStreamPayload::Error {
             message: format!("unknown ACP agent `{agent_id}` — check Settings → Agents"),
         });
-        return Ok(());
+        return Ok(RunStatus::Error);
     };
 
     let emit_ref = &emit;
@@ -1311,7 +1231,7 @@ pub async fn run_step(
                 provider.as_ref(),
                 &loop_config,
                 user_msg,
-                &tauri_executor,
+                &daemon_executor,
                 |u| forward(u, false),
                 cancel_token,
             )
@@ -1322,13 +1242,13 @@ pub async fn run_step(
                 emit(StepStreamPayload::Error {
                     message: format!("ACP agent `{}` has no command configured", agent.display),
                 });
-                return Ok(());
+                return Ok(RunStatus::Error);
             };
             if !agent.detected {
                 emit(StepStreamPayload::Error {
                     message: format!("ACP agent `{}` is not installed (`{command}` not found)", agent.display),
                 });
-                return Ok(());
+                return Ok(RunStatus::Error);
             }
             // ACP has no system-prompt channel: the step template and the user message travel together.
             let contract = if is_implement {
@@ -1342,18 +1262,15 @@ pub async fn run_step(
                 .as_deref()
                 .or(Some(input.model.as_str()))
                 .filter(|m| !m.trim().is_empty());
-            let permissions = TauriPermissions {
-                app: &app,
-                registry: &registry,
+            let permissions = DaemonPermissions {
+                runs: &daemon.runs,
                 project_root: &project_root,
                 run_id: run_id.clone(),
                 mode,
             };
-            // Share this app's memory / code search / LSP with the agent over a per-run loopback MCP
-            // server. The agent only receives it if it advertises HTTP MCP support.
             let mcp_server = super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(RunMcpTools {
-                memory: memory.inner().clone(),
-                lsp: lsp_manager.inner().clone(),
+                memory: Arc::clone(&memory),
+                lsp: Arc::clone(&lsp_manager),
                 project_root: project_root.clone(),
                 project_key: project_key.clone(),
                 data_dir: search_data_dir.clone(),
@@ -1372,9 +1289,7 @@ pub async fn run_step(
                 })
                 .collect();
             if let Some(srv) = &mcp_server {
-                if let Ok(mut active) = ACTIVE_MCP.lock() {
-                    *active = Some(srv.status());
-                }
+                daemon.runs.set_mcp_status(&run_id, Some(srv.status()));
             }
             let result = acp_client::run_external_turn(
                 acp_client::ExternalTurn {
@@ -1392,9 +1307,7 @@ pub async fn run_step(
                 cancel_token,
             )
             .await;
-            if let Ok(mut active) = ACTIVE_MCP.lock() {
-                *active = None;
-            }
+            daemon.runs.set_mcp_status(&run_id, None);
             drop(mcp_server);
             result
         }
@@ -1420,20 +1333,20 @@ pub async fn run_step(
             emit(StepStreamPayload::Error {
                 message: "stream interrupted — artifact NOT written to avoid truncation".into(),
             });
-            return Ok(());
+            return Ok(RunStatus::Error);
         }
         Err(acp_client::AcpError::Loop(agent_loop::LoopError::Cancelled))
         | Err(acp_client::AcpError::Cancelled) => {
             emit(StepStreamPayload::Error {
                 message: "cancelled by user".into(),
             });
-            return Ok(());
+            return Ok(RunStatus::Cancelled);
         }
         Err(e) => {
             emit(StepStreamPayload::Error {
                 message: format!("{}: {e}", agent.display),
             });
-            return Ok(());
+            return Ok(RunStatus::Error);
         }
     };
 
@@ -1510,7 +1423,7 @@ pub async fn run_step(
     emit(StepStreamPayload::Done {
         feature_slug: done_feature_slug,
     });
-    Ok(())
+    Ok(RunStatus::Done)
 }
 
 /// Strip a single outer markdown code fence if the model wrapped the artifact.
@@ -1556,7 +1469,6 @@ fn strip_code_fence(text: &str) -> String {
 #[allow(unused)]
 fn _cred_marker(_: Credential) {}
 
-#[tauri::command]
 pub fn read_artifact(
     project_root: String,
     feature_slug: Option<String>,
@@ -1581,7 +1493,6 @@ pub fn read_artifact(
     std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-#[tauri::command]
 pub fn write_artifact(
     project_root: String,
     feature_slug: Option<String>,
@@ -1608,7 +1519,6 @@ pub fn write_artifact(
 /// Reviewer-only checkbox flip on a checklist artifact. This is the sole path
 /// by which checklist items become checked — agents cannot reach it through any
 /// tool, and their prose approvals are stripped at the write boundary.
-#[tauri::command]
 pub fn flip_checklist_item(
     project_root: String,
     feature_slug: String,
@@ -1684,18 +1594,14 @@ fn uuid_simple() -> String {
     format!("appr-{:x}-{:x}", nanos, std::process::id())
 }
 
-#[tauri::command]
 pub async fn close_project_lsp(
-    lsp_manager: tauri::State<'_, std::sync::Arc<lsp::LspManager>>,
+    state: &DaemonState,
     project_root: String,
 ) -> Result<(), String> {
-    lsp_manager
-        .shutdown_project(Path::new(&project_root))
-        .await;
+    state.lsp.shutdown_project(Path::new(&project_root)).await;
     Ok(())
 }
 
-#[tauri::command]
 pub async fn list_models(provider_id: String) -> Result<Vec<providers::models::ModelInfo>, String> {
     let client = reqwest::Client::new();
     providers::models::fetch_models(&provider_id, &client)
@@ -1760,23 +1666,21 @@ async fn read_memory_page_detail(
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn search_memory_pages(
-    memory: tauri::State<'_, std::sync::Arc<memory_bridge::MemoryBridge>>,
+    state: &DaemonState,
     project_root: String,
     query: String,
     limit: Option<usize>,
 ) -> Result<Vec<MemoryPageHitDto>, String> {
-    search_memory_page_hits(memory.inner().as_ref(), &project_root, &query, limit.unwrap_or(20)).await
+    search_memory_page_hits(state.memory.as_ref(), &project_root, &query, limit.unwrap_or(20)).await
 }
 
-#[tauri::command]
 pub async fn read_memory_page(
-    memory: tauri::State<'_, std::sync::Arc<memory_bridge::MemoryBridge>>,
+    state: &DaemonState,
     project_root: String,
     path: String,
 ) -> Result<Option<MemoryPageDetailDto>, String> {
-    read_memory_page_detail(memory.inner().as_ref(), &project_root, &path).await
+    read_memory_page_detail(state.memory.as_ref(), &project_root, &path).await
 }
 
 /// Serializable vendor metadata for the settings UI — no secrets, just
@@ -1792,7 +1696,6 @@ pub struct VendorInfo {
     pub note: Option<String>,
 }
 
-#[tauri::command]
 pub fn list_vendor_configs() -> Vec<VendorInfo> {
     providers::vendor::vendors()
         .iter()
@@ -1808,17 +1711,14 @@ pub fn list_vendor_configs() -> Vec<VendorInfo> {
         .collect()
 }
 
-#[tauri::command]
 pub fn get_agents_config() -> acp_client::AgentsConfig {
     acp_client::AgentsConfig::load()
 }
 
-#[tauri::command]
 pub fn save_agents_config(config: acp_client::AgentsConfig) -> Result<(), String> {
     config.save()
 }
 
-#[tauri::command]
 pub async fn test_acp_agent(agent_id: String) -> acp_client::HandshakeResult {
     let cfg = acp_client::AgentsConfig::load();
     let Some(agent) = cfg.agents.into_iter().find(|a| a.id == agent_id) else {
@@ -1847,13 +1747,11 @@ pub async fn test_acp_agent(agent_id: String) -> acp_client::HandshakeResult {
     }
 }
 
-#[tauri::command]
 pub fn list_skills(project_root: Option<String>) -> Vec<skill_registry::SkillDef> {
     let root = project_root.as_deref().map(PathBuf::from);
     skill_registry::SkillRegistry::load(root.as_deref(), None).list()
 }
 
-#[tauri::command]
 pub fn list_workflows(project_root: Option<String>) -> Vec<workflow_engine::WorkflowDef> {
     let root = project_root.as_deref().map(PathBuf::from);
     workflow_engine::WorkflowRegistry::load(root.as_deref()).list()
@@ -1861,9 +1759,8 @@ pub fn list_workflows(project_root: Option<String>) -> Vec<workflow_engine::Work
 
 /// The loopback MCP server is per run (bound to that run's project), so it only exists while an
 /// external ACP agent is working; report that honestly instead of a fake endpoint.
-#[tauri::command]
-pub fn get_mcp_status() -> super_agent_mcp::BuiltinMcpStatus {
-    if let Some(active) = ACTIVE_MCP.lock().ok().and_then(|g| g.clone()) {
+pub fn get_mcp_status(state: &DaemonState) -> super_agent_mcp::BuiltinMcpStatus {
+    if let Some(active) = state.runs.active_mcp_status() {
         return active;
     }
     super_agent_mcp::BuiltinMcpStatus {
@@ -1878,7 +1775,6 @@ pub fn get_mcp_status() -> super_agent_mcp::BuiltinMcpStatus {
     }
 }
 
-#[tauri::command]
 pub fn list_external_mcp(project_root: Option<String>) -> Vec<super_agent_mcp::ExternalMcpStatus> {
     let Some(root) = project_root else {
         return Vec::new();
@@ -1889,17 +1785,14 @@ pub fn list_external_mcp(project_root: Option<String>) -> Vec<super_agent_mcp::E
     })
 }
 
-#[tauri::command]
 pub fn detect_forge(project_root: String) -> team_sync::ForgeInfo {
     team_sync::detect_forge(Path::new(&project_root))
 }
 
-#[tauri::command]
 pub fn list_pull_requests(project_root: String) -> Result<Vec<team_sync::PullRequestSummary>, String> {
     team_sync::list_pull_requests(Path::new(&project_root))
 }
 
-#[tauri::command]
 pub fn get_pull_request_detail(
     project_root: String,
     number: u64,
@@ -1907,7 +1800,6 @@ pub fn get_pull_request_detail(
     team_sync::get_pull_request_detail(Path::new(&project_root), number)
 }
 
-#[tauri::command]
 pub fn submit_pr_review(
     project_root: String,
     number: u64,
@@ -1926,12 +1818,10 @@ pub fn submit_pr_review(
     )
 }
 
-#[tauri::command]
 pub fn list_worktrees(project_root: String) -> Result<Vec<team_sync::WorktreeInfo>, String> {
     team_sync::list_worktrees(Path::new(&project_root))
 }
 
-#[tauri::command]
 pub fn create_pr_worktree(
     project_root: String,
     slug: String,
@@ -1947,12 +1837,10 @@ pub fn create_pr_worktree(
     .map(|p| p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 pub fn get_knowledge_graph(project_root: String) -> team_sync::KnowledgeGraph {
     team_sync::build_knowledge_graph(Path::new(&project_root))
 }
 
-#[tauri::command]
 pub fn search_knowledge_graph(
     project_root: String,
     query: String,
@@ -1963,7 +1851,6 @@ pub fn search_knowledge_graph(
     team_sync::search_graph(&graph, &query, node_type, min_score.unwrap_or(0.15))
 }
 
-#[tauri::command]
 pub fn promote_to_team_memory(
     project_root: String,
     category: String,
@@ -1974,7 +1861,6 @@ pub fn promote_to_team_memory(
     team_sync::promote_to_team_memory(Path::new(&project_root), &category, &slug, &title, &body)
 }
 
-#[tauri::command]
 pub fn write_team_handoff(
     project_root: String,
     feature: String,
@@ -1985,7 +1871,6 @@ pub fn write_team_handoff(
     team_sync::write_handoff(Path::new(&project_root), &feature, &author, &summary, &next_step)
 }
 
-#[tauri::command]
 pub fn get_latest_handoff(
     project_root: String,
     feature: String,
@@ -1993,7 +1878,6 @@ pub fn get_latest_handoff(
     team_sync::latest_handoff(Path::new(&project_root), &feature)
 }
 
-#[tauri::command]
 pub fn check_feature_spec_drift(
     project_root: String,
     feature_slug: String,
@@ -2001,7 +1885,6 @@ pub fn check_feature_spec_drift(
     team_sync::check_spec_drift(&Path::new(&project_root).join("specs").join(feature_slug))
 }
 
-#[tauri::command]
 pub fn init_team_config(project_root: String) -> Result<Vec<String>, String> {
     team_sync::init_team_config(Path::new(&project_root))
 }
@@ -2093,7 +1976,6 @@ fn compute_working_diff(project_root: &str) -> Result<String, String> {
     Ok(diff)
 }
 
-#[tauri::command]
 pub fn get_git_branch(project_root: String) -> Option<String> {
     let out = run_git(&project_root, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
     let branch = if out.status.success() {
@@ -2109,7 +1991,6 @@ pub fn get_git_branch(project_root: String) -> Option<String> {
     if branch.is_empty() { None } else { Some(branch) }
 }
 
-#[tauri::command]
 pub fn get_working_diff(project_root: String) -> Result<String, String> {
     compute_working_diff(&project_root)
 }
@@ -2127,7 +2008,6 @@ fn local_branches(project_root: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-#[tauri::command]
 pub fn list_git_branches(project_root: String) -> Result<Vec<String>, String> {
     local_branches(&project_root)
 }
@@ -2135,7 +2015,6 @@ pub fn list_git_branches(project_root: String) -> Result<Vec<String>, String> {
 /// Switch the checked-out branch. The name must match an existing local branch
 /// (so it can never be parsed as a git option), and no `--force` is used: git
 /// refuses the switch if local changes would be overwritten and we surface that.
-#[tauri::command]
 pub fn checkout_git_branch(project_root: String, branch: String) -> Result<String, String> {
     if !local_branches(&project_root)?.iter().any(|b| b == &branch) {
         return Err(format!("`{branch}` is not a local branch"));
@@ -2604,7 +2483,6 @@ fn snapshot_artifacts(project_root: &std::path::Path, feature_slug: Option<&str>
     }
 }
 
-#[tauri::command]
 pub fn is_git_repo(project_root: String) -> bool {
     std::path::Path::new(&project_root).join(".git").exists()
 }

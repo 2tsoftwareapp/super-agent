@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "../lib/daemon";
 import type { SkillDef, StepId, WorkflowDef } from "../types";
 
 export function WorkflowStepper({

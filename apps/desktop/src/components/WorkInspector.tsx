@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "../lib/daemon";
 import { PanelRightClose } from "lucide-react";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { parseUnifiedDiff } from "../lib/diffParser";

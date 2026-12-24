@@ -14,6 +14,8 @@ members = [
     "crates/workflow-engine",
     "crates/super-agent-mcp",
     "crates/team-sync",
+    "crates/daemon-core",
+    "crates/super-agentd",
 ]
 resolver = "2"
 
@@ -42,28 +44,16 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2.8.4"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-speckit-core = { path = "crates/speckit-core" }
-providers = { path = "crates/providers" }
-executor = { path = "crates/executor" }
-futures-util = "0.3"
-async-trait = "0.1"
-tokio-util = { version = "0.7", features = ["rt"] }
-agent-loop = { path = "crates/agent-loop" }
-app-state = { path = "crates/app-state" }
-memory-bridge = { path = "crates/memory-bridge" }
-search = { path = "crates/search" }
-lsp = { path = "crates/lsp" }
-acp-client = { path = "crates/acp-client" }
-skill-registry = { path = "crates/skill-registry" }
-workflow-engine = { path = "crates/workflow-engine" }
-super-agent-mcp = { path = "crates/super-agent-mcp" }
-team-sync = { path = "crates/team-sync" }
-tauri-plugin-dialog = "2.8.4"
-similar = "3.2.1"
+daemon-core = { path = "crates/daemon-core" }
+super-agentd = { path = "crates/super-agentd" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 panic = "unwind"

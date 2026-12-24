@@ -13,10 +13,15 @@ fn template_root() -> PathBuf {
     if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         return p.into();
     }
-    // tests run with cwd = crate root (src-tauri)
-    let rel = PathBuf::from("../speckit-templates");
-    if rel.is_dir() {
-        return rel;
+    // tests run with cwd = crate root (src-tauri/crates/daemon-core)
+    for rel in [
+        PathBuf::from("../../../speckit-templates"),
+        PathBuf::from("../speckit-templates"),
+        PathBuf::from("speckit-templates"),
+    ] {
+        if rel.is_dir() {
+            return rel;
+        }
     }
     PathBuf::from("speckit-templates")
 }

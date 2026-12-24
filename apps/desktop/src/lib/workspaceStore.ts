@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import {
   appendMessage,
+  hydrateWorkspacesFromRuns,
   normalizeWorkspaceContext,
   workspaceKey,
   upsertWorkspace,
@@ -10,6 +11,7 @@ import {
   type WorkspaceMap,
   type WorkspaceState,
 } from "./workspaceSessions";
+import type { RunSnapshot } from "./daemon";
 
 let workspaces: WorkspaceMap = {};
 const runContexts = new Map<string, string>();
@@ -114,6 +116,28 @@ export function removeApprovalEverywhere(approvalId: string) {
     ...workspace,
     approvals: workspace.approvals.filter((approval) => approval.approval_id !== approvalId),
   }));
+}
+
+/**
+ * Hydrate workspace chat state, active runs, and pending approvals from daemon snapshots
+ * (preserving any unsent draft text already typed by the user).
+ */
+export function hydrateFromRuns(runs: RunSnapshot[]): number {
+  const hydrated = hydrateWorkspacesFromRuns(runs);
+  const next: WorkspaceMap = { ...workspaces };
+  for (const [k, ws] of Object.entries(hydrated.workspaces)) {
+    const existing = next[k];
+    next[k] = {
+      ...ws,
+      draft: existing?.draft ?? ws.draft,
+    };
+  }
+  workspaces = next;
+  for (const [runId, k] of Object.entries(hydrated.runWorkspaces)) {
+    runContexts.set(runId, k);
+  }
+  emit();
+  return hydrated.latestSeq;
 }
 
 export type { ApprovalReq, Msg, WorkspaceContext, WorkspaceState };

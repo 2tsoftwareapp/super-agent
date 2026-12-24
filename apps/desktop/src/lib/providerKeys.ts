@@ -1,7 +1,7 @@
 // Shared provider-key status store. Module-level pub/sub so every consumer
 // (chat header dots, composer enablement, settings dialog) updates from the
 // same source the instant a key is stored or deleted — no prop threading.
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "./daemon";
 import { useSyncExternalStore } from "react";
 
 export interface VendorInfo {

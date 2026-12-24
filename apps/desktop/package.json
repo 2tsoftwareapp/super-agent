@@ -9,6 +9,11 @@
     "build": "tsc --noEmit && vite build",
     "lint": "tsc --noEmit",
     "tauri": "tauri",
+    "daemon:build": "cargo build --manifest-path src-tauri/Cargo.toml -p super-agentd --bin super-agentd",
+    "daemon:build:release": "cargo build --release --manifest-path src-tauri/Cargo.toml -p super-agentd --bin super-agentd",
+    "daemon:status": "cargo run --manifest-path src-tauri/Cargo.toml -p super-agentd --bin super-agentd -- status",
+    "daemon:stop": "cargo run --manifest-path src-tauri/Cargo.toml -p super-agentd --bin super-agentd -- stop",
+    "dev:desktop": "pnpm daemon:build && pnpm tauri dev",
     "test:ui-conventions": "node scripts/check-ui-conventions.mjs",
     "test:regression": "node scripts/test-regression-helpers.mjs"
   },

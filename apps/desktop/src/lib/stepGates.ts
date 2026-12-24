@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "./daemon";
 import { STEPS } from "./steps";
 import type { PipelineState, StepId } from "../types";
 

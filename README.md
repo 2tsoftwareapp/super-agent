@@ -1,63 +1,56 @@
 # super-agent
 
-A speckit-native AI desktop app built with Tauri (Rust + React).
+A speckit-native AI desktop app and background daemon (`super-agentd`) built with Rust, Tauri, and React.
 
-super-agent turns the [spec-kit](https://github.com/github/spec-kit) methodology into a
-desktop workflow: open a project, run the specify → clarify → plan → tasks →
-implement pipeline with an AI agent, with human approval gates at every step.
+`super-agent` turns the [spec-kit](https://github.com/github/spec-kit) methodology into a local engineering workflow: open a repository, run the `constitution → specify → clarify → plan → tasks → implement → converge` pipeline with either built-in LLM providers or external ACP coding agents, with human approval gates and a detached daemon so runs keep executing even when you restart the UI.
 
 ## Features
 
-- **Speckit pipeline** — constitution, specify, clarify, plan, tasks, implement,
-  analyze, checklist as first-class steps with artifact-driven handoff
-- **Multi-provider** — Anthropic, OpenAI, Gemini, OpenRouter and other
-  OpenAI-compatible endpoints; custom model IDs supported
-- **Approval gates** — ask / auto-edit / full-auto modes; shell commands
-  always require confirmation, including in full-auto mode
-- **Per-context workspaces** — drafts, transcripts and approvals are isolated
-  per project + feature + step
-- **Artifact editor** — read and edit spec artifacts in-app with draft safety
-- **Hybrid code search** — BM25 plus optional embedding-based semantic search
-  with cached per-project vectors, provider/model overrides, and graceful lexical fallback
-- **Exact code intelligence** — LSP-powered definition, references, and document
-  symbols for Rust, TypeScript/JavaScript, and Python when language servers are installed
-- **Agent memory** — project-scoped memory backed by ai-memory for recall and
-  agent-owned notes during pipeline runs, with an in-app read-only browser
+- **Detached background daemon (`super-agentd`)** — runs independently of the desktop window (`~/.super-agent/`) over authenticated loopback HTTP RPC + sequenced WebSocket events (`after_seq` replay). Closing or restarting the desktop app does not interrupt running agents; reopening rehydrates transcripts, active runs, and pending approvals automatically.
+- **Speckit pipeline** — `constitution`, `specify`, `clarify`, `plan`, `tasks`, `implement`, `analyze`, `checklist`, and `converge` as first-class steps with structural gate enforcement and artifact-driven handoff.
+- **Built-in & External ACP agents** — run with Anthropic, OpenAI, Gemini, OpenRouter, or OpenAI-compatible providers, or delegate to external ACP agents (OpenCode, Claude Code, Codex, Gemini CLI) with dynamic model/mode selection, role-based **Auto** routing (`coder` / `reasoning`), isolated process-group cleanup, and `terminal/*` support.
+- **Per-run Loopback MCP server** — exposes project-scoped memory, hybrid code search, and LSP tools to external ACP agents over Streamable HTTP.
+- **Approval gates & host guard** — `ask` / `auto-edit` / `full-auto` modes; agent-offered permission choices render natively in the UI, chooser questions are never auto-approved, and a strict host guard reverts out-of-policy file edits on non-implement steps.
+- **Hybrid code search & LSP intelligence** — BM25 + optional embedding-based semantic search, plus LSP definition, references, and document symbols.
+- **Agent memory & team sync** — project-scoped memory backed by `ai-memory`, PR reviews, git worktrees, knowledge graph, and spec-drift checks.
 
 ## Trust boundary
 
-Open only projects and code you trust. super-agent is not an OS sandbox: approved
-shell commands and project language servers run with your user account's
-filesystem, environment, and network access. Review commands and the project
-code they execute before approving them. Approval is not containment.
-
-The agent can invoke only tools granted to the current run. File tools reject
-out-of-project paths and skip symlinks during recursive traversal, but these
-checks are not a security boundary against concurrent hostile filesystem changes.
-Memory is keyed by the full project path. Legacy basename-scoped memory is
-preserved on disk but not automatically adopted, because it may mix projects.
+Open only projects and code you trust. `super-agent` is not an OS sandbox: approved shell commands, external ACP agents, and project language servers run with your user account's filesystem, environment, and network access. Review commands and the project code they execute before approving them. Approval is not containment.
 
 ## Architecture
 
-```
+```text
 apps/desktop/
-  src/            React + Astryx design system UI
-  src-tauri/      Rust backend
+  src/                     React + TypeScript UI (talks to super-agentd via HTTP/WS)
+  src-tauri/
+    src/                   Thin Tauri desktop shell (daemon attach/spawn + native dialog)
     crates/
-      speckit-core   pipeline steps, gates, runner state
-      agent-loop     agent execution loop
-      executor       tool execution with approval enforcement
-      providers      LLM and embeddings provider clients
-      search         project code indexing, BM25, vector cache, hybrid retrieval
-      lsp            language-server clients for exact code intelligence
-      memory-bridge  project-scoped agent memory backed by ai-memory
-      app-state      persisted app state
-  speckit-templates/  vendored, SHA256-verified spec-kit templates
+      super-agentd         Standalone detached daemon binary (Axum HTTP RPC + WebSocket)
+      daemon-core          Core RPC handlers, multi-run RunManager, EventBus, .jsonl journal
+      acp-client           ACP host for built-in & external stdio agents + strict write guard
+      super-agent-mcp      Loopback Streamable HTTP MCP server & external MCP registry
+      speckit-core         Pipeline steps, gates, runner state
+      agent-loop           Built-in agent execution loop
+      executor             Tool execution with approval enforcement
+      providers            LLM and embeddings provider clients
+      search               Project code indexing, BM25, vector cache, hybrid retrieval
+      lsp                  Language-server clients for exact code intelligence
+      memory-bridge        Project-scoped agent memory backed by ai-memory
+      skill-registry       Skill definitions loader
+      workflow-engine      Workflow presets and repo workflow loader
+      team-sync            Forge PRs, git worktrees, knowledge graph, handoffs
+      app-state            Persisted app state
+  speckit-templates/       Vendored, SHA256-verified spec-kit templates
 ```
 
-The backend logic is implemented in Rust crates; the app has no runtime
-dependency on the original spec-kit CLI — only the template format is vendored
-and hash-pinned.
+### Daemon runtime (`~/.super-agent/`)
+
+- `daemon.json` (`0600`) — active PID, loopback address/port, bearer token, version
+- `daemon.lock` — exclusive `flock` preventing duplicate daemons per `SUPER_AGENT_HOME`
+- `daemon.log` — daemon stdout/stderr log
+- `memory/` — embedded SQLite `ai-memory` store (single-writer owned by `super-agentd`)
+- `runs/<run_id>.jsonl` — append-only run metadata and sequenced event journal
 
 ## Development
 
@@ -65,15 +58,22 @@ Requires Node 22+, pnpm 9, Rust stable, and Tauri system dependencies.
 
 ```bash
 pnpm install
-pnpm dev            # run the desktop app in dev mode
-pnpm build          # typecheck + production web build
-pnpm test           # ui-conventions + regression checks
-pnpm lint           # eslint
-pnpm desktop:build  # produce platform bundle
+
+# Desktop app (builds super-agentd and launches Tauri dev shell)
+pnpm --filter @super-agent/desktop dev:desktop
+
+# Daemon CLI helpers
+pnpm --filter @super-agent/desktop daemon:build
+pnpm --filter @super-agent/desktop daemon:status
+pnpm --filter @super-agent/desktop daemon:stop
+
+# Build & tests
+pnpm --filter @super-agent/desktop build
+pnpm --filter @super-agent/desktop test:ui-conventions
+pnpm --filter @super-agent/desktop test:regression
 (cd apps/desktop/src-tauri && cargo test --workspace)
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Vendored spec-kit templates retain their own
-upstream license (`apps/desktop/speckit-templates/UPSTREAM-LICENSE`).
+MIT — see [LICENSE](LICENSE). Vendored spec-kit templates retain their own upstream license (`apps/desktop/speckit-templates/UPSTREAM-LICENSE`).

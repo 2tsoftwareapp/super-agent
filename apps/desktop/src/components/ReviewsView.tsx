@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { rpc as invoke } from "../lib/daemon";
 import { parseUnifiedDiff } from "../lib/diffParser";
 import { useAppToast } from "../lib/toast";
 import type {
