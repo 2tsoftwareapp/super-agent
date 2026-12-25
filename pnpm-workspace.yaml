@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
+  - "packages/*"
 
 overrides:
   "express@<5.3.0": "^5.3.0"

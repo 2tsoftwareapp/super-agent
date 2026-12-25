@@ -175,6 +175,24 @@ export function Sidebar({
     }
   };
 
+  const openPrIsolated = async (path: string) => {
+    const ref = parseAgentWorktree(path);
+    if (!ref) return;
+    const running = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
+    if (running) {
+      toast.error("Can't open a PR yet", "This workspace has a running agent. Stop it first.");
+      return;
+    }
+    const title = `Agent changes: ${ref.slug}`;
+    if (!window.confirm(`Commit the changes in "${ref.slug}", push branch agent/${ref.slug} to the remote and open a pull request titled "${title}"?`)) return;
+    try {
+      const url = await invoke<string>("open_agent_pull_request", { projectRoot: ref.parent, worktreePath: path, title, body: "" });
+      toast.success("Pull request opened", url);
+    } catch (e) {
+      toast.error("Couldn't open pull request", String(e));
+    }
+  };
+
   useEffect(() => {
     if (!projectRoot) {
       setHandoffs([]);
@@ -419,6 +437,17 @@ export function Sidebar({
                     onClick={onNewChat}
                   >
                     <Plus size={16} strokeWidth={1.75} />
+                  </button>
+                ) : null}
+                {wtRef ? (
+                  <button
+                    type="button"
+                    className="sa-icon-btn sa-proj-act"
+                    aria-label={`Open pull request for ${wtRef.slug}`}
+                    title="Push and open a pull request"
+                    onClick={() => void openPrIsolated(path)}
+                  >
+                    <GitPullRequest size={15} strokeWidth={1.75} />
                   </button>
                 ) : null}
                 {wtRef ? (

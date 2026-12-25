@@ -1,3 +1,4 @@
+import { SecuritySection } from "./SecuritySection";
 import { useEffect, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { WAND_AGENT_KEY, WAND_FOLLOW_CHAT } from "./WandField";
@@ -671,6 +672,7 @@ export function SettingsView({
                 Structural guardrails enforced by the Rust ACP Host regardless of which external or built-in agent runs.
               </p>
             </div>
+            <SecuritySection projectRoot={projectRoot} />
             <section className="sa-settings-group">
               <h2 className="sa-doc-h2">Strict Host Guard</h2>
               <div className="sa-settings-surface">

@@ -88,7 +88,6 @@ export function CompareView({
         setLanes((ls) => ls.filter((l) => !l.path || alive.has(l.path.replace(/^\/private/, ""))));
       })
       .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectRoot]);
 
   const providerId = localStorage.getItem("super-agent-provider") ?? "anthropic";
@@ -242,6 +241,22 @@ export function CompareView({
       toast.success("Merged", String(res));
     } catch (e) {
       toast.error("Merge failed", String(e));
+    }
+  };
+
+  const openPr = async (lane: Lane) => {
+    const title = `${lane.display}: ${prompt.trim().split("\n")[0].slice(0, 70)}`;
+    if (!window.confirm(`Push branch agent/${lane.slug} to the remote and open a pull request titled:\n\n${title}`)) return;
+    try {
+      const url = await invoke<string>("open_agent_pull_request", {
+        projectRoot,
+        worktreePath: lane.path,
+        title,
+        body: `${prompt.trim()}\n\nProduced by ${lane.display} in Super Agent's Compare view.`,
+      });
+      toast.success("Pull request opened", url);
+    } catch (e) {
+      toast.error("Couldn't open pull request", String(e));
     }
   };
 
@@ -403,6 +418,9 @@ export function CompareView({
                         </button>
                         <button type="button" className="sa-btn-ghost sa-btn-sm" disabled={running || files.length === 0} title="Commit this result and merge it into your current branch" onClick={() => void mergeLane(lane)}>
                           Merge
+                        </button>
+                        <button type="button" className="sa-btn-ghost sa-btn-sm" disabled={running || files.length === 0} title="Push this branch and open a pull request" onClick={() => void openPr(lane)}>
+                          Open PR
                         </button>
                       </div>
                       {open[lane.key] && raw && (
