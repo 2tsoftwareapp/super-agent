@@ -2059,6 +2059,17 @@ pub fn create_pr_worktree(
     .map(|p| p.to_string_lossy().to_string())
 }
 
+/// Remove an isolated worktree. Only paths under `<project>/.super-agent/worktrees/` are accepted.
+pub fn remove_agent_worktree(project_root: String, worktree_path: String) -> Result<(), String> {
+    let root = Path::new(&project_root);
+    let wt = Path::new(&worktree_path);
+    let base = root.join(".super-agent").join("worktrees");
+    if !wt.starts_with(&base) || wt == base {
+        return Err("refusing to remove a path outside .super-agent/worktrees".into());
+    }
+    team_sync::remove_worktree(root, wt)
+}
+
 pub fn get_knowledge_graph(project_root: String) -> team_sync::KnowledgeGraph {
     team_sync::build_knowledge_graph(Path::new(&project_root))
 }

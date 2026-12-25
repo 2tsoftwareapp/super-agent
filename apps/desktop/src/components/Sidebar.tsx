@@ -8,6 +8,7 @@ import {
   Command,
   FolderGit2,
   FolderPlus,
+  GitBranch,
   X,
   GitPullRequest,
   LayoutGrid,
@@ -19,7 +20,8 @@ import {
   Share2,
   Sun,
 } from "lucide-react";
-import { getRecents, removeRecent } from "../lib/recents";
+import { addRecent, getRecents, removeRecent } from "../lib/recents";
+import { parseAgentWorktree, worktreeSlug } from "../lib/worktrees";
 import { Logo } from "./Logo";
 import { ResizeHandle } from "./ResizeHandle";
 import type { RepoInfo } from "../lib/repoInfo";
@@ -100,6 +102,54 @@ export function Sidebar({
   const [otherFeatures, setOtherFeatures] = useState<Record<string, Feature[] | "error">>({});
   const [, bumpRecents] = useState(0);
   const workspaces = useWorkspaces();
+  const [wtDraft, setWtDraft] = useState<string | null>(null);
+  const [wtBusy, setWtBusy] = useState(false);
+  const [wtError, setWtError] = useState<string | null>(null);
+
+  const createIsolated = async () => {
+    if (!projectRoot || wtDraft === null) return;
+    const slug = worktreeSlug(wtDraft);
+    if (!slug) {
+      setWtError("Enter a short name, e.g. fix-login");
+      return;
+    }
+    setWtBusy(true);
+    setWtError(null);
+    try {
+      const path = await invoke<string>("create_pr_worktree", {
+        projectRoot,
+        slug,
+        branchName: `agent/${slug}`,
+        baseRef: null,
+      });
+      addRecent(path);
+      setWtDraft(null);
+      onOpenProject(path);
+    } catch (e) {
+      setWtError(String(e));
+    } finally {
+      setWtBusy(false);
+    }
+  };
+
+  const removeIsolated = async (path: string) => {
+    const ref = parseAgentWorktree(path);
+    if (!ref) return;
+    const running = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
+    if (running) {
+      setWtError("This workspace has a running agent. Stop it first.");
+      return;
+    }
+    if (!window.confirm(`Remove isolated workspace "${ref.slug}"? Uncommitted changes in it will be lost. The branch agent/${ref.slug} is kept.`)) return;
+    try {
+      await invoke("remove_agent_worktree", { projectRoot: ref.parent, worktreePath: path });
+      removeRecent(path);
+      bumpRecents((n) => n + 1);
+      if (path === projectRoot) onOpenProject(ref.parent);
+    } catch (e) {
+      setWtError(String(e));
+    }
+  };
 
   useEffect(() => {
     if (!projectRoot) {
@@ -300,7 +350,8 @@ export function Sidebar({
         {projects.map((path) => {
           const isCurrent = path === projectRoot;
           const open = isExpanded(path);
-          const name = isCurrent ? repo.forge?.repo || repo.label : baseName(path);
+          const wtRef = parseAgentWorktree(path);
+          const name = wtRef ? `${baseName(wtRef.parent)} · ${wtRef.slug}` : isCurrent ? repo.forge?.repo || repo.label : baseName(path);
           const list: Feature[] | "error" | undefined = isCurrent ? features : otherFeatures[path];
           const count = Array.isArray(list) ? list.length : null;
           const anyRunning = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
@@ -315,11 +366,26 @@ export function Sidebar({
                   onClick={() => toggleProject(path)}
                 >
                   {open ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
-                  <FolderGit2 size={16} strokeWidth={1.75} />
+                  {wtRef ? <GitBranch size={16} strokeWidth={1.75} /> : <FolderGit2 size={16} strokeWidth={1.75} />}
                   <span className="sa-proj-name">{name}</span>
+                  {wtRef && <span className="sa-wf-meta">isolated</span>}
                   {anyRunning && <span className="sa-dot accent pulse" aria-label="running" />}
                   {count !== null && <span className="sa-wf-meta sa-tabular">{count}</span>}
                 </button>
+                {isCurrent && !wtRef && (
+                  <button
+                    type="button"
+                    className="sa-icon-btn sa-proj-act"
+                    aria-label={`New isolated workspace in ${name}`}
+                    title="New isolated workspace (git worktree)"
+                    onClick={() => {
+                      setWtError(null);
+                      setWtDraft(wtDraft === null ? "" : null);
+                    }}
+                  >
+                    <GitBranch size={15} strokeWidth={1.75} />
+                  </button>
+                )}
                 {isCurrent ? (
                   <button
                     type="button"
@@ -330,7 +396,18 @@ export function Sidebar({
                   >
                     <Plus size={16} strokeWidth={1.75} />
                   </button>
-                ) : (
+                ) : null}
+                {wtRef ? (
+                  <button
+                    type="button"
+                    className="sa-icon-btn sa-proj-act"
+                    aria-label={`Remove isolated workspace ${wtRef.slug}`}
+                    title="Remove isolated workspace"
+                    onClick={() => void removeIsolated(path)}
+                  >
+                    <X size={15} strokeWidth={1.75} />
+                  </button>
+                ) : !isCurrent ? (
                   <button
                     type="button"
                     className="sa-icon-btn sa-proj-act"
@@ -343,8 +420,34 @@ export function Sidebar({
                   >
                     <X size={15} strokeWidth={1.75} />
                   </button>
-                )}
+                ) : null}
               </div>
+
+              {isCurrent && !wtRef && wtDraft !== null && (
+                <form
+                  className="sa-wt-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void createIsolated();
+                  }}
+                >
+                  <input
+                    autoFocus
+                    className="sa-wt-input"
+                    placeholder="workspace name, e.g. fix-login"
+                    aria-label="Isolated workspace name"
+                    value={wtDraft}
+                    disabled={wtBusy}
+                    onChange={(e) => setWtDraft(e.target.value)}
+                    onKeyDown={(e) => e.key === "Escape" && setWtDraft(null)}
+                  />
+                  <button type="submit" className="sa-btn-ghost sa-btn-sm" disabled={wtBusy}>
+                    {wtBusy ? "…" : "Create"}
+                  </button>
+                  <div className="sa-sidebar-empty">New branch agent/&lt;name&gt; in its own folder, so parallel agents never collide.</div>
+                </form>
+              )}
+              {isCurrent && wtError && <div className="sa-sidebar-empty" role="alert">{wtError}</div>}
 
               {open && (
                 <div className="sa-proj-sessions">

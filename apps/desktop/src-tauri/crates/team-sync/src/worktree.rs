@@ -78,6 +78,8 @@ pub fn create_worktree(
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
+    exclude_worktree_dir(project_root);
+
     let mut args = vec![
         "worktree".to_string(),
         "add".to_string(),
@@ -98,6 +100,32 @@ pub fn create_worktree(
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(wt_dir)
+}
+
+/// Keep `.super-agent/worktrees/` out of the main checkout's `git status` without touching `.gitignore`.
+fn exclude_worktree_dir(project_root: &Path) {
+    let Ok(out) = Command::new("git")
+        .args(["rev-parse", "--git-path", "info/exclude"])
+        .current_dir(project_root)
+        .output()
+    else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    let rel = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let path = if Path::new(&rel).is_absolute() { PathBuf::from(rel) } else { project_root.join(rel) };
+    let entry = ".super-agent/worktrees/";
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    if existing.lines().any(|l| l.trim() == entry) {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let sep = if existing.is_empty() || existing.ends_with('\n') { "" } else { "\n" };
+    let _ = std::fs::write(&path, format!("{existing}{sep}{entry}\n"));
 }
 
 pub fn remove_worktree(project_root: &Path, worktree_path: &Path) -> Result<(), String> {

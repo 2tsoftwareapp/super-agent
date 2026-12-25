@@ -128,6 +128,10 @@ mod tests {
         let wt = create_worktree(root, "pr-42", "review/pr-42", Some("main")).unwrap();
         assert!(wt.join("README.md").is_file());
 
+        // The worktree dir must not pollute the main checkout's `git status`.
+        let status = Command::new("git").args(["status", "--porcelain"]).current_dir(root).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&status.stdout).trim(), "", "worktree dir should be excluded");
+
         let listed = list_worktrees(root).unwrap();
         assert_eq!(listed.len(), 2);
         assert!(listed.iter().any(|w| w.branch.as_deref() == Some("review/pr-42")));
