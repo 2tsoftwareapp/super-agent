@@ -4,9 +4,9 @@ A speckit-native AI desktop app and background daemon (`super-agentd`) built wit
 
 `super-agent` turns the [spec-kit](https://github.com/github/spec-kit) methodology into a local engineering workflow: open a repository, run the `constitution → specify → clarify → plan → tasks → implement → converge` pipeline with either built-in LLM providers or external ACP coding agents, with human approval gates and a detached daemon so runs keep executing even when you restart the UI.
 
-[![Super Agent intro video](docs/media/intro-poster.png)](docs/media/intro.mp4)
+[![Super Agent intro](docs/media/intro.gif)](docs/media/intro.mp4)
 
-<sub>▶ Click the poster to watch the 36 s intro (`docs/media/intro.mp4`).</sub>
+<sub>Silent preview. Click for the full 36 s intro with sound: [`docs/media/intro.mp4`](docs/media/intro.mp4).</sub>
 
 ## Features
 
