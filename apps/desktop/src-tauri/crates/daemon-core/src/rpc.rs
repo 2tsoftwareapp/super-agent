@@ -129,6 +129,72 @@ pub async fn dispatch_rpc(
             commands::respond_approval(&state, a.approval_id, a.approved, a.option_id)?;
             Ok(Value::Null)
         }
+        "get_policy" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+            }
+            let a: A = decode(params)?;
+            let path = crate::policy::Policy::path_for(std::path::Path::new(&a.project_root));
+            ok_json(json!({
+                "path": path,
+                "exists": path.exists(),
+                "policy": crate::policy::Policy::load(std::path::Path::new(&a.project_root))?,
+            }))
+        }
+        "save_policy" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                policy: crate::policy::Policy,
+            }
+            let a: A = decode(params)?;
+            let json_text = serde_json::to_string(&a.policy).map_err(|e| e.to_string())?;
+            crate::policy::Policy::parse(&json_text)?; // same validation as a hand-edited file
+            let path = a.policy.save(std::path::Path::new(&a.project_root))?;
+            state.runs.audit().record("policy_changed", "user", &a.project_root, "", json!({ "policy": a.policy }));
+            ok_json(path)
+        }
+        "create_approver" => {
+            #[derive(Deserialize)]
+            struct A {
+                name: String,
+            }
+            let a: A = decode(params)?;
+            let (approver, token) = state.approvers.create(&a.name)?;
+            state.runs.audit().record("approver_created", "user", "", "", json!({ "approver": approver.id, "name": approver.name }));
+            ok_json(json!({ "approver": approver, "token": token }))
+        }
+        "list_approvers" => ok_json(state.approvers.list()),
+        "revoke_approver" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+            }
+            let a: A = decode(params)?;
+            let done = state.approvers.revoke(&a.id);
+            if done {
+                state.runs.audit().record("approver_revoked", "user", "", "", json!({ "approver": a.id }));
+            }
+            ok_json(done)
+        }
+        "list_pending_approvals" => ok_json(state.runs.all_pending_approvals()),
+        "export_audit_log" => {
+            #[derive(Deserialize)]
+            struct A {
+                #[serde(default)]
+                format: Option<String>,
+                #[serde(default)]
+                filter: crate::audit::AuditFilter,
+            }
+            let a: A = decode(params)?;
+            ok_json(state.runs.audit().export(&a.filter, a.format.as_deref().unwrap_or("json"))?)
+        }
+        "verify_audit_log" => ok_json(state.runs.audit().verify()),
         "cancel_run" => {
             #[derive(Deserialize, Default)]
             #[serde(rename_all = "camelCase")]
@@ -441,7 +507,32 @@ pub async fn dispatch_rpc(
                 worktree_path: String,
             }
             let a: A = decode(params)?;
-            ok_json(commands::remove_agent_worktree(a.project_root, a.worktree_path)?)
+            commands::remove_agent_worktree(a.project_root.clone(), a.worktree_path.clone())?;
+            state.runs.audit().record("worktree_removed", "user", &a.project_root, "", json!({ "worktree": a.worktree_path }));
+            ok_json(())
+        }
+        "open_agent_pull_request" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                #[serde(alias = "worktree_path")]
+                worktree_path: String,
+                title: String,
+                #[serde(default)]
+                body: String,
+            }
+            let a: A = decode(params)?;
+            let url = commands::open_agent_pull_request(a.project_root.clone(), a.worktree_path.clone(), a.title.clone(), a.body)?;
+            state.runs.audit().record(
+                "pull_request_opened",
+                "user",
+                &a.project_root,
+                "",
+                json!({ "worktree": a.worktree_path, "title": a.title, "url": url }),
+            );
+            ok_json(url)
         }
         "merge_agent_worktree" => {
             #[derive(Deserialize)]
@@ -453,7 +544,9 @@ pub async fn dispatch_rpc(
                 worktree_path: String,
             }
             let a: A = decode(params)?;
-            ok_json(commands::merge_agent_worktree(a.project_root, a.worktree_path)?)
+            let res = commands::merge_agent_worktree(a.project_root.clone(), a.worktree_path.clone())?;
+            state.runs.audit().record("worktree_merged", "user", &a.project_root, "", json!({ "worktree": a.worktree_path, "merge": res }));
+            ok_json(res)
         }
         "get_knowledge_graph" => {
             #[derive(Deserialize)]

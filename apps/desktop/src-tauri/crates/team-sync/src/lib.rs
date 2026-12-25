@@ -13,7 +13,7 @@ pub use continuity::{
     ClaimedTask, HandoffEntry, SpecDriftReport,
 };
 pub use forge::{
-    detect_forge, format_review_body_with_checklist, get_pull_request_detail, list_pull_requests,
+    create_pull_request, detect_forge, format_review_body_with_checklist, get_pull_request_detail, list_pull_requests,
     parse_github_pr_list_json, parse_gitlab_mr_list_json, parse_remote_url, submit_pr_review,
     ChecklistSignOffItem, DraftInlineComment, ForgeInfo, ForgeKind, PrCommentThread,
     PullRequestDetail, PullRequestSummary, ReviewVerdict,
@@ -23,7 +23,7 @@ pub use knowledge::{
     KnowledgeNode, KnowledgeNodeType,
 };
 pub use worktree::{
-    create_worktree, list_worktrees, merge_worktree_branch, parse_worktree_porcelain, remove_worktree,
+    create_worktree, list_worktrees, commit_all, merge_worktree_branch, parse_worktree_porcelain, remove_worktree,
     shared_cargo_target_dir, WorktreeInfo,
 };
 
@@ -243,5 +243,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "ours\n");
         let st = std::process::Command::new("git").args(["status", "--porcelain"]).current_dir(root).output().unwrap();
         assert!(String::from_utf8_lossy(&st.stdout).trim().is_empty(), "main left clean");
+    }
+
+    #[test]
+    fn create_pull_request_requires_a_forge_remote_and_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git").args(args).current_dir(root).output().unwrap().status.success());
+        };
+        git(&["init", "-q", "-b", "main"]);
+        assert!(create_pull_request(root, " ", "", None).unwrap_err().contains("title"));
+        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i"]);
+        let err = create_pull_request(root, "t", "", None).unwrap_err();
+        assert!(err.contains("No GitHub or GitLab remote"), "{err}");
     }
 }

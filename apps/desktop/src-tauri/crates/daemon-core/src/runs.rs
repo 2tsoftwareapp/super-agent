@@ -95,12 +95,15 @@ pub struct RunManager {
     runs: Mutex<HashMap<String, RunEntry>>,
     /// Maps approval_id -> run_id for O(1) lookup on `respond_approval`.
     approval_index: Mutex<HashMap<String, String>>,
+    audit: Arc<crate::audit::AuditLog>,
 }
 
 impl RunManager {
     pub fn new(runs_dir: PathBuf, events: Arc<EventBus>) -> Self {
         let _ = std::fs::create_dir_all(&runs_dir);
+        let audit_path = runs_dir.parent().map(|p| p.join("audit.jsonl")).unwrap_or_else(|| runs_dir.join("audit.jsonl"));
         let mgr = Self {
+            audit: Arc::new(crate::audit::AuditLog::open(audit_path)),
             runs_dir,
             events,
             runs: Mutex::new(HashMap::new()),
@@ -110,9 +113,21 @@ impl RunManager {
         mgr
     }
 
+    pub fn audit(&self) -> &Arc<crate::audit::AuditLog> {
+        &self.audit
+    }
+
     pub fn register_run(&self, meta: RunMeta) -> CancellationToken {
         let cancel_token = CancellationToken::new();
         let run_id = meta.run_id.clone();
+        let agent = meta.author.as_ref().map(|a| a.name.as_str()).unwrap_or("builtin");
+        self.audit.record(
+            "run_started",
+            &format!("agent:{agent}"),
+            &meta.project_root,
+            &run_id,
+            serde_json::json!({ "step": meta.step, "chat_id": meta.chat_id, "prompt_chars": meta.user_input.chars().count() }),
+        );
         self.append_journal(&run_id, &JournalLine::Meta(meta.clone()));
         let entry = RunEntry {
             meta,
@@ -180,6 +195,14 @@ impl RunManager {
         if let Ok(mut idx) = self.approval_index.lock() {
             idx.insert(approval_id, run_id.to_string());
         }
+        let (project, tool, detail) = (self.project_of(run_id), request.tool.clone(), request.detail.clone());
+        self.audit.record(
+            "approval_requested",
+            "agent",
+            &project,
+            run_id,
+            serde_json::json!({ "approval_id": request.approval_id, "tool": tool, "detail": truncate(&detail, 300) }),
+        );
         let ev = self
             .events
             .publish(run_id, DaemonEventKind::ApprovalRequest { request });
@@ -209,11 +232,54 @@ impl RunManager {
         );
     }
 
+    /// Every approval currently waiting for an answer, with the run it belongs to.
+    pub fn all_pending_approvals(&self) -> Vec<PendingApprovalView> {
+        let Ok(runs) = self.runs.lock() else { return Vec::new() };
+        let mut out: Vec<PendingApprovalView> = runs
+            .values()
+            .flat_map(|e| {
+                e.pending_approvals.values().map(|p| PendingApprovalView {
+                    approval: p.payload.clone(),
+                    project_root: e.meta.project_root.clone(),
+                    agent: e.meta.author.as_ref().map(|a| a.name.clone()).unwrap_or_else(|| "builtin".into()),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.approval.approval_id.cmp(&b.approval.approval_id));
+        out
+    }
+
+    /// Project root of the run an approval belongs to.
+    pub fn project_for_approval(&self, approval_id: &str) -> Option<String> {
+        let run_id = self.approval_index.lock().ok()?.get(approval_id).cloned()?;
+        Some(self.project_of(&run_id))
+    }
+
+    fn project_of(&self, run_id: &str) -> String {
+        self.runs
+            .lock()
+            .ok()
+            .and_then(|r| r.get(run_id).map(|e| e.meta.project_root.clone()))
+            .unwrap_or_default()
+    }
+
     pub fn respond_approval(
         &self,
         approval_id: &str,
         approved: bool,
         option_id: Option<String>,
+    ) -> Result<(), String> {
+        self.respond_approval_as(approval_id, approved, option_id, "user")
+    }
+
+    /// Like [`respond_approval`](Self::respond_approval) but records who decided (`user`,
+    /// `remote:<approver>`, `policy`) in the audit log.
+    pub fn respond_approval_as(
+        &self,
+        approval_id: &str,
+        approved: bool,
+        option_id: Option<String>,
+        decider: &str,
     ) -> Result<(), String> {
         let run_id = self
             .approval_index
@@ -241,6 +307,13 @@ impl RunManager {
             DaemonEventKind::ApprovalResolved {
                 approval_id: approval_id.to_string(),
             },
+        );
+        self.audit.record(
+            "approval_resolved",
+            decider,
+            &self.project_of(&run_id),
+            &run_id,
+            serde_json::json!({ "approval_id": approval_id, "approved": approved, "option_id": option_id }),
         );
 
         match pending {
@@ -276,6 +349,13 @@ impl RunManager {
         let meta_to_save = if let Ok(mut runs) = self.runs.lock() {
             if let Some(entry) = runs.get_mut(run_id) {
                 entry.meta.status = status;
+                self.audit.record(
+                    "run_finished",
+                    "daemon",
+                    &entry.meta.project_root,
+                    run_id,
+                    serde_json::json!({ "status": format!("{status:?}").to_lowercase() }),
+                );
                 entry.meta.finished_at_ms = Some(now_ms());
                 entry.mcp_status = None;
                 for (id, _) in entry.pending_approvals.drain() {
@@ -464,4 +544,20 @@ fn load_journal_file(path: &Path) -> Option<RunEntry> {
         pending_approvals: HashMap::new(),
         mcp_status: None,
     })
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(max).collect::<String>())
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingApprovalView {
+    #[serde(flatten)]
+    pub approval: ApprovalRequestInfo,
+    pub project_root: String,
+    pub agent: String,
 }

@@ -476,3 +476,69 @@ pub fn submit_pr_review(
         ForgeKind::Unknown => Err("No GitHub or GitLab remote detected".into()),
     }
 }
+
+/// Commit any pending changes in `worktree`, push its branch to `origin` and open a pull/merge
+/// request against `base` (the repo's default branch when `None`). Returns the PR URL.
+pub fn create_pull_request(
+    worktree: &Path,
+    title: &str,
+    body: &str,
+    base: Option<&str>,
+) -> Result<String, String> {
+    use crate::worktree::{commit_all, git_in};
+    if title.trim().is_empty() {
+        return Err("title is required".into());
+    }
+    let branch = git_in(worktree, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if branch == "HEAD" {
+        return Err("detached HEAD: nothing to open a pull request from".into());
+    }
+    let info = detect_forge(worktree);
+    if info.kind == ForgeKind::Unknown {
+        return Err("No GitHub or GitLab remote detected for this repo".into());
+    }
+    if !info.cli_available {
+        return Err(format!(
+            "the `{}` CLI is required to open pull requests",
+            if info.kind == ForgeKind::Github { "gh" } else { "glab" }
+        ));
+    }
+    commit_all(worktree, title)?;
+    git_in(worktree, &["push", "-u", "origin", &branch])?;
+    let run = |cmd: &str, args: Vec<String>| -> Result<String, String> {
+        let out = Command::new(cmd)
+            .args(&args)
+            .current_dir(worktree)
+            .output()
+            .map_err(|e| format!("{cmd}: {e}"))?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    };
+    match info.kind {
+        ForgeKind::Github => {
+            let mut args = vec!["pr", "create", "--head", &branch, "--title", title, "--body", body]
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<_>>();
+            if let Some(b) = base {
+                args.extend(["--base".to_string(), b.to_string()]);
+            }
+            run("gh", args)
+        }
+        _ => {
+            let mut args = vec![
+                "mr", "create", "--source-branch", &branch, "--title", title, "--description", body, "--yes",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>();
+            if let Some(b) = base {
+                args.extend(["--target-branch".to_string(), b.to_string()]);
+            }
+            run("glab", args)
+        }
+    }
+}

@@ -357,6 +357,13 @@ pub fn fire(state: &Arc<DaemonState>, automation: &Automation) -> Result<String,
     } else {
         automation.project_root.clone()
     };
+    state.runs.audit().record(
+        "automation_fired",
+        &format!("automation:{}", automation.name),
+        &project_root,
+        "",
+        serde_json::json!({ "automation_id": automation.id, "schedule": automation.schedule, "isolated": automation.isolate }),
+    );
     commands::start_run_step(
         Arc::clone(state),
         RunStepInput {

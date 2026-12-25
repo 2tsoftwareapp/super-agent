@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "super-agentd"
 path = "src/main.rs"
 
+[[bin]]
+name = "super-agent"
+path = "src/bin/super-agent.rs"
+
 [dependencies]
 daemon-core = { path = "../daemon-core" }
 axum = { version = "0.8", features = ["ws"] }

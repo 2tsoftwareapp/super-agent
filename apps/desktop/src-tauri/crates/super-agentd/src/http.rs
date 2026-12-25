@@ -19,6 +19,8 @@ struct HttpState {
     daemon: Arc<DaemonState>,
     token: String,
     shutdown_tx: watch::Sender<bool>,
+    /// Failed approver authentications in the current window: (window start ms, count).
+    failures: Arc<std::sync::Mutex<(u64, u32)>>,
 }
 
 pub fn build_router(
@@ -30,6 +32,7 @@ pub fn build_router(
         daemon,
         token,
         shutdown_tx,
+        failures: Arc::new(std::sync::Mutex::new((0, 0))),
     };
 
     let cors = CorsLayer::new()
@@ -57,22 +60,35 @@ pub fn build_router(
         .route("/api/runs", get(list_runs))
         .route("/api/runs/{run_id}", get(get_run))
         .route("/api/events", get(events_ws))
+        .route("/api/approvals", get(list_approvals))
+        .route("/api/approvals/{approval_id}", post(answer_approval))
+        .route("/approve", get(approve_page))
         .layer(cors)
         .with_state(state)
 }
 
+/// Constant-time comparison so response timing does not leak how much of a token matched.
+fn token_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut diff = (a.len() ^ b.len()) as u8;
+    for i in 0..a.len().max(b.len()) {
+        diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+    }
+    diff == 0
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
 fn is_authorized(headers: &HeaderMap, query_token: Option<&str>, expected: &str) -> bool {
-    if let Some(auth) = headers.get(axum::http::header::AUTHORIZATION) {
-        if let Ok(s) = auth.to_str() {
-            if let Some(bearer) = s.strip_prefix("Bearer ") {
-                if bearer == expected {
-                    return true;
-                }
-            }
+    if let Some(b) = bearer(headers) {
+        if token_eq(b, expected) {
+            return true;
         }
     }
     if let Some(q) = query_token {
-        if q == expected {
+        if token_eq(q, expected) {
             return true;
         }
     }
@@ -243,4 +259,128 @@ async fn handle_ws(socket: WebSocket, daemon: Arc<DaemonState>, after_seq: u64) 
             }
         }
     }
+}
+
+const MAX_FAILURES: u32 = 10;
+const WINDOW_MS: u64 = 60_000;
+
+fn throttled(state: &HttpState) -> bool {
+    let now = daemon_core::events::now_ms();
+    let Ok(mut f) = state.failures.lock() else { return true };
+    if now.saturating_sub(f.0) > WINDOW_MS {
+        *f = (now, 0);
+    }
+    f.1 >= MAX_FAILURES
+}
+
+fn note_failure(state: &HttpState) {
+    if let Ok(mut f) = state.failures.lock() {
+        f.1 += 1;
+    }
+}
+
+/// Who is calling an approval endpoint.
+enum Caller {
+    /// The daemon's own token (the desktop app, the CLI).
+    Local,
+    /// A paired remote device.
+    Remote(String),
+}
+
+fn approval_caller(state: &HttpState, headers: &HeaderMap) -> Result<Caller, Response> {
+    if throttled(state) {
+        return Err((StatusCode::TOO_MANY_REQUESTS, Json(json!({ "ok": false, "error": "too many failed attempts, retry in a minute" }))).into_response());
+    }
+    let Some(b) = bearer(headers) else {
+        note_failure(state);
+        return Err(unauthorized());
+    };
+    if token_eq(b, &state.token) {
+        return Ok(Caller::Local);
+    }
+    match state.daemon.approvers.authenticate(b) {
+        Some(a) => Ok(Caller::Remote(a.name)),
+        None => {
+            note_failure(state);
+            Err(unauthorized())
+        }
+    }
+}
+
+async fn list_approvals(State(state): State<HttpState>, headers: HeaderMap) -> Response {
+    let caller = match approval_caller(&state, &headers) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let mut pending = state.daemon.runs.all_pending_approvals();
+    if matches!(caller, Caller::Remote(_)) {
+        // A remote device only sees approvals its project's policy lets it answer, and never
+        // the absolute project path.
+        pending.retain(|p| {
+            daemon_core::policy::Policy::load(std::path::Path::new(&p.project_root))
+                .map(|pol| pol.allow_remote_approval)
+                .unwrap_or(false)
+        });
+        for p in &mut pending {
+            p.project_root = p.project_root.rsplit('/').next().unwrap_or("").to_string();
+        }
+    }
+    (StatusCode::OK, Json(json!({ "ok": true, "data": pending }))).into_response()
+}
+
+#[derive(Deserialize)]
+struct AnswerBody {
+    approved: bool,
+    #[serde(default)]
+    option_id: Option<String>,
+}
+
+async fn answer_approval(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Path(approval_id): Path<String>,
+    Json(body): Json<AnswerBody>,
+) -> Response {
+    let caller = match approval_caller(&state, &headers) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let decider = match &caller {
+        Caller::Local => "user".to_string(),
+        Caller::Remote(name) => {
+            let allowed = state
+                .daemon
+                .runs
+                .project_for_approval(&approval_id)
+                .map(|p| {
+                    daemon_core::policy::Policy::load(std::path::Path::new(&p))
+                        .map(|pol| pol.allow_remote_approval)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
+            if !allowed {
+                return (StatusCode::FORBIDDEN, Json(json!({ "ok": false, "error": "remote approval is not allowed for this project" }))).into_response();
+            }
+            format!("remote:{name}")
+        }
+    };
+    match state.daemon.runs.respond_approval_as(&approval_id, body.approved, body.option_id, &decider) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": e }))).into_response(),
+    }
+}
+
+/// Single-file phone-friendly page. The token comes from the URL fragment (`#t=...`), which
+/// browsers never send to the server, and is kept only in memory.
+async fn approve_page() -> Response {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+            (axum::http::header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"),
+            (axum::http::header::REFERRER_POLICY, "no-referrer"),
+        ],
+        include_str!("approve.html"),
+    )
+        .into_response()
 }

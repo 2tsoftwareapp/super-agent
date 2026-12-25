@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Super Agent approvals</title>
+<style>
+body{margin:0;font:16px/1.5 -apple-system,system-ui,sans-serif;background:#0f1115;color:#e8e8ea;padding:16px;max-width:640px;margin:0 auto}
+h1{font-size:18px}.card{background:#1a1d24;border:1px solid #2a2f3a;border-radius:12px;padding:14px;margin:12px 0}
+.meta{color:#9aa0ac;font-size:13px}pre{white-space:pre-wrap;word-break:break-word;background:#0f1115;border-radius:8px;padding:10px;font-size:13px;max-height:240px;overflow:auto}
+button{font:inherit;border:0;border-radius:10px;padding:12px 18px;margin-right:8px;cursor:pointer}
+.ok{background:#2f9e5b;color:#fff}.no{background:#3a3f4b;color:#fff}.err{color:#ff8a8a}
+</style></head><body>
+<h1>Pending approvals</h1><div id="st" class="meta">Connecting…</div><div id="list"></div>
+<script>
+const token=new URLSearchParams(location.hash.slice(1)).get("t");
+history.replaceState(null,"",location.pathname);
+const st=document.getElementById("st"),list=document.getElementById("list");
+const h={Authorization:"Bearer "+token};
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
+async function answer(id,approved){
+  const r=await fetch("/api/approvals/"+encodeURIComponent(id),{method:"POST",headers:{...h,"content-type":"application/json"},body:JSON.stringify({approved})});
+  if(!r.ok){st.textContent=(await r.json().catch(()=>({}))).error||"Failed";st.className="err"}
+  poll();
+}
+async function poll(){
+  try{
+    const r=await fetch("/api/approvals",{headers:h});
+    if(r.status===401){st.textContent="This device is not paired or was revoked.";st.className="err";return}
+    if(r.status===429){st.textContent="Too many failed attempts. Wait a minute.";st.className="err";return}
+    const d=(await r.json()).data;
+    st.className="meta";st.textContent=d.length?d.length+" waiting":"Nothing waiting.";
+    list.replaceChildren(...d.map(p=>{
+      const c=el("div","card");
+      c.append(el("div","meta",p.agent+" · "+p.project_root),el("strong","",p.tool),el("pre","",p.detail));
+      if(p.preview)c.append(el("pre","",p.preview));
+      if(p.options&&p.options.length)p.options.forEach(o=>{const b=el("button",o.kind.startsWith("allow")?"ok":"no",o.name);b.onclick=()=>answerOpt(p.approval_id,o.option_id,o.kind.startsWith("allow"));c.append(b)});
+      else{const a=el("button","ok","Approve"),n=el("button","no","Deny");a.onclick=()=>answer(p.approval_id,true);n.onclick=()=>answer(p.approval_id,false);c.append(a,n)}
+      return c}));
+  }catch(e){st.textContent="Offline — retrying";st.className="err"}
+}
+async function answerOpt(id,option_id,approved){
+  await fetch("/api/approvals/"+encodeURIComponent(id),{method:"POST",headers:{...h,"content-type":"application/json"},body:JSON.stringify({approved,option_id})});poll()
+}
+if(!token){st.textContent="Open this page from the link shown in Super Agent (it ends with #t=…).";st.className="err"}else{poll();setInterval(poll,3000)}
+</script></body></html>

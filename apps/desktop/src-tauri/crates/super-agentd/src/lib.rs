@@ -1,5 +1,6 @@
 //! Standalone detached daemon library for Super Agent.
 
+pub mod cli;
 pub mod service;
 
 pub mod http;

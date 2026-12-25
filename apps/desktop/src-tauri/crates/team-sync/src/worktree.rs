@@ -145,7 +145,7 @@ pub fn remove_worktree(project_root: &Path, worktree_path: &Path) -> Result<(), 
     Ok(())
 }
 
-fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)
@@ -158,6 +158,16 @@ fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
         let msg = if err.is_empty() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { err };
         Err(format!("git {}: {msg}", args.join(" ")))
     }
+}
+
+/// Stage and commit everything in `dir` if anything changed. Returns whether a commit was made.
+pub fn commit_all(dir: &Path, message: &str) -> Result<bool, String> {
+    git_in(dir, &["add", "-A"])?;
+    if git_in(dir, &["status", "--porcelain"])?.is_empty() {
+        return Ok(false);
+    }
+    git_in(dir, &["commit", "-q", "-m", message])?;
+    Ok(true)
 }
 
 /// Commit everything in `worktree_path` (if anything changed) and merge its branch into the
@@ -179,10 +189,7 @@ pub fn merge_worktree_branch(
     if !git_in(project_root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err(format!("`{target}` has uncommitted changes; commit or stash them before merging"));
     }
-    git_in(worktree_path, &["add", "-A"])?;
-    if !git_in(worktree_path, &["status", "--porcelain"])?.is_empty() {
-        git_in(worktree_path, &["commit", "-q", "-m", message])?;
-    }
+    commit_all(worktree_path, message)?;
     if let Err(e) = git_in(project_root, &["merge", "--no-ff", "-m", &format!("Merge {branch}"), &branch]) {
         let _ = git_in(project_root, &["merge", "--abort"]);
         return Err(format!("merge into `{target}` failed and was aborted: {e}"));

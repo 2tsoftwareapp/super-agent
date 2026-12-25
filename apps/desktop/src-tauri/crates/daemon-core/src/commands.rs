@@ -710,6 +710,7 @@ struct DaemonPermissions<'a> {
     project_root: &'a Path,
     run_id: String,
     mode: executor::ApprovalMode,
+    policy: crate::policy::Policy,
 }
 
 #[async_trait::async_trait]
@@ -717,6 +718,17 @@ impl acp_client::PermissionHandler for DaemonPermissions<'_> {
     async fn decide(&self, request: &acp_client::PermissionRequest) -> acp_client::PermissionChoice {
         use acp_client::PermissionChoice::{Behavior, Option as Picked};
         use acp_client::PermissionOutcome::{AllowOnce, Cancelled, RejectOnce};
+        if let Some(reason) = self.policy.violation(&request.tool_name, &request.detail) {
+            self.runs.audit().record(
+                "policy_denied",
+                "policy",
+                &self.project_root.to_string_lossy(),
+                &self.run_id,
+                serde_json::json!({ "tool": request.tool_name, "detail": request.detail, "reason": reason }),
+            );
+            executor::audit_append(self.project_root, &request.tool_name, &request.detail, false);
+            return Behavior(RejectOnce);
+        }
         let chooser = request.is_chooser();
         let choice = if self.mode == executor::ApprovalMode::FullAuto && !chooser {
             Behavior(AllowOnce)
@@ -1018,10 +1030,34 @@ pub async fn suggest_text(input: SuggestTextInput) -> Result<String, String> {
 
 /// Starts a step run in a detached background task owned by the daemon's `RunManager`
 /// and returns its `run_id` immediately.
-pub fn start_run_step(state: Arc<DaemonState>, input: RunStepInput) -> Result<String, String> {
+pub fn start_run_step(state: Arc<DaemonState>, mut input: RunStepInput) -> Result<String, String> {
     if !input.step.eq_ignore_ascii_case("chat") {
         let _ = parse_step(&input.step)?;
     }
+    // Project policy: fail closed on an unreadable file, then apply agent and mode limits.
+    let policy = crate::policy::Policy::load(Path::new(&input.project_root))?;
+    let agent = input.agent_id.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "builtin".into());
+    if !policy.agent_allowed(&agent) {
+        state.runs.audit().record(
+            "policy_denied",
+            "policy",
+            &input.project_root,
+            "",
+            serde_json::json!({ "reason": "agent not allowed", "agent": agent }),
+        );
+        return Err(format!("blocked by project policy: agent `{agent}` is not allowed in this project"));
+    }
+    let (mode, clamped) = policy.clamp_mode(input.approval_mode.as_deref());
+    if clamped {
+        state.runs.audit().record(
+            "policy_applied",
+            "policy",
+            &input.project_root,
+            "",
+            serde_json::json!({ "requested": input.approval_mode, "granted": mode }),
+        );
+    }
+    input.approval_mode = Some(mode);
     let run_id = input
         .run_id
         .clone()
@@ -1233,6 +1269,7 @@ async fn run_step_inner(
         Some("auto-edit") => executor::ApprovalMode::AutoEdit,
         _ => executor::ApprovalMode::Ask,
     };
+    let policy = crate::policy::Policy::load(Path::new(&input.project_root))?;
     let denylist = executor::default_denylist();
     // Every step runs through the agent loop. Implement gets the full file/shell
     // toolset; artifact steps get read-only exploration tools — speckit templates
@@ -1253,6 +1290,7 @@ async fn run_step_inner(
         data_dir: &'a Path,
         embedding_config: Option<&'a providers::embeddings::EmbeddingConfig>,
         lsp: &'a lsp::LspManager,
+        policy: crate::policy::Policy,
     }
 
     #[async_trait::async_trait]
@@ -1268,6 +1306,17 @@ async fn run_step_inner(
                 return execute_code_search_tool(self.data_dir, self.project_root, call, self.embedding_config).await;
             }
             let detail = summarize_tool_call(call);
+            if let Some(reason) = self.policy.violation(&call.name, &detail) {
+                self.runs.audit().record(
+                    "policy_denied",
+                    "policy",
+                    &self.project_root.to_string_lossy(),
+                    &self.run_id,
+                    serde_json::json!({ "tool": call.name, "detail": detail, "reason": reason }),
+                );
+                executor::audit_append(self.project_root, &call.name, &detail, false);
+                return ToolResult { tool_call_id: call.id.clone(), content: reason, is_error: true };
+            }
             let approved = if executor::tool_requires_approval(&call.name, self.mode) {
                 let approval_id = uuid_simple();
                 let preview = if call.name == "write_file" {
@@ -1379,6 +1428,7 @@ async fn run_step_inner(
         data_dir: &search_data_dir,
         embedding_config: embedding_config.as_ref(),
         lsp: lsp_manager.as_ref(),
+        policy: policy.clone(),
     };
     let loop_config = agent_loop::LoopConfig {
         model: input.model.clone(),
@@ -1487,6 +1537,7 @@ async fn run_step_inner(
                 project_root: &project_root,
                 run_id: run_id.clone(),
                 mode,
+                policy: policy.clone(),
             };
             let mcp_server = super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(RunMcpTools {
                 memory: Arc::clone(&memory),
@@ -2081,6 +2132,22 @@ pub fn merge_agent_worktree(project_root: String, worktree_path: String) -> Resu
     }
     let (branch, target) = team_sync::merge_worktree_branch(root, wt, "Agent changes (Super Agent)")?;
     Ok(format!("{branch} -> {target}"))
+}
+
+/// Push an isolated worktree's branch and open a pull/merge request. Returns the URL.
+pub fn open_agent_pull_request(
+    project_root: String,
+    worktree_path: String,
+    title: String,
+    body: String,
+) -> Result<String, String> {
+    let root = Path::new(&project_root);
+    let wt = Path::new(&worktree_path);
+    let base = root.join(".super-agent").join("worktrees");
+    if !wt.starts_with(&base) || wt == base {
+        return Err("refusing to open a pull request from a path outside .super-agent/worktrees".into());
+    }
+    team_sync::create_pull_request(wt, &title, &body, None)
 }
 
 pub fn get_knowledge_graph(project_root: String) -> team_sync::KnowledgeGraph {
