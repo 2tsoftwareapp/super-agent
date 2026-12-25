@@ -145,6 +145,51 @@ pub fn remove_worktree(project_root: &Path, worktree_path: &Path) -> Result<(), 
     Ok(())
 }
 
+fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let msg = if err.is_empty() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { err };
+        Err(format!("git {}: {msg}", args.join(" ")))
+    }
+}
+
+/// Commit everything in `worktree_path` (if anything changed) and merge its branch into the
+/// branch checked out in `project_root` with a merge commit. Aborts cleanly on conflicts.
+/// Returns `(branch, target_branch)`.
+pub fn merge_worktree_branch(
+    project_root: &Path,
+    worktree_path: &Path,
+    message: &str,
+) -> Result<(String, String), String> {
+    let branch = git_in(worktree_path, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if branch == "HEAD" {
+        return Err("the worktree is on a detached HEAD; nothing to merge".into());
+    }
+    let target = git_in(project_root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if target == branch {
+        return Err("the project checkout is already on that branch".into());
+    }
+    if !git_in(project_root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
+        return Err(format!("`{target}` has uncommitted changes; commit or stash them before merging"));
+    }
+    git_in(worktree_path, &["add", "-A"])?;
+    if !git_in(worktree_path, &["status", "--porcelain"])?.is_empty() {
+        git_in(worktree_path, &["commit", "-q", "-m", message])?;
+    }
+    if let Err(e) = git_in(project_root, &["merge", "--no-ff", "-m", &format!("Merge {branch}"), &branch]) {
+        let _ = git_in(project_root, &["merge", "--abort"]);
+        return Err(format!("merge into `{target}` failed and was aborted: {e}"));
+    }
+    Ok((branch, target))
+}
+
 /// Shared Cargo target directory for worktrees of the same repo when `share_build_cache` is on.
 pub fn shared_cargo_target_dir(project_root: &Path) -> PathBuf {
     project_root.join(".super-agent").join("shared-cargo-target")

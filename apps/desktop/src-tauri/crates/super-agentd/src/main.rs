@@ -17,16 +17,34 @@ async fn main() {
         "serve" => run_serve(&args[1..]).await,
         "status" => run_status().await,
         "stop" => run_stop().await,
+        "install-service" => {
+            let log = DaemonPaths::resolve().daemon_log_path();
+            report(super_agentd::service::install(args.iter().any(|a| a == "--print"), &log))
+        }
+        "uninstall-service" => report(super_agentd::service::uninstall()),
         "-h" | "--help" | "help" => {
-            eprintln!("Usage: super-agentd [serve [--host HOST] [--port PORT] | status | stop]");
+            eprintln!("Usage: super-agentd [serve [--host HOST] [--port PORT] | status | stop | install-service [--print] | uninstall-service]");
             0
         }
         other => {
-            eprintln!("unknown subcommand `{other}` (expected: serve | status | stop)");
+            eprintln!("unknown subcommand `{other}` (expected: serve | status | stop | install-service | uninstall-service)");
             2
         }
     };
     std::process::exit(exit_code);
+}
+
+fn report(r: Result<String, String>) -> i32 {
+    match r {
+        Ok(msg) => {
+            println!("{msg}");
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
 }
 
 async fn run_serve(args: &[String]) -> i32 {

@@ -30,6 +30,8 @@ pub enum Schedule {
         #[serde(default)]
         utc_offset_minutes: i32,
     },
+    /// Whenever the project's HEAD commit changes (polled each tick).
+    OnCommit,
 }
 
 impl Schedule {
@@ -45,9 +47,14 @@ impl Schedule {
         }
     }
 
+    fn is_event(&self) -> bool {
+        matches!(self, Schedule::OnCommit)
+    }
+
     /// First fire time strictly after `after_ms` (epoch milliseconds).
     pub fn next_after(&self, after_ms: u64) -> u64 {
         match self {
+            Schedule::OnCommit => u64::MAX,
             Schedule::Interval { minutes } => after_ms + u64::from((*minutes).max(MIN_INTERVAL_MINUTES)) * 60_000,
             Schedule::Daily { hour, minute, utc_offset_minutes } => {
                 let off = i64::from(*utc_offset_minutes) * 60_000;
@@ -81,9 +88,15 @@ pub struct Automation {
     /// Run in a fresh `agent/auto-*` git worktree instead of the live checkout.
     #[serde(default)]
     pub isolate: bool,
+    /// How many clean `auto-*` worktrees to keep for this automation (older ones are pruned).
+    #[serde(default = "default_keep")]
+    pub isolate_keep: u32,
     pub schedule: Schedule,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Last seen HEAD for `on_commit` triggers.
+    #[serde(default)]
+    pub last_head: Option<String>,
     #[serde(default)]
     pub next_run_at_ms: u64,
     #[serde(default)]
@@ -102,6 +115,9 @@ fn default_provider() -> String {
 }
 fn default_approval() -> String {
     "ask".into()
+}
+fn default_keep() -> u32 {
+    5
 }
 fn default_true() -> bool {
     true
@@ -125,6 +141,8 @@ pub struct AutomationInput {
     pub approval_mode: String,
     #[serde(default)]
     pub isolate: bool,
+    #[serde(default = "default_keep")]
+    pub isolate_keep: u32,
     pub schedule: Schedule,
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -181,14 +199,15 @@ impl AutomationStore {
 
         let mut items = self.items.lock().map_err(|_| "automation store poisoned".to_string())?;
         let existing = input.id.as_deref().and_then(|id| items.iter().position(|a| a.id == id));
-        let (prev_run_at, prev_run_id, prev_err, id) = match existing {
+        let (prev_run_at, prev_run_id, prev_err, id, prev_head) = match existing {
             Some(i) => (
                 items[i].last_run_at_ms,
                 items[i].last_run_id.clone(),
                 items[i].last_error.clone(),
                 items[i].id.clone(),
+                items[i].last_head.clone(),
             ),
-            None => (None, None, None, uuid::Uuid::new_v4().simple().to_string()),
+            None => (None, None, None, uuid::Uuid::new_v4().simple().to_string(), None),
         };
         let automation = Automation {
             id,
@@ -200,6 +219,8 @@ impl AutomationStore {
             provider_id: input.provider_id,
             approval_mode: input.approval_mode,
             isolate: input.isolate,
+            isolate_keep: input.isolate_keep.max(1),
+            last_head: prev_head,
             next_run_at_ms: input.schedule.next_after(now),
             schedule: input.schedule,
             enabled: input.enabled,
@@ -227,7 +248,18 @@ impl AutomationStore {
     }
 
     fn due(&self, now: u64) -> Vec<Automation> {
-        self.list().into_iter().filter(|a| a.enabled && a.next_run_at_ms <= now).collect()
+        self.list()
+            .into_iter()
+            .filter(|a| a.enabled && !a.schedule.is_event() && a.next_run_at_ms <= now)
+            .collect()
+    }
+
+    fn set_head(&self, id: &str, head: &str) {
+        let Ok(mut items) = self.items.lock() else { return };
+        if let Some(a) = items.iter_mut().find(|a| a.id == id) {
+            a.last_head = Some(head.to_string());
+            Self::persist(&self.path, &items);
+        }
     }
 
     fn record_fire(&self, id: &str, now: u64, result: &Result<String, String>, advance: bool) {
@@ -257,6 +289,44 @@ fn slugify(name: &str) -> String {
     s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-").chars().take(32).collect()
 }
 
+fn git_head(root: &str) -> Option<String> {
+    let out = std::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(root).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn is_clean(path: &str) -> bool {
+    std::process::Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(path)
+        .output()
+        .map(|o| o.status.success() && o.stdout.is_empty())
+        .unwrap_or(false)
+}
+
+/// Remove the oldest clean `auto-<slug>-*` worktrees beyond `keep`. Branches are kept, and
+/// worktrees with uncommitted changes are never touched.
+fn prune_worktrees(project_root: &str, prefix: &str, keep: usize) {
+    let Ok(list) = team_sync::list_worktrees(Path::new(project_root)) else { return };
+    let base = Path::new(project_root).join(".super-agent").join("worktrees");
+    // git reports canonical paths (e.g. /private/var on macOS).
+    let base = base.canonicalize().unwrap_or(base);
+    let mut mine: Vec<_> = list
+        .into_iter()
+        .filter(|w| {
+            let p = Path::new(&w.path);
+            p.starts_with(&base) && p.file_name().map(|n| n.to_string_lossy().starts_with(prefix)).unwrap_or(false)
+        })
+        .collect();
+    // Slugs end in a unix timestamp, so name order is age order.
+    mine.sort_by(|a, b| a.path.cmp(&b.path));
+    let excess = mine.len().saturating_sub(keep);
+    for w in mine.into_iter().take(excess) {
+        if is_clean(&w.path) {
+            let _ = team_sync::remove_worktree(Path::new(project_root), Path::new(&w.path));
+        }
+    }
+}
+
 /// Start one run for `automation`. Refuses to overlap with its own previous run.
 pub fn fire(state: &Arc<DaemonState>, automation: &Automation) -> Result<String, String> {
     if let Some(prev) = automation.last_run_id.as_deref() {
@@ -265,7 +335,10 @@ pub fn fire(state: &Arc<DaemonState>, automation: &Automation) -> Result<String,
         }
     }
     let project_root = if automation.isolate {
-        let slug = format!("auto-{}-{}", slugify(&automation.name), now_ms() / 1000);
+        let prefix = format!("auto-{}-", slugify(&automation.name));
+        let slug = format!("{prefix}{}", now_ms() / 1000);
+        // Prune before creating so that `keep` includes the one about to be made.
+        prune_worktrees(&automation.project_root, &prefix, (automation.isolate_keep as usize).saturating_sub(1));
         team_sync::create_worktree(
             Path::new(&automation.project_root),
             &slug,
@@ -311,6 +384,33 @@ pub fn spawn_scheduler(state: Arc<DaemonState>) {
         loop {
             tick.tick().await;
             let now = now_ms();
+            for automation in state.automations.list().into_iter().filter(|a| a.enabled && a.schedule.is_event()) {
+                let Some(head) = git_head(&automation.project_root) else { continue };
+                let Some(seen) = automation.last_head.clone() else {
+                    // First observation: remember it, don't fire for history.
+                    state.automations.set_head(&automation.id, &head);
+                    continue;
+                };
+                if seen == head {
+                    continue;
+                }
+                let active = automation
+                    .last_run_id
+                    .as_deref()
+                    .and_then(|r| state.runs.get_run(r))
+                    .map(|s| s.meta.status.is_active())
+                    .unwrap_or(false);
+                // Commits made while our own run is active (e.g. by the agent) are not triggers.
+                state.automations.set_head(&automation.id, &head);
+                if active {
+                    continue;
+                }
+                let result = fire(&state, &automation);
+                if let Err(e) = &result {
+                    tracing::warn!(automation = %automation.name, "commit-triggered run skipped: {e}");
+                }
+                state.automations.record_fire(&automation.id, now, &result, false);
+            }
             for automation in state.automations.due(now) {
                 let result = fire(&state, &automation);
                 if let Err(e) = &result {
@@ -376,6 +476,7 @@ mod tests {
             provider_id: "anthropic".into(),
             approval_mode: "ask".into(),
             isolate: false,
+            isolate_keep: 5,
             schedule: Schedule::Interval { minutes: 10 },
             enabled: true,
         }
@@ -434,6 +535,47 @@ mod tests {
         assert_eq!(after.next_run_at_ms, 20 * MIN);
         assert_eq!(after.last_run_id.as_deref(), Some("run-1"));
         assert!(store.due(11 * MIN).is_empty());
+    }
+
+    #[test]
+    fn on_commit_is_event_driven_not_time_driven() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AutomationStore::open(dir.path().join("a.json"));
+        let mut inp = input(dir.path().to_str().unwrap());
+        inp.schedule = Schedule::OnCommit;
+        let a = store.upsert(inp, 0).unwrap();
+        assert!(store.due(u64::MAX - 1).is_empty());
+        store.set_head(&a.id, "abc");
+        assert_eq!(store.get(&a.id).unwrap().last_head.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn prune_removes_only_old_clean_worktrees() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str], cwd: &Path| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args)
+                .current_dir(cwd)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"], root);
+        git(&["commit", "-q", "--allow-empty", "-m", "init"], root);
+        let mut paths = vec![];
+        for ts in [100, 200, 300] {
+            let slug = format!("auto-x-{ts}");
+            paths.push(team_sync::create_worktree(root, &slug, &format!("agent/{slug}"), None).unwrap());
+        }
+        std::fs::write(paths[0].join("dirty.txt"), "wip").unwrap();
+        prune_worktrees(root.to_str().unwrap(), "auto-x-", 1);
+        assert!(paths[0].exists(), "dirty worktree is kept");
+        assert!(!paths[1].exists(), "old clean worktree is pruned");
+        assert!(paths[2].exists(), "newest is kept");
     }
 
     #[test]

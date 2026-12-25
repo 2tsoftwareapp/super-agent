@@ -1,5 +1,7 @@
 //! Standalone detached daemon library for Super Agent.
 
+pub mod service;
+
 pub mod http;
 
 use daemon_core::{DaemonState, DAEMON_VERSION};

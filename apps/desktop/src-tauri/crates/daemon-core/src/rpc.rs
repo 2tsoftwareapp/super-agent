@@ -443,6 +443,18 @@ pub async fn dispatch_rpc(
             let a: A = decode(params)?;
             ok_json(commands::remove_agent_worktree(a.project_root, a.worktree_path)?)
         }
+        "merge_agent_worktree" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                #[serde(alias = "worktree_path")]
+                worktree_path: String,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::merge_agent_worktree(a.project_root, a.worktree_path)?)
+        }
         "get_knowledge_graph" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]

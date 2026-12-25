@@ -9,6 +9,7 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  GitMerge,
   GitCompare,
   Timer,
   X,
@@ -150,6 +151,24 @@ export function Sidebar({
       removeRecent(path);
       bumpRecents((n) => n + 1);
       if (path === projectRoot) onOpenProject(ref.parent);
+    } catch (e) {
+      setWtError(String(e));
+    }
+  };
+
+  const mergeIsolated = async (path: string) => {
+    const ref = parseAgentWorktree(path);
+    if (!ref) return;
+    const running = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
+    if (running) {
+      setWtError("This workspace has a running agent. Stop it first.");
+      return;
+    }
+    if (!window.confirm(`Commit the changes in "${ref.slug}" and merge branch agent/${ref.slug} into the current branch of ${ref.parent}?`)) return;
+    try {
+      const res = await invoke<string>("merge_agent_worktree", { projectRoot: ref.parent, worktreePath: path });
+      setWtError(null);
+      window.alert(`Merged ${res}. You can now remove the workspace.`);
     } catch (e) {
       setWtError(String(e));
     }
@@ -399,6 +418,17 @@ export function Sidebar({
                     onClick={onNewChat}
                   >
                     <Plus size={16} strokeWidth={1.75} />
+                  </button>
+                ) : null}
+                {wtRef ? (
+                  <button
+                    type="button"
+                    className="sa-icon-btn sa-proj-act"
+                    aria-label={`Merge isolated workspace ${wtRef.slug}`}
+                    title="Commit and merge into the current branch"
+                    onClick={() => void mergeIsolated(path)}
+                  >
+                    <GitMerge size={15} strokeWidth={1.75} />
                   </button>
                 ) : null}
                 {wtRef ? (

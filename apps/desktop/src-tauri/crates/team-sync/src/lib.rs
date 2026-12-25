@@ -23,7 +23,7 @@ pub use knowledge::{
     KnowledgeNode, KnowledgeNodeType,
 };
 pub use worktree::{
-    create_worktree, list_worktrees, parse_worktree_porcelain, remove_worktree,
+    create_worktree, list_worktrees, merge_worktree_branch, parse_worktree_porcelain, remove_worktree,
     shared_cargo_target_dir, WorktreeInfo,
 };
 
@@ -207,5 +207,41 @@ mod tests {
         assert_eq!(first.len(), 2);
         let second = init_team_config(root).unwrap();
         assert!(second.is_empty());
+    }
+
+    #[test]
+    fn merge_worktree_branch_commits_and_merges_and_aborts_on_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |cwd: &std::path::Path, args: &[&str]| {
+            let o = std::process::Command::new("git")
+                .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args)
+                .current_dir(cwd)
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        };
+        git(root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a.txt"), "base\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "-m", "init"]);
+
+        let wt = create_worktree(root, "ok", "agent/ok", None).unwrap();
+        std::fs::write(wt.join("new.txt"), "hello\n").unwrap();
+        let (branch, target) = merge_worktree_branch(root, &wt, "agent work").unwrap();
+        assert_eq!((branch.as_str(), target.as_str()), ("agent/ok", "main"));
+        assert!(root.join("new.txt").exists());
+
+        // Conflict: both sides change a.txt.
+        let wt2 = create_worktree(root, "bad", "agent/bad", None).unwrap();
+        std::fs::write(wt2.join("a.txt"), "theirs\n").unwrap();
+        std::fs::write(root.join("a.txt"), "ours\n").unwrap();
+        git(root, &["commit", "-qam", "ours"]);
+        let err = merge_worktree_branch(root, &wt2, "agent work").unwrap_err();
+        assert!(err.contains("aborted"), "{err}");
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "ours\n");
+        let st = std::process::Command::new("git").args(["status", "--porcelain"]).current_dir(root).output().unwrap();
+        assert!(String::from_utf8_lossy(&st.stdout).trim().is_empty(), "main left clean");
     }
 }

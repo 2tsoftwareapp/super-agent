@@ -203,6 +203,21 @@ export function CompareView({
     onKeepWorkspace(winner.path);
   };
 
+  const mergeLane = async (winner: Lane) => {
+    if (!window.confirm(`Commit ${winner.display}'s changes and merge them into your current branch? The other workspaces are removed (their branches are kept).`)) return;
+    try {
+      const res = await invoke<string>("merge_agent_worktree", { projectRoot, worktreePath: winner.path });
+      for (const l of lanes) {
+        if (l.path) await invoke("remove_agent_worktree", { projectRoot, worktreePath: l.path }).catch(() => undefined);
+      }
+      setLanes([]);
+      setDiffs({});
+      toast.success("Merged", String(res));
+    } catch (e) {
+      toast.error("Merge failed", String(e));
+    }
+  };
+
   const discardAll = async () => {
     if (!window.confirm("Discard all comparison workspaces? Uncommitted changes are lost; branches are kept.")) return;
     for (const l of lanes) {
@@ -358,6 +373,9 @@ export function CompareView({
                         <span style={{ flex: 1 }} />
                         <button type="button" className="sa-btn-primary sa-btn-sm" disabled={running || files.length === 0} title={files.length === 0 ? "No changes to keep" : undefined} onClick={() => void keep(lane)}>
                           Use this
+                        </button>
+                        <button type="button" className="sa-btn-ghost sa-btn-sm" disabled={running || files.length === 0} title="Commit this result and merge it into your current branch" onClick={() => void mergeLane(lane)}>
+                          Merge
                         </button>
                       </div>
                       {open[lane.key] && raw && (

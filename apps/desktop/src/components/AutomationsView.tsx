@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getRun, rpc as invoke, type RunSnapshot } from "../lib/daemon";
 import { useAppToast } from "../lib/toast";
 import { CustomSelect } from "./CustomSelect";
+import { WandField } from "./WandField";
 
 type Schedule =
   | { kind: "interval"; minutes: number }
-  | { kind: "daily"; hour: number; minute: number; utc_offset_minutes: number };
+  | { kind: "daily"; hour: number; minute: number; utc_offset_minutes: number }
+  | { kind: "on_commit" };
 
 interface Automation {
   id: string;
@@ -17,6 +19,7 @@ interface Automation {
   provider_id: string;
   approval_mode: "ask" | "auto-edit" | "full-auto";
   isolate: boolean;
+  isolate_keep: number;
   schedule: Schedule;
   enabled: boolean;
   next_run_at_ms: number;
@@ -42,6 +45,7 @@ function baseName(p: string) {
 }
 
 function describeSchedule(s: Schedule): string {
+  if (s.kind === "on_commit") return "On every new commit";
   if (s.kind === "interval") return s.minutes % 60 === 0 ? `Every ${s.minutes / 60} h` : `Every ${s.minutes} min`;
   // Stored as the creator's local time; show it as entered.
   return `Daily at ${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`;
@@ -74,16 +78,29 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [agentId, setAgentId] = useState("builtin");
-  const [kind, setKind] = useState<"interval" | "daily">("daily");
+  const [kind, setKind] = useState<"interval" | "daily" | "on_commit">("daily");
   const [minutes, setMinutes] = useState(60);
   const [time, setTime] = useState("09:00");
   const [approval, setApproval] = useState<Automation["approval_mode"]>("ask");
   const [isolate, setIsolate] = useState(true);
+  const [keep, setKeep] = useState(5);
+  const synced = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     try {
       const list = await invoke<Automation[]>("list_automations", {});
       setItems(list);
+      // Daily times are stored with a UTC offset. If DST (or a new timezone) changes the offset in
+      // effect at the next fire, re-save so the automation still fires at the same wall-clock time.
+      for (const a of list) {
+        if (a.schedule.kind !== "daily" || !a.enabled) continue;
+        const want = -new Date(a.next_run_at_ms).getTimezoneOffset();
+        const tag = `${a.id}:${a.next_run_at_ms}:${want}`;
+        if (want !== a.schedule.utc_offset_minutes && !synced.current.has(tag)) {
+          synced.current.add(tag);
+          void invoke("save_automation", { input: { ...a, schedule: { ...a.schedule, utc_offset_minutes: want } } }).catch(() => {});
+        }
+      }
       const next: Record<string, RunSnapshot | null> = {};
       await Promise.all(
         list
@@ -136,7 +153,9 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
     if (!projectRoot) return;
     const [h, m] = time.split(":").map((n) => parseInt(n, 10));
     const schedule: Schedule =
-      kind === "interval"
+      kind === "on_commit"
+        ? { kind: "on_commit" }
+        : kind === "interval"
         ? { kind: "interval", minutes }
         : { kind: "daily", hour: h || 0, minute: m || 0, utc_offset_minutes: -new Date().getTimezoneOffset() };
     const ok = await save({
@@ -148,6 +167,7 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
       provider_id: localStorage.getItem("super-agent-provider") ?? "anthropic",
       approval_mode: approval,
       isolate,
+      isolate_keep: keep,
       schedule,
       enabled: true,
     });
@@ -179,7 +199,7 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
     ...agents.map((a) => ({ value: a.id, label: a.display })),
     ...(agents.some((a) => a.id === "builtin") ? [] : [{ value: "builtin", label: "Built-in Super Agent" }]),
   ];
-  const canCreate = !!projectRoot && name.trim() && prompt.trim() && (kind === "daily" || minutes >= 5);
+  const canCreate = !!projectRoot && name.trim() && prompt.trim() && (kind !== "interval" || minutes >= 5);
 
   return (
     <div className="sa-auto">
@@ -203,7 +223,16 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
           <label className="sa-setting-label" htmlFor="auto-name">Name</label>
           <input id="auto-name" className="sa-wt-input" style={{ height: 34 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Morning commit review" />
           <label className="sa-setting-label" htmlFor="auto-prompt">Prompt</label>
-          <textarea id="auto-prompt" className="sa-compare-prompt" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Review commits from the last 24 hours and list risky changes." />
+          <WandField
+            multiline
+            field="Automation prompt: a task an AI coding agent runs unattended on a schedule"
+            value={prompt}
+            projectRoot={projectRoot}
+            context={`Automation name: ${name || "(unnamed)"}. It runs ${kind === "on_commit" ? "after every new commit" : kind === "daily" ? "daily" : "on an interval"} with no human present, so the prompt must be self-contained and say what to report.`}
+            onSuggest={setPrompt}
+          >
+            <textarea id="auto-prompt" className="sa-compare-prompt" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Review commits from the last 24 hours and list risky changes." />
+          </WandField>
           <div className="sa-auto-row">
             <div>
               <div className="sa-setting-label">Agent</div>
@@ -214,12 +243,16 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
               <CustomSelect
                 ariaLabel="Schedule type"
                 value={kind}
-                options={[{ value: "daily", label: "Daily" }, { value: "interval", label: "Every N minutes" }]}
-                onChange={(v) => setKind(v as "daily" | "interval")}
+                options={[
+                  { value: "daily", label: "Daily" },
+                  { value: "interval", label: "Every N minutes" },
+                  { value: "on_commit", label: "On new commit", sub: "When HEAD changes in this project" },
+                ]}
+                onChange={(v) => setKind(v as "daily" | "interval" | "on_commit")}
               />
             </div>
             <div>
-              {kind === "daily" ? (
+              {kind === "on_commit" ? null : kind === "daily" ? (
                 <>
                   <label className="sa-setting-label" htmlFor="auto-time">Time (local)</label>
                   <input id="auto-time" type="time" className="sa-wt-input" style={{ height: 34 }} value={time} onChange={(e) => setTime(e.target.value)} />
@@ -240,6 +273,15 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
             <input type="checkbox" checked={isolate} onChange={(e) => setIsolate(e.target.checked)} />
             <span>Run in an isolated git worktree each time</span>
           </label>
+          {isolate && (
+            <div>
+              <label className="sa-setting-label" htmlFor="auto-keep">Keep last N worktrees (clean ones older than that are removed; branches stay)</label>
+              <input id="auto-keep" type="number" min={1} className="sa-wt-input" style={{ height: 34, width: 100 }} value={keep} onChange={(e) => setKeep(Math.max(1, parseInt(e.target.value, 10) || 1))} />
+            </div>
+          )}
+          {kind === "on_commit" && !isolate && (
+            <div className="sa-sidebar-empty" role="alert">Without isolation, commits the agent makes in your checkout are ignored while it runs, but later ones trigger it again.</div>
+          )}
           {approval === "full-auto" && !isolate && (
             <div className="sa-sidebar-empty" role="alert">Full auto without isolation edits your live checkout with no prompts.</div>
           )}

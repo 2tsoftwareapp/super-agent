@@ -2070,6 +2070,19 @@ pub fn remove_agent_worktree(project_root: String, worktree_path: String) -> Res
     team_sync::remove_worktree(root, wt)
 }
 
+/// Commit the agent's work in an isolated worktree and merge its branch into the project's
+/// current branch. Returns `"<branch> -> <target>"`.
+pub fn merge_agent_worktree(project_root: String, worktree_path: String) -> Result<String, String> {
+    let root = Path::new(&project_root);
+    let wt = Path::new(&worktree_path);
+    let base = root.join(".super-agent").join("worktrees");
+    if !wt.starts_with(&base) || wt == base {
+        return Err("refusing to merge a path outside .super-agent/worktrees".into());
+    }
+    let (branch, target) = team_sync::merge_worktree_branch(root, wt, "Agent changes (Super Agent)")?;
+    Ok(format!("{branch} -> {target}"))
+}
+
 pub fn get_knowledge_graph(project_root: String) -> team_sync::KnowledgeGraph {
     team_sync::build_knowledge_graph(Path::new(&project_root))
 }
