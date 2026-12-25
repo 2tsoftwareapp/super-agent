@@ -112,6 +112,24 @@ pub struct RunStepInput {
     pub author: Option<RunAuthor>,
 }
 
+/// The agent's own permission mode for a Super Agent approval level. Agents run their own tools, so
+/// they, not the host, must enforce it. Some start in a mode that never asks (Claude Code: `auto`).
+/// `None` means we know of no native mapping and fall back to host-side approval only.
+pub(crate) fn native_permission_mode(agent_id: &str, mode: executor::ApprovalMode) -> Option<&'static str> {
+    use executor::ApprovalMode::{AutoEdit, Ask, FullAuto};
+    Some(match (agent_id, mode) {
+        ("claude-code", Ask) => "default",
+        ("claude-code", AutoEdit) => "acceptEdits",
+        ("claude-code", FullAuto) => "bypassPermissions",
+        ("agy", Ask) => "default",
+        ("agy", AutoEdit) => "accept-edits",
+        ("agy", FullAuto) => "auto",
+        ("codex", Ask | AutoEdit) => "auto",
+        ("codex", FullAuto) => "full-access",
+        _ => return None,
+    })
+}
+
 fn template_root() -> PathBuf {
     if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         return p.into();
@@ -1562,13 +1580,23 @@ async fn run_step_inner(
             if let Some(srv) = &mcp_server {
                 daemon.runs.set_mcp_status(&run_id, Some(srv.status()));
             }
+            // Read-only steps use the agent's plan mode. Everything else hands the approval level to
+            // the agent itself via its native permission mode (a leading `!` makes it required).
+            let native_mode = if is_implement {
+                match native_permission_mode(&agent.id, mode) {
+                    Some(m) => format!("!{m}"),
+                    None => "build".to_string(),
+                }
+            } else {
+                "plan".to_string()
+            };
             let result = acp_client::run_external_turn(
                 acp_client::ExternalTurn {
                     command: &command,
                     args: &agent.args,
                     project_root: &project_root,
                     model,
-                    mode: Some(if is_implement { "build" } else { "plan" }),
+                    mode: Some(native_mode.as_str()),
                     write_policy: &write_policy,
                     mcp_servers: &mcp_specs,
                 },
@@ -2799,4 +2827,19 @@ fn snapshot_artifacts(project_root: &std::path::Path, feature_slug: Option<&str>
 
 pub fn is_git_repo(project_root: String) -> bool {
     std::path::Path::new(&project_root).join(".git").exists()
+}
+
+#[cfg(test)]
+mod native_mode_tests {
+    use super::native_permission_mode;
+    use executor::ApprovalMode::{Ask, AutoEdit, FullAuto};
+
+    #[test]
+    fn maps_known_agents_and_leaves_others_alone() {
+        assert_eq!(native_permission_mode("claude-code", Ask), Some("default"));
+        assert_eq!(native_permission_mode("claude-code", AutoEdit), Some("acceptEdits"));
+        assert_eq!(native_permission_mode("claude-code", FullAuto), Some("bypassPermissions"));
+        assert_eq!(native_permission_mode("agy", AutoEdit), Some("accept-edits"));
+        assert_eq!(native_permission_mode("opencode", Ask), None);
+    }
 }

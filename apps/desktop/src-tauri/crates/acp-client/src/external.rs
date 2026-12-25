@@ -1114,42 +1114,58 @@ async fn set_model<F: FnMut(SessionUpdate) + Send>(
 }
 
 /// Best effort: the Strict Host Guard is the real enforcement, mode only steers the agent.
+/// Applies an ACP session mode. A mode written `!id` is *required*: if the agent does not offer it
+/// (or rejects it) the turn fails instead of silently running in whatever mode the agent started in
+/// (Claude Code starts in `auto`, which never asks). Plain `id` stays best effort.
 async fn set_mode<F: FnMut(SessionUpdate) + Send>(
     conn: &mut Conn,
     ctx: &mut TurnCtx<'_, F>,
     session: &Value,
     sid: &str,
     mode: &str,
-) {
+) -> Result<(), AcpError> {
+    let (mode, required) = match mode.strip_prefix('!') {
+        Some(m) => (m, true),
+        None => (mode, false),
+    };
     let legacy_has = session["modes"]["availableModes"]
         .as_array()
         .map(|a| a.iter().any(|m| m["id"].as_str() == Some(mode)))
         .unwrap_or(false);
+    let mut attempt = None;
     if legacy_has {
-        let _ = conn
-            .call(
+        attempt = Some(
+            conn.call(
                 "session/set_mode",
                 json!({ "sessionId": sid, "modeId": mode }),
                 ctx,
                 None,
                 Some(INIT_TIMEOUT),
             )
-            .await;
-        return;
-    }
-    if let Some(opt) = find_select(session, "mode") {
+            .await,
+        );
+    } else if let Some(opt) = find_select(session, "mode") {
         if flatten_choices(&opt["options"]).iter().any(|(v, _)| v == mode) {
             let config_id = opt["id"].as_str().unwrap_or("mode");
-            let _ = conn
-                .call(
+            attempt = Some(
+                conn.call(
                     "session/set_config_option",
                     json!({ "sessionId": sid, "configId": config_id, "value": mode }),
                     ctx,
                     None,
                     Some(INIT_TIMEOUT),
                 )
-                .await;
+                .await,
+            );
         }
+    }
+    match attempt {
+        Some(Ok(_)) => Ok(()),
+        _ if !required => Ok(()),
+        Some(Err(e)) => Err(AcpError::Protocol(format!("agent rejected permission mode `{mode}`: {e}"))),
+        None => Err(AcpError::Protocol(format!(
+            "agent does not offer permission mode `{mode}`, so the requested approval level cannot be enforced; pick a different approval mode or agent"
+        ))),
     }
 }
 
@@ -1186,7 +1202,7 @@ async fn drive_turn<F: FnMut(SessionUpdate) + Send>(
         set_model(conn, ctx, &session, &sid, model).await?;
     }
     if let Some(mode) = turn.mode {
-        set_mode(conn, ctx, &session, &sid, mode).await;
+        set_mode(conn, ctx, &session, &sid, mode).await?;
     }
 
     if !mcp_json.is_empty() {

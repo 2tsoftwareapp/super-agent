@@ -158,9 +158,9 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
             <>
               <p className="sa-setting-desc">
                 Guard rails for runs in this project, stored in <code>.super-agent/policy.json</code>
-                {policy.exists ? "" : " (not created yet; nothing is restricted)"}. They apply to the app, CLI, SDK and
-                automations, and an invalid file blocks runs rather than silently allowing them. They cannot restrain an
-                external agent that runs in its own full-auto mode, so cap the mode and the agent list too.
+                {policy.exists ? "" : " (not created yet; nothing is restricted)"}. The mode cap and agent list apply to every agent: the chosen approval level is handed to the agent as its own
+                native permission mode. Blocked commands and protected paths are text checks on the built-in agent's tools
+                only; external agents run their own tools. An invalid file blocks runs rather than allowing them.
               </p>
               <div className="sa-setting-row">
                 <div className="sa-setting-meta">
@@ -178,8 +178,8 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
               {(
                 [
                   ["Allowed agents (one id per line; empty = any)", agents, setAgents],
-                  ["Blocked command fragments (one per line)", deny, setDeny],
-                  ["Protected paths (one per line, never written)", paths, setPaths],
+                  ["Blocked command fragments (built-in agent only)", deny, setDeny],
+                  ["Protected paths (built-in agent only)", paths, setPaths],
                 ] as const
               ).map(([label, value, set]) => (
                 <label key={label} className="sa-setting-meta">
