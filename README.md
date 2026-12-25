@@ -4,14 +4,19 @@ A speckit-native AI desktop app and background daemon (`super-agentd`) built wit
 
 `super-agent` turns the [spec-kit](https://github.com/github/spec-kit) methodology into a local engineering workflow: open a repository, run the `constitution → specify → clarify → plan → tasks → implement → converge` pipeline with either built-in LLM providers or external ACP coding agents, with human approval gates and a detached daemon so runs keep executing even when you restart the UI.
 
+[![Super Agent intro video](docs/media/intro-poster.png)](docs/media/intro.mp4)
+
+<sub>▶ Click the poster to watch the 36 s intro (`docs/media/intro.mp4`).</sub>
+
 ## Features
 
 - **Detached background daemon (`super-agentd`)** — runs independently of the desktop window (`~/.super-agent/`) over authenticated loopback HTTP RPC + sequenced WebSocket events (`after_seq` replay). Closing or restarting the desktop app does not interrupt running agents; reopening rehydrates transcripts, active runs, and pending approvals automatically.
 - **Speckit pipeline** — `constitution`, `specify`, `clarify`, `plan`, `tasks`, `implement`, `analyze`, `checklist`, and `converge` as first-class steps with structural gate enforcement and artifact-driven handoff.
-- **Built-in & External ACP agents** — run with Anthropic, OpenAI, Gemini, OpenRouter, or OpenAI-compatible providers, or delegate to external ACP agents (OpenCode, Claude Code, Codex, Gemini CLI) with dynamic model/mode selection, role-based **Auto** routing (`coder` / `reasoning`), isolated process-group cleanup, and `terminal/*` support.
+- **Built-in & External ACP agents** — run with Anthropic, OpenAI, Gemini, OpenRouter, or OpenAI-compatible providers, or delegate to external ACP agents (OpenCode, Claude Code via the `@agentclientprotocol/claude-agent-acp` adapter, Codex, Gemini CLI) with dynamic model/mode selection, role-based **Auto** routing (`coder` / `reasoning`), isolated process-group cleanup, and `terminal/*` support.
 - **Per-run Loopback MCP server** — exposes project-scoped memory, hybrid code search, and LSP tools to external ACP agents over Streamable HTTP.
 - **Approval gates & host guard** — `ask` / `auto-edit` / `full-auto` modes; agent-offered permission choices render natively in the UI, chooser questions are never auto-approved, and a strict host guard reverts out-of-policy file edits on non-implement steps.
 - **Hybrid code search & LSP intelligence** — BM25 + optional embedding-based semantic search, plus LSP definition, references, and document symbols.
+- **Magic wand suggestions** — a wand button on text inputs (team handoff, PR review comments, knowledge notes, chat prompt) asks your selected agent to draft or improve the text. Read-only: Claude Code runs via `claude -p`, other agents through ACP with all permissions denied. Pick the agent in Settings → ACP Agents → Magic wand (default: same as chat).
 - **Agent memory & team sync** — project-scoped memory backed by `ai-memory`, PR reviews, git worktrees, knowledge graph, and spec-drift checks.
 
 ## Trust boundary
@@ -42,6 +47,7 @@ apps/desktop/
       team-sync            Forge PRs, git worktrees, knowledge graph, handoffs
       app-state            Persisted app state
   speckit-templates/       Vendored, SHA256-verified spec-kit templates
+apps/intro-video/          Remotion project that renders the intro video (see below)
 ```
 
 ### Daemon runtime (`~/.super-agent/`)
@@ -73,6 +79,17 @@ pnpm --filter @super-agent/desktop test:ui-conventions
 pnpm --filter @super-agent/desktop test:regression
 (cd apps/desktop/src-tauri && cargo test --workspace)
 ```
+
+### Intro video
+
+`apps/intro-video` is a [Remotion](https://www.remotion.dev) project. The soundtrack (music + SFX) is synthesised by `scripts/make-audio.py`, so there are no licensed assets.
+
+```bash
+pnpm --filter @super-agent/intro-video studio   # live preview with audio
+pnpm --filter @super-agent/intro-video render   # writes apps/intro-video/out/intro.mp4
+```
+
+Rendering needs Chrome (set `CHROME_PATH` if it is not in the default macOS location), `ffmpeg` and `python3` with `numpy`. `render.sh` renders frames with Remotion and mixes audio with ffmpeg, because Remotion's own mux step is incompatible with the repo-wide `cross-spawn` pnpm override.
 
 ## License
 
