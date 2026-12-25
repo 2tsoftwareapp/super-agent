@@ -3,58 +3,381 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Super Agent — spec-native AI for your codebase</title>
-<meta name="description" content="A speckit-native AI desktop app and detached daemon. Run the spec → plan → tasks → implement pipeline with built-in providers or any ACP agent, with approval gates.">
-<meta property="og:title" content="Super Agent">
-<meta property="og:description" content="Spec-native AI for your codebase. Ship from spec to PR.">
-<meta property="og:image" content="media/intro-poster.jpg">
+<title>Super Agent — the spec-native way to run coding agents</title>
+<meta name="description" content="Run Claude Code, Codex, Gemini CLI, OpenCode or built-in models through a Spec Kit pipeline — with approval gates, a detached daemon and a knowledge graph. Local-first, MIT.">
+<meta name="theme-color" content="#0d0f12">
+<meta property="og:title" content="Super Agent — spec-native AI for your codebase">
+<meta property="og:description" content="Specify → plan → tasks → implement, with any ACP agent. You approve what it does.">
+<meta property="og:image" content="https://2tsoftwareapp.github.io/super-agent/media/intro-poster.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='6.5' fill='%230d0f12'/%3E%3Cpath d='M7.6 8.4 12 12l-4.4 3.6' stroke='%23eceff4' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M13.6 15.9h3.2' stroke='%237c8aff' stroke-width='2.1' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-  :root { --bg:#0d0f12; --panel:#15181d; --line:#2a2f3a; --ink:#eceff4; --muted:#8b93a3; --accent:#7c8aff; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system,"SF Pro Display",Inter,system-ui,sans-serif; }
-  header { max-width:1100px; margin:0 auto; padding:72px 24px 32px; text-align:center; }
-  h1 { font-size:clamp(40px,7vw,76px); letter-spacing:-2px; margin:18px 0 8px; line-height:1.05; }
-  .tag { color:var(--muted); font:20px "SF Mono",ui-monospace,Menlo,monospace; }
-  .tag b { color:var(--accent); font-weight:400; }
-  .btns { margin:28px 0 36px; display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-  .btn { padding:12px 22px; border-radius:10px; border:1px solid var(--line); color:var(--ink); text-decoration:none; background:var(--panel); }
-  .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d0f12; font-weight:600; }
-  .hero-video { width:100%; max-width:1100px; border-radius:16px; border:1px solid var(--line); box-shadow:0 40px 120px rgba(0,0,0,.6); background:#000; }
-  section { max-width:1000px; margin:0 auto; padding:48px 24px; }
-  h2 { font-size:30px; letter-spacing:-.5px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; }
-  .card h3 { margin:0 0 6px; font-size:18px; } .card p { margin:0; color:var(--muted); font-size:15px; }
-  footer { text-align:center; color:var(--muted); padding:40px 24px 64px; font-size:14px; }
-  a { color:var(--accent); }
+  :root {
+    --bg:#0b0d10; --bg2:#0d0f12; --panel:#13161b; --panel2:#181c22; --line:#232833; --line2:#2e3441;
+    --ink:#eceff4; --soft:#c3c9d6; --muted:#8b93a3; --accent:#7c8aff; --ok:#3fd08a; --warn:#f5b94a; --danger:#ff6b7a;
+    --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,"SF Pro Display",Inter,"Segoe UI",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box} html{scroll-behavior:smooth;scroll-padding-top:80px}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  a{color:inherit;text-decoration:none} code,kbd{font-family:var(--mono)}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+  .mono{font-family:var(--mono)} .acc{color:var(--accent)}
+
+  /* background atmosphere */
+  .atmos{position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(900px 520px at 78% -8%,#7c8aff2b,transparent 65%),radial-gradient(700px 480px at -5% 38%,#3fd08a14,transparent 65%),var(--bg)}
+  .grid-bg{position:absolute;inset:0;background-image:linear-gradient(#232833 1px,transparent 1px),linear-gradient(90deg,#232833 1px,transparent 1px);
+    background-size:72px 72px;opacity:.28;mask-image:radial-gradient(ellipse 80% 55% at 50% 0%,#000 25%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse 80% 55% at 50% 0%,#000 25%,transparent 75%)}
+
+  /* nav */
+  nav{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:#0b0d10b8;border-bottom:1px solid transparent;transition:border-color .2s}
+  nav.scrolled{border-color:var(--line)}
+  .nav-in{display:flex;align-items:center;gap:28px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.3px;font-size:18px}
+  .links{display:flex;gap:22px;margin-left:12px;color:var(--soft);font-size:15px}
+  .links a:hover{color:var(--ink)} .spacer{flex:1}
+  .btn{display:inline-flex;align-items:center;gap:9px;padding:11px 20px;border-radius:11px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font-weight:550;font-size:15px;cursor:pointer;transition:transform .15s,border-color .15s,background .15s}
+  .btn:hover{border-color:#47506a;transform:translateY(-1px)}
+  .btn.primary{background:var(--ink);color:#0b0d10;border-color:var(--ink)} .btn.primary:hover{background:#fff}
+  .btn.sm{padding:8px 14px;font-size:14px;border-radius:9px}
+  .stars{font-family:var(--mono);font-size:13px;color:var(--muted)}
+
+  /* hero */
+  .hero{padding:84px 0 28px;text-align:center;position:relative}
+  .pill{display:inline-flex;align-items:center;gap:10px;padding:6px 14px 6px 8px;border:1px solid var(--line2);border-radius:999px;background:#13161bcc;color:var(--soft);font-size:14px}
+  .pill b{background:var(--accent);color:#0b0d10;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700}
+  h1{font-size:clamp(44px,7.4vw,92px);line-height:1.02;letter-spacing:-.045em;margin:26px auto 22px;max-width:15ch;font-weight:700}
+  h1 em{font-style:normal;background:linear-gradient(95deg,#b3bcff,#7c8aff 45%,#3fd08a);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{max-width:660px;margin:0 auto;color:var(--soft);font-size:clamp(17px,2.2vw,21px);line-height:1.55}
+  .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:34px 0 18px}
+  .install{display:inline-flex;align-items:center;gap:14px;margin-top:6px;padding:10px 12px 10px 18px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);font:14px var(--mono);color:var(--soft);max-width:100%}
+  .install span.p{color:var(--accent)} .install code{overflow:auto;white-space:nowrap}
+  .copy{border:1px solid var(--line2);background:var(--panel2);color:var(--soft);border-radius:8px;padding:5px 11px;font:12px var(--mono);cursor:pointer}
+  .copy:hover{color:var(--ink);border-color:#47506a}
+  .agents{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:34px;color:var(--muted);font-size:14px;align-items:center}
+  .agents .chip{padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:#13161b99;color:var(--soft)}
+
+  /* product window */
+  .stage{margin:54px auto 0;max-width:1120px;position:relative}
+  .stage::before{content:"";position:absolute;inset:-40px -60px auto;height:70%;background:radial-gradient(closest-side,#7c8aff33,transparent);filter:blur(30px);z-index:-1}
+  .win{border-radius:16px;overflow:hidden;border:1px solid var(--line2);background:var(--panel);box-shadow:0 50px 140px #000a,0 0 0 1px #ffffff08 inset}
+  .win-bar{height:42px;background:#171a20;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}
+  .dot{width:12px;height:12px;border-radius:50%} .win-bar .t{margin-left:12px;color:var(--muted);font:13px var(--mono)}
+  .win video,.win img.shot{display:block;width:100%;height:auto;background:#000}
+  .tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:26px 0 0}
+  .tab{padding:9px 18px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:600 14px var(--sans);cursor:pointer;transition:.15s}
+  .tab:hover{color:var(--ink)} .tab.on{background:var(--panel2);border-color:var(--line2);color:var(--ink)}
+  .tabcap{text-align:center;color:var(--muted);margin:14px auto 0;max-width:620px;min-height:52px;font-size:15.5px}
+  .shotbox{position:relative}
+  .shotbox img{transition:opacity .35s} .shotbox img.hide{opacity:0;position:absolute;inset:0;pointer-events:none}
+
+  /* sections */
+  section{padding:104px 0}
+  .eyebrow{font:13px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+  h2{font-size:clamp(32px,4.6vw,56px);line-height:1.06;letter-spacing:-.035em;margin:14px 0 16px;font-weight:700}
+  .lead{color:var(--soft);font-size:19px;max-width:620px;margin:0}
+  .center{text-align:center} .center .lead{margin:0 auto}
+
+  /* pipeline */
+  .pipe{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:48px;position:relative}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;position:relative;transition:.2s}
+  .step:hover{border-color:var(--line2);transform:translateY(-3px)}
+  .step .n{font:12px var(--mono);color:var(--muted)} .step h3{margin:6px 0 4px;font-size:22px;letter-spacing:-.02em}
+  .step p{margin:0;color:var(--muted);font-size:15px} .step .f{margin-top:14px;font:13px var(--mono);color:var(--ok)}
+  .step::after{content:"→";position:absolute;right:-13px;top:50%;color:var(--line2);font-size:18px;z-index:2}
+  .step:last-child::after{display:none}
+
+  /* split blocks */
+  .split{display:grid;grid-template-columns:1fr 1.15fr;gap:56px;align-items:center}
+  .split.rev{grid-template-columns:1.15fr 1fr} .split.rev .txt{order:2}
+  .list{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:14px}
+  .list li{display:flex;gap:12px;color:var(--soft)} .list li::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-top:11px}
+  .list b{color:var(--ink);font-weight:600}
+
+  /* code / terminal */
+  .term{background:#0a0c0f;border:1px solid var(--line2);border-radius:14px;overflow:hidden;box-shadow:0 30px 90px #0008}
+  .term .win-bar{background:#12151a}
+  .term pre{margin:0;padding:20px 22px;font:13.5px/1.75 var(--mono);color:var(--soft);overflow:auto}
+  .c-m{color:var(--muted)} .c-a{color:var(--accent)} .c-o{color:var(--ok)} .c-w{color:var(--warn)} .c-d{color:var(--danger)}
+
+  /* approval modes */
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:40px}
+  .mode{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .mode .tag{display:inline-block;font:12px var(--mono);padding:3px 10px;border-radius:99px;border:1px solid var(--line2);color:var(--muted)}
+  .mode h3{margin:14px 0 6px;font-size:21px} .mode p{margin:0;color:var(--muted);font-size:15px}
+  .mode.hl{border-color:#7c8aff66;background:linear-gradient(180deg,#7c8aff14,var(--panel))}
+
+  /* values */
+  .vals{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin-top:48px}
+  .val{background:var(--bg2);padding:30px 28px} .val h3{margin:0 0 8px;font-size:19px} .val p{margin:0;color:var(--muted);font-size:15px}
+  .val .i{font:13px var(--mono);color:var(--accent);margin-bottom:12px;display:block}
+
+  /* faq */
+  .faq{max-width:780px;margin:44px auto 0}
+  details{border-bottom:1px solid var(--line);padding:20px 4px} summary{cursor:pointer;font-weight:600;font-size:18px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+  summary::-webkit-details-marker{display:none} summary::after{content:"+";color:var(--muted);font:22px var(--mono)} details[open] summary::after{content:"–"}
+  details p{color:var(--soft);margin:12px 0 0}
+  details code{background:var(--panel2);padding:2px 7px;border-radius:6px;font-size:14px}
+
+  /* final cta */
+  .final{text-align:center;padding:120px 0}
+  .final .box{border:1px solid var(--line2);border-radius:28px;padding:80px 24px;background:radial-gradient(600px 300px at 50% 0%,#7c8aff22,transparent),var(--panel);position:relative;overflow:hidden}
+  footer{border-top:1px solid var(--line);padding:44px 0 64px;color:var(--muted);font-size:14.5px}
+  .foot{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap} .foot nav{all:unset} .foot .col{display:flex;gap:22px;flex-wrap:wrap}
+  .foot a:hover{color:var(--ink)}
+
+  /* reveal */
+  .rv{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease} .rv.in{opacity:1;transform:none}
+  @media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
+
+  @media(max-width:920px){
+    .links{display:none} .pipe{grid-template-columns:1fr 1fr} .step::after{display:none}
+    .split,.split.rev{grid-template-columns:1fr;gap:34px} .split.rev .txt{order:0}
+    .modes,.vals{grid-template-columns:1fr} section{padding:72px 0}
+  }
+  @media(max-width:560px){.pipe{grid-template-columns:1fr} .install{font-size:12.5px}}
 </style>
 </head>
 <body>
-<header>
-  <svg width="84" height="84" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="6.5" fill="#181b21" stroke="#2a2f3a" stroke-width=".4"/><path d="M7.6 8.4 12 12l-4.4 3.6" stroke="#eceff4" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 15.9h3.2" stroke="#7c8aff" stroke-width="2.1" stroke-linecap="round"/></svg>
-  <h1>Super Agent</h1>
-  <div class="tag"><b>›</b> spec-native AI for your codebase</div>
-  <div class="btns">
-    <a class="btn primary" href="https://github.com/2tsoftwareapp/super-agent">View on GitHub</a>
-    <a class="btn" href="https://github.com/2tsoftwareapp/super-agent#development">Get started</a>
+<div class="atmos"><div class="grid-bg"></div></div>
+
+<nav id="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="6.5" fill="#181b21" stroke="#2a2f3a" stroke-width=".4"/><path d="M7.6 8.4 12 12l-4.4 3.6" stroke="#eceff4" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 15.9h3.2" stroke="#7c8aff" stroke-width="2.1" stroke-linecap="round"/></svg>Super Agent</a>
+    <div class="links"><a href="#workflow">Workflow</a><a href="#control">Control</a><a href="#agents">Agents</a><a href="#daemon">Daemon</a><a href="#faq">FAQ</a></div>
+    <div class="spacer"></div>
+    <a class="btn sm" href="https://github.com/2tsoftwareapp/super-agent" target="_blank" rel="noopener">GitHub <span class="stars" id="stars"></span></a>
   </div>
-  <video class="hero-video" autoplay muted loop playsinline controls preload="metadata" width="1920" height="1080" poster="media/intro-poster.jpg" aria-label="Super Agent intro: spec to plan to tasks to implement, approvals, diff, reviews and knowledge graph">
-    <source src="media/intro.webm" type="video/webm">
-    <source src="media/intro.mp4" type="video/mp4">
-  </video>
+</nav>
+
+<header class="hero wrap" id="top">
+  <div class="rv"><a class="pill" href="https://github.com/2tsoftwareapp/super-agent#features"><b>New</b> Magic wand: draft any text with your agent →</a></div>
+  <h1 class="rv">The spec-native way to run <em>coding agents.</em></h1>
+  <p class="sub rv">Specify, plan, break down and implement with Claude Code, Codex, Gemini, OpenCode or built-in models. Every step is gated, every action is approved by you, and runs survive restarts.</p>
+  <div class="cta rv">
+    <a class="btn primary" href="https://github.com/2tsoftwareapp/super-agent#development">Get started</a>
+    <a class="btn" href="https://github.com/2tsoftwareapp/super-agent" target="_blank" rel="noopener">Star on GitHub</a>
+  </div>
+  <div class="install rv"><span class="p">$</span><code id="cmd">git clone https://github.com/2tsoftwareapp/super-agent &amp;&amp; cd super-agent &amp;&amp; pnpm install</code><button class="copy" id="copy" type="button">copy</button></div>
+  <div class="agents rv"><span>Works with</span><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Gemini CLI</span><span class="chip">OpenCode</span><span class="chip">Anthropic · OpenAI · OpenRouter keys</span></div>
+
+  <div class="stage rv">
+    <div class="win">
+      <div class="win-bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">Super Agent — intro</span></div>
+      <video autoplay muted loop playsinline controls preload="metadata" width="1920" height="1080" poster="media/intro-poster.jpg" aria-label="Super Agent intro video">
+        <source src="media/intro.webm" type="video/webm"><source src="media/intro.mp4" type="video/mp4">
+      </video>
+    </div>
+  </div>
 </header>
-<section>
-  <h2>What you get</h2>
-  <div class="grid">
-    <div class="card"><h3>Spec Kit, built in</h3><p>constitution → specify → plan → tasks → implement, each step gated and saved to your repo.</p></div>
-    <div class="card"><h3>Any ACP agent</h3><p>Claude Code, Codex, Gemini CLI, OpenCode, or the built-in adapter with your own API keys.</p></div>
-    <div class="card"><h3>You stay in control</h3><p>Approval gates, native permission choosers and a strict host guard that reverts out-of-policy edits.</p></div>
-    <div class="card"><h3>Detached daemon</h3><p>Runs keep going when you restart the UI; transcripts and pending approvals rehydrate automatically.</p></div>
-    <div class="card"><h3>Reviews &amp; memory</h3><p>PR review with a read-only ACP reviewer, handoffs, and a knowledge graph of decisions.</p></div>
-    <div class="card"><h3>Magic wand</h3><p>Draft or improve any text field with your selected agent, read-only.</p></div>
+
+<section id="workflow">
+  <div class="wrap">
+    <div class="center rv"><div class="eyebrow">Workflow</div><h2>Specs first. Code second.</h2>
+      <p class="lead">Super Agent turns <a class="acc" href="https://github.com/github/spec-kit" target="_blank" rel="noopener">Spec Kit</a> into a local engineering loop. Each step reads the previous artifact and writes the next into your repo.</p></div>
+    <div class="pipe">
+      <div class="step rv"><div class="n">01</div><h3>Specify</h3><p>Describe the feature. Get a numbered, reviewable spec.</p><div class="f">→ specs/001/spec.md</div></div>
+      <div class="step rv"><div class="n">02</div><h3>Plan</h3><p>Architecture, data model and constraints checked against your constitution.</p><div class="f">→ plan.md</div></div>
+      <div class="step rv"><div class="n">03</div><h3>Tasks</h3><p>An ordered, claimable task list the agent can execute one by one.</p><div class="f">→ tasks.md</div></div>
+      <div class="step rv"><div class="n">04</div><h3>Implement</h3><p>Edits happen inside guardrails, with a live diff beside the chat.</p><div class="f">→ your code</div></div>
+    </div>
+
+    <div class="stage" style="margin-top:72px">
+      <div class="win rv">
+        <div class="win-bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">Super Agent</span></div>
+        <div class="shotbox" id="shots">
+          <img class="shot" data-i="0" src="media/slash-command-menu.jpg" width="1440" height="900" alt="Spec Kit slash command menu" loading="lazy">
+          <img class="shot hide" data-i="1" src="media/approval-chooser.jpg" width="1440" height="900" alt="Approval chooser" loading="lazy">
+          <img class="shot hide" data-i="2" src="media/inspector-diff.jpg" width="1440" height="900" alt="Live diff inspector" loading="lazy">
+          <img class="shot hide" data-i="3" src="media/reviews-view.jpg" width="1440" height="900" alt="Pull request review" loading="lazy">
+          <img class="shot hide" data-i="4" src="media/knowledge-view.jpg" width="1440" height="900" alt="Knowledge graph" loading="lazy">
+        </div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-i="0" role="tab">Spec Kit</button>
+        <button class="tab" data-i="1" role="tab">Approvals</button>
+        <button class="tab" data-i="2" role="tab">Live diff</button>
+        <button class="tab" data-i="3" role="tab">Code review</button>
+        <button class="tab" data-i="4" role="tab">Knowledge</button>
+      </div>
+      <p class="tabcap" id="tabcap"></p>
+    </div>
   </div>
 </section>
-<footer>MIT licensed · <a href="https://github.com/2tsoftwareapp/super-agent">github.com/2tsoftwareapp/super-agent</a></footer>
+
+<section id="control" style="padding-top:40px">
+  <div class="wrap">
+    <div class="split">
+      <div class="txt rv">
+        <div class="eyebrow">Control</div><h2>You approve what it does.</h2>
+        <p class="lead">Agents are powerful and sometimes wrong. Super Agent puts a gate in front of every risky action.</p>
+        <ul class="list">
+          <li><span><b>Native permission prompts.</b> Choices an ACP agent offers render as real buttons. A question to you is never auto-approved.</span></li>
+          <li><span><b>Strict host guard.</b> On read-only steps, any edit outside policy is detected and reverted.</span></li>
+          <li><span><b>Audit trail.</b> Every tool call and decision is written to your repo.</span></li>
+        </ul>
+      </div>
+      <div class="term rv">
+        <div class="win-bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">run · specify</span></div>
+<pre><span class="c-m"># agent asks, you decide</span>
+<span class="c-a">tool</span>   code_search        <span class="c-o">✓ allowed</span>
+<span class="c-a">tool</span>   write_file spec.md <span class="c-w">⏸ waiting for you</span>
+
+<span class="c-w">Permission required · ask_user</span>
+  Choose the persistence backend
+  [ Approach A (JSONL) ]  [ <b>Approach B (SQLite)</b> ]  [ Cancel ]
+
+<span class="c-o">✓</span> you picked <b>approach-b</b>
+<span class="c-d">✗</span> host-guard reverted <span class="c-m">src/main.rs</span> <span class="c-m">(outside policy)</span></pre>
+      </div>
+    </div>
+    <div class="modes">
+      <div class="mode rv hl"><span class="tag">default</span><h3>ask</h3><p>Every shell command and file write waits for your click.</p></div>
+      <div class="mode rv"><span class="tag">flow</span><h3>auto-edit</h3><p>File edits go through; commands and anything risky still ask.</p></div>
+      <div class="mode rv"><span class="tag">trusted repos</span><h3>full-auto</h3><p>Hands-off runs. Questions to you are still never auto-answered.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="agents" style="padding-top:40px">
+  <div class="wrap">
+    <div class="split rev">
+      <div class="term rv">
+        <div class="win-bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">~/.config/super-agent/agents.yaml</span></div>
+<pre><span class="c-m"># illustrative: repo workflows name roles; your machine picks the agent</span>
+<span class="c-a">profiles</span>:
+  <span class="c-a">coder</span>:     { agent: <span class="c-o">codex</span>,       model: gpt-5.4 }
+  <span class="c-a">reasoning</span>: { agent: <span class="c-o">claude-code</span>, mode: plan }
+  <span class="c-a">reviewer</span>:  { agent: <span class="c-o">gemini</span> }
+
+<span class="c-m"># or bring any ACP CLI</span>
+<span class="c-a">agents</span>:
+  - id: opencode   command: opencode acp
+  - id: builtin    <span class="c-m"># your API keys, in-process</span></pre>
+      </div>
+      <div class="txt rv">
+        <div class="eyebrow">Agents</div><h2>Bring your agents and subscriptions.</h2>
+        <p class="lead">Use the CLIs you already pay for through the Agent Client Protocol, or run built-in providers with your own keys.</p>
+        <ul class="list">
+          <li><span><b>Auto routing.</b> Workflows ask for a role (<code>coder</code>, <code>reasoning</code>); your machine maps roles to agents.</span></li>
+          <li><span><b>Shared tools.</b> A per-run loopback MCP server gives external agents project memory, hybrid code search and LSP.</span></li>
+          <li><span><b>Magic wand.</b> Draft or polish any text field with your selected agent, read-only.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="daemon" style="padding-top:40px">
+  <div class="wrap">
+    <div class="split">
+      <div class="txt rv">
+        <div class="eyebrow">Daemon</div><h2>Close the window. The run keeps going.</h2>
+        <p class="lead"><code>super-agentd</code> runs detached from the UI over authenticated loopback HTTP and a sequenced WebSocket. Reopen the app and transcripts, active runs and pending approvals are right where you left them.</p>
+        <ul class="list">
+          <li><span><b>Replayable.</b> Events carry sequence numbers; clients resume with <code>after_seq</code>, no gaps, no duplicates.</span></li>
+          <li><span><b>Local-first.</b> State lives in <code>~/.super-agent/</code>. Nothing leaves your machine except calls to the providers you choose.</span></li>
+        </ul>
+      </div>
+      <div class="term rv">
+        <div class="win-bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">terminal</span></div>
+<pre><span class="c-m"># illustrative output</span>
+<span class="c-a">$</span> pnpm --filter @super-agent/desktop daemon:status
+{ "running": true, "health": { "active_runs": 2 } }
+
+<span class="c-a">$</span> ls ~/.super-agent
+daemon.json  daemon.lock  daemon.log  memory/  runs/
+
+<span class="c-a">$</span> tail -1 ~/.super-agent/runs/9cc7…jsonl
+{"type":"step_stream","payload":{"kind":"done"}}</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="center rv"><div class="eyebrow">Principles</div><h2>What Super Agent stands for.</h2></div>
+    <div class="vals">
+      <div class="val rv"><span class="i">01</span><h3>Local-first</h3><p>No account, no cloud relay. Your repo, your keys, your machine.</p></div>
+      <div class="val rv"><span class="i">02</span><h3>Verifiable</h3><p>Spec Kit templates are vendored and SHA-256 verified. Every step leaves an artifact.</p></div>
+      <div class="val rv"><span class="i">03</span><h3>Agent-agnostic</h3><p>Standard ACP, not a walled garden. Swap agents per step.</p></div>
+      <div class="val rv"><span class="i">04</span><h3>Honest about trust</h3><p>It is not an OS sandbox. Approval is not containment. Open only code you trust.</p></div>
+      <div class="val rv"><span class="i">05</span><h3>Team-ready</h3><p>PR reviews, git worktrees, handoffs and a project knowledge graph.</p></div>
+      <div class="val rv"><span class="i">06</span><h3>Open source</h3><p>MIT licensed. Rust daemon, Tauri shell, React UI. Fork it.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="center rv"><div class="eyebrow">FAQ</div><h2>Questions</h2></div>
+    <div class="faq rv">
+      <details><summary>Is it ready to download?</summary><p>Not yet. For now you run it from source (Node 22+, pnpm 9, Rust stable): <code>pnpm --filter @super-agent/desktop dev:desktop</code>. See the README.</p></details>
+      <details><summary>Which agents does it support?</summary><p>Any Agent Client Protocol CLI: Claude Code (via the official adapter), Codex, Gemini CLI, OpenCode, plus a built-in adapter for Anthropic, OpenAI, Gemini, OpenRouter and OpenAI-compatible APIs.</p></details>
+      <details><summary>Does my code leave my machine?</summary><p>Only what the agent or provider you pick sends to its own service. Super Agent itself has no backend.</p></details>
+      <details><summary>Is it safe to run agents with this?</summary><p>It adds approval gates and a host guard, but it is not an OS sandbox. Approved commands run with your user account's permissions, so open only projects you trust.</p></details>
+      <details><summary>Do I have to use Spec Kit?</summary><p>No. Chat freely in the same thread and use <code>/speckit.*</code> commands only when you want the structured flow.</p></details>
+    </div>
+  </div>
+</section>
+
+<div class="final wrap rv">
+  <div class="box">
+    <h2 style="margin-top:0">Ship from spec to PR.</h2>
+    <p class="lead" style="margin:0 auto 30px">Open source, local-first, bring-your-own-agent.</p>
+    <div class="cta" style="margin:0"><a class="btn primary" href="https://github.com/2tsoftwareapp/super-agent#development">Get started</a><a class="btn" href="https://github.com/2tsoftwareapp/super-agent" target="_blank" rel="noopener">View on GitHub</a></div>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap foot">
+    <div>© 2026 2T Software · MIT licensed</div>
+    <div class="col"><a href="https://github.com/2tsoftwareapp/super-agent">GitHub</a><a href="https://github.com/2tsoftwareapp/super-agent#readme">Docs</a><a href="https://github.com/2tsoftwareapp/super-agent/issues">Issues</a><a href="https://github.com/2tsoftwareapp/super-agent/blob/main/LICENSE">License</a></div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // nav border on scroll
+  const nav = document.getElementById('nav');
+  const onScroll = () => nav.classList.toggle('scrolled', scrollY > 8);
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  // reveal on scroll
+  const io = new IntersectionObserver((es) => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
+  document.querySelectorAll('.rv').forEach(el => io.observe(el));
+
+  // copy install command
+  document.getElementById('copy').addEventListener('click', async (e) => {
+    const t = document.getElementById('cmd').textContent;
+    try { await navigator.clipboard.writeText(t); e.target.textContent = 'copied'; } catch { e.target.textContent = 'press ⌘C'; }
+    setTimeout(() => e.target.textContent = 'copy', 1600);
+  });
+
+  // product tabs (auto-advance until the user picks one)
+  const caps = [
+    'Every Spec Kit step is one slash away, in the same thread as normal chat.',
+    'Permission prompts from any ACP agent are answered inline. Your choice, never auto-picked.',
+    'A live diff, checks and spec drift sit right beside the conversation.',
+    'Review pull requests with a read-only ACP reviewer, inline comments and sign-off.',
+    'A knowledge graph of decisions and gotchas, promoted to your repo as markdown.'
+  ];
+  const tabs = [...document.querySelectorAll('.tab')], imgs = [...document.querySelectorAll('#shots img')], cap = document.getElementById('tabcap');
+  let cur = 0, timer = null;
+  const show = (i) => { cur = i; tabs.forEach((t, k) => t.classList.toggle('on', k === i)); imgs.forEach((m, k) => m.classList.toggle('hide', k !== i)); cap.textContent = caps[i]; };
+  tabs.forEach((t, i) => t.addEventListener('click', () => { clearInterval(timer); show(i); }));
+  show(0);
+  const shots = document.getElementById('shots');
+  new IntersectionObserver((es) => { if (es[0].isIntersecting && !timer) timer = setInterval(() => show((cur + 1) % imgs.length), 5200); }, { threshold: .4 }).observe(shots);
+
+  // live star count (public API, silently skipped on failure)
+  fetch('https://api.github.com/repos/2tsoftwareapp/super-agent').then(r => r.ok ? r.json() : null).then(d => {
+    if (d && typeof d.stargazers_count === 'number') document.getElementById('stars').textContent = '★ ' + d.stargazers_count;
+  }).catch(() => {});
+})();
+</script>
 </body>
 </html>
