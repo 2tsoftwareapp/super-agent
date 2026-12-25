@@ -1582,6 +1582,15 @@ async fn run_step_inner(
             }
             // Read-only steps use the agent's plan mode. Everything else hands the approval level to
             // the agent itself via its native permission mode (a leading `!` makes it required).
+            let launch_args = if is_implement {
+                agent.args_for(match mode {
+                    executor::ApprovalMode::Ask => "ask",
+                    executor::ApprovalMode::AutoEdit => "auto-edit",
+                    executor::ApprovalMode::FullAuto => "full-auto",
+                })
+            } else {
+                agent.args.clone()
+            };
             let native_mode = if is_implement {
                 match native_permission_mode(&agent.id, mode) {
                     Some(m) => format!("!{m}"),
@@ -1593,7 +1602,7 @@ async fn run_step_inner(
             let result = acp_client::run_external_turn(
                 acp_client::ExternalTurn {
                     command: &command,
-                    args: &agent.args,
+                    args: &launch_args,
                     project_root: &project_root,
                     model,
                     mode: Some(native_mode.as_str()),

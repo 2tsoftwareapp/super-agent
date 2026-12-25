@@ -26,6 +26,21 @@ pub struct AcpAgentEntry {
     pub default_model: Option<String>,
     #[serde(default)]
     pub detected: bool,
+    /// Extra command-line arguments per approval mode (`ask` | `auto-edit` | `full-auto`), appended
+    /// to `args`. This is how the approval level reaches agents that take it as a flag.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mode_args: BTreeMap<String, Vec<String>>,
+}
+
+impl AcpAgentEntry {
+    /// `args` plus the flags configured for this approval mode.
+    pub fn args_for(&self, approval_mode: &str) -> Vec<String> {
+        let mut args = self.args.clone();
+        if let Some(extra) = self.mode_args.get(approval_mode) {
+            args.extend(extra.iter().cloned());
+        }
+        args
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +246,7 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             args: vec![],
             default_model: Some("claude-sonnet-4-5".into()),
             detected: true,
+            mode_args: BTreeMap::new(),
         },
         AcpAgentEntry {
             id: "claude-code".into(),
@@ -241,6 +257,7 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             args: vec!["-y".into(), "@agentclientprotocol/claude-agent-acp".into()],
             default_model: Some("claude-sonnet-4-5".into()),
             detected: false,
+            mode_args: BTreeMap::new(),
         },
         AcpAgentEntry {
             id: "codex".into(),
@@ -251,6 +268,7 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             args: vec!["-y".into(), "@zed-industries/codex-acp".into()],
             default_model: Some("gpt-5.4".into()),
             detected: false,
+            mode_args: BTreeMap::new(),
         },
         AcpAgentEntry {
             id: "agy".into(),
@@ -260,6 +278,9 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             args: vec!["acp".into()],
             default_model: None,
             detected: false,
+            // `--sandbox` was tried for ask/auto-edit but did not restrict anything on macOS, so it is
+            // not offered as protection. Those levels rely on agy's own session modes.
+            mode_args: BTreeMap::from([("full-auto".to_string(), vec!["--dangerously-skip-permissions".to_string()])]),
         },
         AcpAgentEntry {
             id: "opencode".into(),
@@ -269,6 +290,7 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             args: vec!["acp".into()],
             default_model: None,
             detected: false,
+            mode_args: BTreeMap::new(),
         },
     ]
 }
@@ -350,7 +372,11 @@ impl AgentsConfig {
                     existing.command = def.command;
                     existing.args = def.args;
                 }
-                Some(_) => {}
+                Some(existing) => {
+                    if existing.mode_args.is_empty() && !def.mode_args.is_empty() {
+                        existing.mode_args = def.mode_args;
+                    }
+                }
             }
         }
     }
@@ -382,5 +408,22 @@ impl AgentsConfig {
                     .unwrap_or(false),
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod mode_args_tests {
+    use super::*;
+
+    #[test]
+    fn mode_args_are_appended_and_migrated_into_old_configs() {
+        let agy = default_agents().into_iter().find(|a| a.id == "agy").unwrap();
+        assert_eq!(agy.args_for("ask"), vec!["acp"]);
+        assert_eq!(agy.args_for("full-auto"), vec!["acp", "--dangerously-skip-permissions"]);
+
+        let mut old = AgentsConfig { agents: vec![AcpAgentEntry { mode_args: BTreeMap::new(), ..agy }], ..AgentsConfig::default() };
+        old.migrate_defaults();
+        let migrated = old.agents.iter().find(|a| a.id == "agy").unwrap();
+        assert!(migrated.args_for("full-auto").contains(&"--dangerously-skip-permissions".to_string()));
     }
 }
