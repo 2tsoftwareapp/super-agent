@@ -30,7 +30,7 @@ import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 import { WorkBanners } from "./WorkBanners";
-import { STEPS, STEP_ICONS, stepStatus } from "../lib/steps";
+import { STEP_ICONS, stepStatus } from "../lib/steps";
 import type { CatalogEntry } from "../lib/models";
 import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
@@ -86,14 +86,9 @@ type ProbeState =
 const BUILTIN_AGENT_ID = "builtin";
 /** Let the machine's role profiles (agents.yaml) pick the agent per step. */
 const AUTO_AGENT_ID = "auto";
-const CANCELLED_MESSAGE = "cancelled by user";
 
 function shortAgentName(agent: AcpAgent): string {
   return agent.kind === "builtin" ? "Super Agent" : agent.display;
-}
-
-function shortPath(path: string): string {
-  return path.split("/").slice(-3).join("/");
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -113,32 +108,6 @@ const MODEL_OPTIONS: Record<string, string[]> = {
 function staticModelsFor(providerId: string): string[] {
   return MODEL_OPTIONS[providerId] ?? ["claude-sonnet-4-5"];
 }
-
-const STEP_HINTS: Record<StepId, string> = {
-  constitution: "Define project principles and technical constraints",
-  specify: "Create a numbered feature spec describing what to build and why",
-  clarify: "Resolve ambiguities in the active feature spec",
-  plan: "Turn the spec into a concrete technical architecture and data model",
-  checklist: "Generate a reviewer acceptance checklist for the active spec",
-  tasks: "Break the plan into an ordered, claimable task list",
-  analyze: "Audit consistency across spec, plan, and tasks (read-only)",
-  implement: "Execute tasks inside scoped workspace guardrails",
-  converge: "Audit diff against spec & constitution before publishing PR",
-};
-
-const STARTER_PROMPTS: Partial<Record<StepId, string[]>> = {
-  constitution: [
-    "Draft a constitution from the codebase and existing docs",
-    "Define strict security, audit logging, and testing principles",
-  ],
-  specify: [
-    "Specify OAuth PKCE token refresh with 5s retry timeout and audit logging",
-    "Spec out the next highest-value feature inferred from the codebase",
-  ],
-  implement: [
-    "Implement the next unclaimed task and add locking unit tests",
-  ],
-};
 
 interface ToolItem {
   name: string;

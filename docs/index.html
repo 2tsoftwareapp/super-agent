@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Agent — spec-native AI for your codebase</title>
+<meta name="description" content="A speckit-native AI desktop app and detached daemon. Run the spec → plan → tasks → implement pipeline with built-in providers or any ACP agent, with approval gates.">
+<meta property="og:title" content="Super Agent">
+<meta property="og:description" content="Spec-native AI for your codebase. Ship from spec to PR.">
+<meta property="og:image" content="media/intro-poster.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='6.5' fill='%230d0f12'/%3E%3Cpath d='M7.6 8.4 12 12l-4.4 3.6' stroke='%23eceff4' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M13.6 15.9h3.2' stroke='%237c8aff' stroke-width='2.1' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root { --bg:#0d0f12; --panel:#15181d; --line:#2a2f3a; --ink:#eceff4; --muted:#8b93a3; --accent:#7c8aff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system,"SF Pro Display",Inter,system-ui,sans-serif; }
+  header { max-width:1100px; margin:0 auto; padding:72px 24px 32px; text-align:center; }
+  h1 { font-size:clamp(40px,7vw,76px); letter-spacing:-2px; margin:18px 0 8px; line-height:1.05; }
+  .tag { color:var(--muted); font:20px "SF Mono",ui-monospace,Menlo,monospace; }
+  .tag b { color:var(--accent); font-weight:400; }
+  .btns { margin:28px 0 36px; display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  .btn { padding:12px 22px; border-radius:10px; border:1px solid var(--line); color:var(--ink); text-decoration:none; background:var(--panel); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d0f12; font-weight:600; }
+  .hero-video { width:100%; max-width:1100px; border-radius:16px; border:1px solid var(--line); box-shadow:0 40px 120px rgba(0,0,0,.6); background:#000; }
+  section { max-width:1000px; margin:0 auto; padding:48px 24px; }
+  h2 { font-size:30px; letter-spacing:-.5px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card h3 { margin:0 0 6px; font-size:18px; } .card p { margin:0; color:var(--muted); font-size:15px; }
+  footer { text-align:center; color:var(--muted); padding:40px 24px 64px; font-size:14px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <svg width="84" height="84" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="6.5" fill="#181b21" stroke="#2a2f3a" stroke-width=".4"/><path d="M7.6 8.4 12 12l-4.4 3.6" stroke="#eceff4" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 15.9h3.2" stroke="#7c8aff" stroke-width="2.1" stroke-linecap="round"/></svg>
+  <h1>Super Agent</h1>
+  <div class="tag"><b>›</b> spec-native AI for your codebase</div>
+  <div class="btns">
+    <a class="btn primary" href="https://github.com/2tsoftwareapp/super-agent">View on GitHub</a>
+    <a class="btn" href="https://github.com/2tsoftwareapp/super-agent#development">Get started</a>
+  </div>
+  <video class="hero-video" autoplay muted loop playsinline controls preload="metadata" width="1920" height="1080" poster="media/intro-poster.jpg" aria-label="Super Agent intro: spec to plan to tasks to implement, approvals, diff, reviews and knowledge graph">
+    <source src="media/intro.webm" type="video/webm">
+    <source src="media/intro.mp4" type="video/mp4">
+  </video>
+</header>
+<section>
+  <h2>What you get</h2>
+  <div class="grid">
+    <div class="card"><h3>Spec Kit, built in</h3><p>constitution → specify → plan → tasks → implement, each step gated and saved to your repo.</p></div>
+    <div class="card"><h3>Any ACP agent</h3><p>Claude Code, Codex, Gemini CLI, OpenCode, or the built-in adapter with your own API keys.</p></div>
+    <div class="card"><h3>You stay in control</h3><p>Approval gates, native permission choosers and a strict host guard that reverts out-of-policy edits.</p></div>
+    <div class="card"><h3>Detached daemon</h3><p>Runs keep going when you restart the UI; transcripts and pending approvals rehydrate automatically.</p></div>
+    <div class="card"><h3>Reviews &amp; memory</h3><p>PR review with a read-only ACP reviewer, handoffs, and a knowledge graph of decisions.</p></div>
+    <div class="card"><h3>Magic wand</h3><p>Draft or improve any text field with your selected agent, read-only.</p></div>
+  </div>
+</section>
+<footer>MIT licensed · <a href="https://github.com/2tsoftwareapp/super-agent">github.com/2tsoftwareapp/super-agent</a></footer>
+</body>
+</html>

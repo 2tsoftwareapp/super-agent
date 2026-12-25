@@ -6,9 +6,9 @@ A speckit-native AI desktop app and background daemon (`super-agentd`) built wit
 
 <div align="center">
 
-<a href="https://2tsoftwareapp.github.io/super-agent/media/intro.mp4"><img src="docs/media/intro.gif" width="720" alt="Watch the Super Agent intro video (36 s, with sound)"></a>
+<a href="https://2tsoftwareapp.github.io/super-agent/"><img src="docs/media/intro.gif" width="720" alt="Watch the Super Agent intro video (36 s, with sound)"></a>
 
-[▶ Watch the 36-second intro (with sound)](https://2tsoftwareapp.github.io/super-agent/media/intro.mp4)
+[▶ Watch the 36-second intro](https://2tsoftwareapp.github.io/super-agent/)
 
 </div>
 
