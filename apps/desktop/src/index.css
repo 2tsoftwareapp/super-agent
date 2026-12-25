@@ -968,3 +968,8 @@ body.sa-resizing * { cursor: col-resize !important; }
 .sa-compare-diff { margin: 0; max-height: 420px; overflow: auto; font: 12px/1.5 var(--sa-mono, ui-monospace, monospace); padding: 8px; border-radius: 6px; background: rgba(127,127,127,.08); }
 .sa-cmp-add { color: var(--sa-success, #3fd08a); }
 .sa-cmp-del { color: var(--sa-danger, #ff6b7a); }
+
+/* Automations */
+.sa-auto { padding: 24px 28px; overflow: auto; height: 100%; display: flex; flex-direction: column; gap: 16px; }
+.sa-auto-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+.sa-auto-list { display: grid; gap: 12px; max-width: 860px; }

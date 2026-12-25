@@ -10,6 +10,7 @@ import {
   FolderPlus,
   GitBranch,
   GitCompare,
+  Timer,
   X,
   GitPullRequest,
   LayoutGrid,
@@ -37,6 +38,7 @@ const NAV: Array<{ id: PrimaryView; label: string; icon: typeof LayoutGrid; hint
   { id: "work", label: "Work", icon: LayoutGrid, hint: "Work · Author Workflows" },
   { id: "reviews", label: "Reviews", icon: GitPullRequest, hint: "Reviews · GitHub / GitLab PRs" },
   { id: "compare", label: "Compare", icon: GitCompare, hint: "Compare · Run one task on several agents" },
+  { id: "automations", label: "Automations", icon: Timer, hint: "Automations · Scheduled agent runs" },
   { id: "knowledge", label: "Knowledge", icon: Share2, hint: "Knowledge Base · Graph + Vector" },
 ];
 

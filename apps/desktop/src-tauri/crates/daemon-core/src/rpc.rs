@@ -60,6 +60,32 @@ pub async fn dispatch_rpc(
             let a: A = decode(params)?;
             Ok(json!({ "text": commands::suggest_text(a.input).await? }))
         }
+        "list_automations" => ok_json(state.automations.list()),
+        "save_automation" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: crate::automations::AutomationInput,
+            }
+            let a: A = decode(params)?;
+            ok_json(state.automations.upsert(a.input, crate::events::now_ms())?)
+        }
+        "delete_automation" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+            }
+            let a: A = decode(params)?;
+            ok_json(state.automations.delete(&a.id))
+        }
+        "run_automation_now" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+            }
+            let a: A = decode(params)?;
+            let run_id = crate::automations::run_now(&state, &a.id)?;
+            Ok(json!({ "run_id": run_id }))
+        }
         "run_step" => {
             #[derive(Deserialize)]
             struct A {

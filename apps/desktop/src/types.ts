@@ -9,7 +9,7 @@ export type StepId =
   | "implement"
   | "converge";
 
-export type PrimaryView = "work" | "reviews" | "compare" | "knowledge" | "settings";
+export type PrimaryView = "work" | "reviews" | "compare" | "automations" | "knowledge" | "settings";
 
 export interface ChecklistState {
   name: string;

@@ -3,6 +3,7 @@
 //! Owns `MemoryBridge`, `LspManager`, `RunManager`, `EventBus`, and all RPC handlers
 //! so the daemon can run detached from the desktop UI.
 
+pub mod automations;
 pub mod commands;
 pub mod events;
 pub mod paths;
@@ -24,6 +25,7 @@ pub struct DaemonState {
     pub lsp: Arc<lsp::LspManager>,
     pub events: Arc<EventBus>,
     pub runs: Arc<RunManager>,
+    pub automations: Arc<automations::AutomationStore>,
     pub started_at: Instant,
 }
 
@@ -35,12 +37,14 @@ impl DaemonState {
             .map_err(|e| e.to_string())?;
         let events = Arc::new(EventBus::default());
         let runs = Arc::new(RunManager::new(paths.runs_dir(), Arc::clone(&events)));
+        let automations = Arc::new(automations::AutomationStore::open(paths.home.join("automations.json")));
         Ok(Arc::new(Self {
             paths,
             memory: Arc::new(memory),
             lsp: Arc::new(lsp::LspManager::default()),
             events,
             runs,
+            automations,
             started_at: Instant::now(),
         }))
     }

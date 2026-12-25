@@ -10,6 +10,7 @@ import { MemoryBrowser } from "./components/MemoryBrowser";
 import { ReviewsView } from "./components/ReviewsView";
 import { KnowledgeView } from "./components/KnowledgeView";
 import { CompareView } from "./components/CompareView";
+import { AutomationsView } from "./components/AutomationsView";
 import { SettingsView } from "./components/SettingsView";
 import { addRecent, getLastProject } from "./lib/recents";
 import { useRepoInfo } from "./lib/repoInfo";
@@ -364,6 +365,7 @@ export function App({
               }}
             />
           )}
+          {activeView === "automations" && <AutomationsView projectRoot={projectRoot} />}
           {activeView === "knowledge" && (
             <KnowledgeView
               projectRoot={projectRoot}

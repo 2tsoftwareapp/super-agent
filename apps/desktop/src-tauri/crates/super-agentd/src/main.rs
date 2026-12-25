@@ -78,6 +78,8 @@ async fn run_serve(args: &[String]) -> i32 {
         }
     };
 
+    daemon_core::automations::spawn_scheduler(state.clone());
+
     let token = new_token();
     let requested_addr = SocketAddr::new(ip, cfg.port);
     let server = match start_server(state.clone(), requested_addr, token.clone()).await {

@@ -21,6 +21,9 @@ A speckit-native AI desktop app and background daemon (`super-agentd`) built wit
 - **Approval gates & host guard** — `ask` / `auto-edit` / `full-auto` modes; agent-offered permission choices render natively in the UI, chooser questions are never auto-approved, and a strict host guard reverts out-of-policy file edits on non-implement steps.
 - **Hybrid code search & LSP intelligence** — BM25 + optional embedding-based semantic search, plus LSP definition, references, and document symbols.
 - **Magic wand suggestions** — a wand button on text inputs (team handoff, PR review comments, knowledge notes, chat prompt) asks your selected agent to draft or improve the text. Read-only: Claude Code runs via `claude -p`, other agents through ACP with all permissions denied. Pick the agent in Settings → ACP Agents → Magic wand (default: same as chat).
+- **Isolated workspaces** — one click creates a git worktree + `agent/<name>` branch under `.super-agent/worktrees/` and opens it as its own project, so parallel agents never share a working tree.
+- **Compare agents** — run one task on 2+ agents at once (each in its own worktree), compare status, changed files and diffs side by side, then keep the winner.
+- **Automations** — schedule a prompt (every N minutes or daily) to run in the daemon even when the app is closed. Unattended runs default to *Ask first* permissions; optionally run each in a fresh worktree. Definitions live in `~/.super-agent/automations.json`.
 - **Agent memory & team sync** — project-scoped memory backed by `ai-memory`, PR reviews, git worktrees, knowledge graph, and spec-drift checks.
 
 ## Trust boundary
