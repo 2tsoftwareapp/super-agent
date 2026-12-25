@@ -62,6 +62,17 @@ apps/intro-video/          Remotion project that renders the intro video (see be
 - `memory/` — embedded SQLite `ai-memory` store (single-writer owned by `super-agentd`)
 - `runs/<run_id>.jsonl` — append-only run metadata and sequenced event journal
 
+## Install & quickstart
+
+> Early preview, in development. Prebuilt macOS builds appear on the [Releases](https://github.com/2tsoftwareapp/super-agent/releases) page once published; builds are **unsigned** unless noted, so right-click the app → **Open** the first time.
+
+1. Install and sign in to at least one agent CLI (for example `claude`, `codex`, `gemini` or `opencode`), or add an API key in **Settings** for the built-in adapter.
+2. Open Super Agent and choose a project folder (a git repo works best).
+3. In the composer type `/` and pick `/speckit.specify`, describe a small feature, and approve the prompts the agent raises.
+4. Continue with `/speckit.plan` → `/speckit.tasks` → implement, and watch the live diff in the Inspector.
+
+Prefer to build it yourself? See [Development](#development).
+
 ## Development
 
 Requires Node 22+, pnpm 9, Rust stable, and Tauri system dependencies.
