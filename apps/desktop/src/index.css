@@ -949,3 +949,22 @@ body.sa-resizing * { cursor: col-resize !important; }
 .sa-wt-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--sa-border, #2a2f3a); background: transparent; color: inherit; font: inherit; font-size: 13px; }
 .sa-wt-input:focus-visible { outline: 2px solid var(--sa-accent, #7c8aff); outline-offset: 1px; }
 .sa-wt-form .sa-sidebar-empty { flex-basis: 100%; padding: 0; }
+
+/* Compare agents */
+.sa-compare { padding: 24px 28px; overflow: auto; height: 100%; display: flex; flex-direction: column; gap: 16px; }
+.sa-compare-form { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+.sa-compare-prompt { width: 100%; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--sa-border, #2a2f3a); background: transparent; color: inherit; font: inherit; }
+.sa-compare-agents { display: flex; flex-wrap: wrap; gap: 8px; }
+.sa-compare-agent { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--sa-border, #2a2f3a); border-radius: 8px; cursor: pointer; }
+.sa-compare-bar { display: flex; align-items: center; gap: 8px; }
+.sa-compare-lanes { display: grid; gap: 12px; align-items: start; }
+.sa-compare-lane { border: 1px solid var(--sa-border, #2a2f3a); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sa-compare-lane-head { display: flex; align-items: center; gap: 8px; }
+.sa-compare-stats { font-size: 13px; opacity: .85; }
+.sa-compare-reply { font-size: 13px; line-height: 1.5; max-height: 160px; overflow: auto; white-space: pre-wrap; opacity: .9; }
+.sa-compare-files { list-style: none; margin: 0; padding: 0; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }
+.sa-compare-files li { display: flex; justify-content: space-between; gap: 8px; }
+.sa-compare-files .sa-mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-compare-diff { margin: 0; max-height: 420px; overflow: auto; font: 12px/1.5 var(--sa-mono, ui-monospace, monospace); padding: 8px; border-radius: 6px; background: rgba(127,127,127,.08); }
+.sa-cmp-add { color: var(--sa-success, #3fd08a); }
+.sa-cmp-del { color: var(--sa-danger, #ff6b7a); }

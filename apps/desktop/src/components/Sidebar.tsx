@@ -9,6 +9,7 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  GitCompare,
   X,
   GitPullRequest,
   LayoutGrid,
@@ -35,6 +36,7 @@ type Feature = PipelineState["features"][number];
 const NAV: Array<{ id: PrimaryView; label: string; icon: typeof LayoutGrid; hint: string }> = [
   { id: "work", label: "Work", icon: LayoutGrid, hint: "Work · Author Workflows" },
   { id: "reviews", label: "Reviews", icon: GitPullRequest, hint: "Reviews · GitHub / GitLab PRs" },
+  { id: "compare", label: "Compare", icon: GitCompare, hint: "Compare · Run one task on several agents" },
   { id: "knowledge", label: "Knowledge", icon: Share2, hint: "Knowledge Base · Graph + Vector" },
 ];
 

@@ -9,6 +9,7 @@ import { ProviderSetup } from "./components/ProviderSetup";
 import { MemoryBrowser } from "./components/MemoryBrowser";
 import { ReviewsView } from "./components/ReviewsView";
 import { KnowledgeView } from "./components/KnowledgeView";
+import { CompareView } from "./components/CompareView";
 import { SettingsView } from "./components/SettingsView";
 import { addRecent, getLastProject } from "./lib/recents";
 import { useRepoInfo } from "./lib/repoInfo";
@@ -352,6 +353,16 @@ export function App({
           )}
           {activeView === "reviews" && (
             <ReviewsView projectRoot={projectRoot} onFixWithAgent={sendPromptToWork} />
+          )}
+          {activeView === "compare" && (
+            <CompareView
+              projectRoot={projectRoot}
+              onKeepWorkspace={(path) => {
+                addRecent(path);
+                openProject(path);
+                setActiveView("work");
+              }}
+            />
           )}
           {activeView === "knowledge" && (
             <KnowledgeView
