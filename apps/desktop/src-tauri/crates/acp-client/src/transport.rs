@@ -1,7 +1,7 @@
 //! ACP transports:
 //! 1. `BuiltinAcpAdapter`: wraps `agent_loop::run` + `providers::Provider` behind the ACP
 //!    `SessionUpdate` streaming contract so Built-in and External ACP agents share one host API.
-//! 2. `StdioAcpTransport`: spawns external ACP CLIs (`claude --acp`, `codex --acp`, `gemini --experimental-acp`, ...)
+//! 2. `StdioAcpTransport`: spawns external ACP CLIs (ACP adapters/CLIs such as `npx @agentclientprotocol/claude-agent-acp`, `npx @zed-industries/codex-acp`, `gemini --acp`, ...)
 //!    over JSON-RPC 2.0 stdio with `initialize` handshake & latency probing.
 
 use crate::guard::{BaselineSnapshot, GuardReport, WritePolicy};
@@ -30,7 +30,7 @@ pub enum AcpError {
     Json(#[from] serde_json::Error),
     #[error("acp protocol error: {0}")]
     Protocol(String),
-    #[error("acp command timed out")]
+    #[error("the agent did not respond in time. It may be waiting for sign-in or still starting; run its CLI once in a terminal to check")]
     Timeout,
     #[error("cancelled")]
     Cancelled,

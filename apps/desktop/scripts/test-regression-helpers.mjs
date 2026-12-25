@@ -90,6 +90,7 @@ const {
   );
 }
 
+const bridgeSource = readFileSync(new URL("../src/lib/useDaemonEventBridge.ts", import.meta.url), "utf8");
 const chatPanelSource = readFileSync(new URL("../src/components/ChatPanel.tsx", import.meta.url), "utf8");
 const artifactPanelSource = readFileSync(new URL("../src/components/ArtifactPanel.tsx", import.meta.url), "utf8");
 
@@ -104,10 +105,10 @@ const artifactPanelSource = readFileSync(new URL("../src/components/ArtifactPane
     "context switches must not reset the transcript because workspaces are keyed per step",
   );
   assert.match(chatPanelSource, /run_id: runId/, "run_step sends a client-generated run id");
-  assert.match(chatPanelSource, /updateRunWorkspace/, "stream events update the originating workspace rather than the visible step");
+  assert.match(bridgeSource, /updateRunWorkspace|applyStepStreamToWorkspace/, "stream events update the originating workspace rather than the visible step");
   assert.match(chatPanelSource, /registerRun\(runId, key\)/, "runs are registered against their workspace before invocation");
-  assert.match(chatPanelSource, /rekeyRunWorkspace\(ev\.run_id, p\.feature_slug\)/, "specify workspaces follow the feature created by the backend");
-  assert.match(chatPanelSource, /workspaceContextForRun\(ev\.run_id\)/, "done handling uses the pinned run context rather than the visible step");
+  assert.match(bridgeSource, /rekeyRunWorkspace\(ev\.run_id, p\.feature_slug\)/, "specify workspaces follow the feature created by the backend");
+  assert.match(bridgeSource, /workspaceContextForRun\(ev\.run_id\)/, "done handling uses the pinned run context rather than the visible step");
   assert.doesNotMatch(chatPanelSource, /kind === "done"[\s\S]{0,500}failedPrompt: null/, "a trailing done event must not erase a failed prompt restored for retry");
   assert.match(chatPanelSource, /cancel_run", \{ runId: activeRunId \}/, "stop cancellation targets the run displayed in the current workspace");
 }
@@ -327,7 +328,7 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(commandsSource, /mcp_servers: &mcp_specs/, "MCP server specs reach the ACP host");
   const daemonClientSource = readFileSync(new URL("../src/lib/daemon.ts", import.meta.url), "utf8");
   assert.match(daemonClientSource, /kind: "tool_use"[\s\S]*kind: "tool_result"/, "daemon client handles the tool events the backend actually emits");
-  assert.match(chatPanelSource, /applyStepStreamToWorkspace/, "ChatPanel applies daemon step stream events through the shared reducer");
+  assert.match(bridgeSource, /applyStepStreamToWorkspace/, "the event bridge applies daemon step stream events through the shared reducer");
   assert.match(paletteSource, /ArrowDown/, "CommandPalette supports keyboard arrow navigation");
   assert.match(readFileSync(new URL("../src/components/ReviewsView.tsx", import.meta.url), "utf8"), /Re-run ACP Review/, "ReviewsView supports Re-run ACP Review");
   assert.match(knowledgeSource, /sa-graph-overlay-top/, "KnowledgeView shows floating graph telemetry overlay");

@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { listRuns, rpc as invoke, subscribeDaemonEvents, type DaemonEvent } from "../lib/daemon";
+import { rpc as invoke } from "../lib/daemon";
 import { parseUnifiedDiff } from "../lib/diffParser";
 import { useKeyStatus } from "../lib/providerKeys";
 import { useAppToast } from "../lib/toast";
-import {
-  hydrateFromRuns,
-  registerRun,
-  removeApprovalEverywhere,
-  updateRunWorkspace,
-  updateWorkspace,
-  useWorkspaces,
-  workspaceContextForRun,
-} from "../lib/workspaceStore";
-import { applyStepStreamToWorkspace, sessionKey, type ApprovalReq, type WorkspaceContext, type WorkspaceState } from "../lib/workspaceSessions";
+import { registerRun, updateWorkspace, useWorkspaces } from "../lib/workspaceStore";
+import { sessionKey, type ApprovalReq, type WorkspaceContext } from "../lib/workspaceSessions";
 import { worktreeSlug } from "../lib/worktrees";
 
 interface AgentEntry {
@@ -79,57 +71,6 @@ export function CompareView({
     invoke<{ agents: AgentEntry[] }>("get_agents_config")
       .then((cfg) => setAgents((cfg?.agents ?? []).filter((a) => a.detected)))
       .catch(() => setAgents([]));
-  }, []);
-
-  // ChatPanel owns the daemon event subscription but is unmounted on this view, so lanes listen here.
-  useEffect(() => {
-    let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
-    const handle = (ev: DaemonEvent) => {
-      if (ev.type === "step_stream") {
-        if (ev.payload.kind === "run_context") return;
-        const p = ev.payload;
-        updateRunWorkspace(ev.run_id, (cur) => applyStepStreamToWorkspace(cur, p));
-      } else if (ev.type === "approval_request") {
-        const r = ev.request;
-        const ctx = workspaceContextForRun(r.run_id);
-        if (!ctx) return;
-        const req: ApprovalReq = {
-          approval_id: r.approval_id,
-          tool: r.tool,
-          detail: r.detail,
-          preview: r.preview,
-          options: r.options,
-          chooser: r.chooser,
-          step: ctx.step,
-          projectRoot: ctx.projectRoot,
-          featureSlug: ctx.featureSlug,
-          runId: r.run_id,
-        };
-        updateRunWorkspace(r.run_id, (cur: WorkspaceState) =>
-          cur.approvals.some((a) => a.approval_id === req.approval_id) ? cur : { ...cur, approvals: [...cur.approvals, req] },
-        );
-      } else if (ev.type === "approval_resolved") {
-        removeApprovalEverywhere(ev.approval_id);
-      }
-    };
-    void (async () => {
-      let afterSeq = 0;
-      try {
-        afterSeq = hydrateFromRuns(await listRuns());
-      } catch {
-        /* daemon warming up; reconnect hydrates */
-      }
-      if (cancelled) return;
-      unsubscribe = subscribeDaemonEvents(handle, {
-        afterSeq,
-        onReconnect: () => void listRuns().then((r) => !cancelled && hydrateFromRuns(r)).catch(() => undefined),
-      });
-    })();
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
   }, []);
 
   const runnable = useMemo(

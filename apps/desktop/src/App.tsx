@@ -10,6 +10,7 @@ import { MemoryBrowser } from "./components/MemoryBrowser";
 import { ReviewsView } from "./components/ReviewsView";
 import { KnowledgeView } from "./components/KnowledgeView";
 import { CompareView } from "./components/CompareView";
+import { useDaemonEventBridge } from "./lib/useDaemonEventBridge";
 import { AutomationsView } from "./components/AutomationsView";
 import { SettingsView } from "./components/SettingsView";
 import { addRecent, getLastProject } from "./lib/recents";
@@ -23,7 +24,7 @@ const CENTER_MIN = 520;
 import { chooseProjectDirectory } from "./lib/projectDialog";
 import { useAppToast } from "./lib/toast";
 import type { PipelineState, PrimaryView, PullRequestSummary, StepId } from "./types";
-import type { WorkspaceContext } from "./lib/workspaceSessions";
+import { sessionKey, type WorkspaceContext } from "./lib/workspaceSessions";
 
 function readInitialStep(): StepId {
   const saved = localStorage.getItem("super-agent-step") as StepId | null;
@@ -238,6 +239,12 @@ export function App({
     setRefreshToken((t) => t + 1);
   }, [projectRoot, refreshPipeline]);
 
+  useDaemonEventBridge(handleStepDone, () => {
+    if (!projectRoot) return { key: null, context: null };
+    const context: WorkspaceContext = { projectRoot, featureSlug: activeFeature, step: activeStep };
+    return { key: sessionKey(projectRoot, activeFeature, activeChatIdRef.current), context };
+  });
+
   const sendPromptToWork = useCallback((text: string) => {
     setActiveView("work");
     setInjectedPrompt({ id: Date.now(), text });
@@ -323,7 +330,6 @@ export function App({
                   branch={repo.branch}
                   onBranchChanged={repo.reloadBranch}
                   injectedPrompt={injectedPrompt}
-                  onStepDone={handleStepDone}
                   onOpenProject={openProjectPicker}
                   onOpenSetup={() => setShowSetup(true)}
                 />

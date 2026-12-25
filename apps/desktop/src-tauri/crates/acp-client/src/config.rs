@@ -246,8 +246,9 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             id: "codex".into(),
             display: "Codex CLI".into(),
             kind: AgentKind::ExternalStdio,
-            command: Some("codex".into()),
-            args: vec!["--acp".into()],
+            // The codex CLI has no ACP mode; Zed's adapter wraps it.
+            command: Some("npx".into()),
+            args: vec!["-y".into(), "@zed-industries/codex-acp".into()],
             default_model: Some("gpt-5.4".into()),
             detected: false,
         },

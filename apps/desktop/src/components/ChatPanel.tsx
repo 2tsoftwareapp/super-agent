@@ -1,10 +1,7 @@
 import { useSuggest } from "./WandField";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  listRuns,
   rpc as invoke,
-  subscribeDaemonEvents,
-  type DaemonEvent,
 } from "../lib/daemon";
 import {
   ArrowUp,
@@ -36,13 +33,11 @@ import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
 import {
   appendMessage,
-  applyStepStreamToWorkspace,
   sessionKey,
   stepWorkspaceMatches,
   type ApprovalReq,
   type Msg,
   type WorkspaceContext,
-  type WorkspaceState,
 } from "../lib/workspaceSessions";
 import {
   filterSlashCommands,
@@ -50,14 +45,10 @@ import {
   type SlashCommandDef,
 } from "../lib/slashCommands";
 import {
-  hydrateFromRuns,
   registerRun,
-  rekeyRunWorkspace,
-  removeApprovalEverywhere,
   updateRunWorkspace,
   updateWorkspace,
   useWorkspaces,
-  workspaceContextForRun,
 } from "../lib/workspaceStore";
 import { useAppToast } from "../lib/toast";
 import type { PipelineState, StepId } from "../types";
@@ -287,7 +278,6 @@ export function ChatPanel({
   onBranchChanged,
   injectedPrompt,
   onSelectStep,
-  onStepDone,
   onOpenProject,
   onOpenSetup,
 }: {
@@ -301,7 +291,6 @@ export function ChatPanel({
   onBranchChanged: () => void;
   injectedPrompt?: { id: number; text: string } | null;
   onSelectStep: (s: StepId) => void;
-  onStepDone: (context: WorkspaceContext | null, completedFeatureSlug: string | null, wasSpecify?: boolean) => void;
   onOpenProject: () => Promise<void>;
   onOpenSetup: () => void;
 }) {
@@ -342,7 +331,6 @@ export function ChatPanel({
   const activeRunId = workspace?.activeRunId ?? null;
   const activeRunStep = workspace?.activeRunStep ?? null;
   const failedPrompt = workspace?.failedPrompt ?? null;
-  const currentContextRef = useRef<{ key: string | null; context: WorkspaceContext | null }>({ key: null, context: null });
   const [slashIndex, setSlashIndex] = useState(0);
 
   const parsedSlash = useMemo(() => parseSlashCommand(input), [input]);
@@ -351,10 +339,6 @@ export function ChatPanel({
   useEffect(() => {
     setSlashIndex(0);
   }, [slashMatches.length, input]);
-
-  useEffect(() => {
-    currentContextRef.current = { key, context };
-  }, [key, context]);
 
   const setInput = (value: string) => {
     if (!key || !context) return;
@@ -500,102 +484,6 @@ export function ChatPanel({
       .then(setGate)
       .catch(() => setGate(null));
   }, [projectRoot, step, featureSlug, pipeline]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
-
-    const handleDaemonEvent = (ev: DaemonEvent) => {
-      if (ev.type === "step_stream") {
-        const p = ev.payload;
-        if (p.kind === "run_context") {
-          if (p.feature_slug) {
-            const ctx = workspaceContextForRun(ev.run_id);
-            if (!ctx?.featureSlug) {
-              // Only rekey when a /speckit.specify run actually created a new feature.
-              let isSpecify = false;
-              updateRunWorkspace(ev.run_id, (cur) => {
-                isSpecify = cur.activeRunStep === "specify";
-                return cur;
-              });
-              if (isSpecify) rekeyRunWorkspace(ev.run_id, p.feature_slug);
-            }
-          }
-          return;
-        }
-        const doneContext = p.kind === "done" ? workspaceContextForRun(ev.run_id) : null;
-        let wasSpecify = false;
-        updateRunWorkspace(ev.run_id, (current) => {
-          if (p.kind === "done") {
-            wasSpecify = current.activeRunStep === "specify";
-          }
-          return applyStepStreamToWorkspace(current, p);
-        });
-        if (p.kind === "done") {
-          onStepDone(doneContext, p.feature_slug, wasSpecify);
-        }
-        return;
-      }
-
-      if (ev.type === "approval_request") {
-        const r = ev.request;
-        const ctx = workspaceContextForRun(r.run_id) ?? currentContextRef.current.context;
-        const req: ApprovalReq = {
-          approval_id: r.approval_id,
-          tool: r.tool,
-          detail: r.detail,
-          preview: r.preview,
-          options: r.options,
-          chooser: r.chooser,
-          step: ctx?.step ?? step,
-          projectRoot: ctx?.projectRoot ?? projectRoot ?? "",
-          featureSlug: ctx?.featureSlug ?? featureSlug,
-          runId: r.run_id,
-        };
-        const appendApproval = (current: WorkspaceState): WorkspaceState =>
-          current.approvals.some((a) => a.approval_id === req.approval_id)
-            ? current
-            : { ...current, approvals: [...current.approvals, req] };
-
-        if (!updateRunWorkspace(r.run_id, appendApproval)) {
-          if (currentContextRef.current.key && currentContextRef.current.context) {
-            updateWorkspace(currentContextRef.current.key, currentContextRef.current.context, appendApproval);
-          }
-        }
-        return;
-      }
-
-      if (ev.type === "approval_resolved") {
-        removeApprovalEverywhere(ev.approval_id);
-      }
-    };
-
-    const start = async () => {
-      let afterSeq = 0;
-      try {
-        const runs = await listRuns();
-        if (cancelled) return;
-        afterSeq = hydrateFromRuns(runs);
-      } catch {
-        // Daemon may still be warming up; subscribeDaemonEvents will hydrate on reconnect.
-      }
-      if (cancelled) return;
-      unsubscribe = subscribeDaemonEvents(handleDaemonEvent, {
-        afterSeq,
-        onReconnect: () => {
-          void listRuns().then((runs) => {
-            if (!cancelled) hydrateFromRuns(runs);
-          }).catch(() => {});
-        },
-      });
-    };
-
-    void start();
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
-  }, [onStepDone]);
 
   useLayoutEffect(() => {
     const el = inputRef.current;
