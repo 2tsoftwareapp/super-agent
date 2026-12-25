@@ -253,12 +253,12 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             detected: false,
         },
         AcpAgentEntry {
-            id: "gemini".into(),
-            display: "Gemini CLI".into(),
+            id: "agy".into(),
+            display: "Antigravity (agy)".into(),
             kind: AgentKind::ExternalStdio,
-            command: Some("gemini".into()),
-            args: vec!["--experimental-acp".into()],
-            default_model: Some("gemini-2.5-pro".into()),
+            command: Some("agy".into()),
+            args: vec!["acp".into()],
+            default_model: None,
             detected: false,
         },
         AcpAgentEntry {
@@ -335,8 +335,24 @@ impl AgentsConfig {
             .ok()
             .and_then(|s| serde_yaml::from_str::<AgentsConfig>(&s).ok())
             .unwrap_or_default();
+        cfg.migrate_defaults();
         cfg.refresh_detected();
         cfg
+    }
+
+    /// Bring configs saved by older versions up to date: add default agents that did not exist
+    /// yet, and replace the old `codex` entry (the codex CLI has no ACP mode).
+    fn migrate_defaults(&mut self) {
+        for def in default_agents() {
+            match self.agents.iter_mut().find(|a| a.id == def.id) {
+                None => self.agents.push(def),
+                Some(existing) if def.id == "codex" && existing.command.as_deref() == Some("codex") => {
+                    existing.command = def.command;
+                    existing.args = def.args;
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     pub fn load() -> Self {
