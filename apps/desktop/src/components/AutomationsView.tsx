@@ -314,7 +314,7 @@ export function AutomationsView({ projectRoot }: { projectRoot: string | null })
                 {describeSchedule(a.schedule)} · {baseName(a.project_root)} · {a.agent_id} · {a.approval_mode}{a.isolate ? " · isolated" : ""}
               </div>
               <div className="sa-compare-stats sa-tabular">
-                Next: {a.enabled ? when(a.next_run_at_ms) : "paused"} · Last: {when(a.last_run_at_ms)} ({status})
+                Next: {!a.enabled ? "paused" : a.schedule.kind === "on_commit" ? "on the next commit" : when(a.next_run_at_ms)} · Last: {when(a.last_run_at_ms)} ({status})
               </div>
               {a.last_error && <div className="sa-sidebar-empty" role="alert">{a.last_error}</div>}
               <div className="sa-compare-reply" style={{ maxHeight: 60 }}>{a.prompt}</div>

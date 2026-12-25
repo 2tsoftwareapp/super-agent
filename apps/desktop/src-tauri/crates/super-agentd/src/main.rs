@@ -57,8 +57,10 @@ async fn run_serve(args: &[String]) -> i32 {
     let _lock_guard = match acquire_lock(&paths.daemon_lock_path()) {
         Ok(g) => g,
         Err(e) => {
+            // Exit 0 so a launch-at-login supervisor does not respawn-loop while the app's own
+            // daemon is already serving.
             eprintln!("super-agentd already running or lock failed: {e}");
-            return 1;
+            return 0;
         }
     };
 

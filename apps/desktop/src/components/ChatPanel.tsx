@@ -358,6 +358,7 @@ export function ChatPanel({
       ...current,
       draft: current.draft ? `${current.draft}\n\n${injectedPrompt.text}` : injectedPrompt.text,
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per injected prompt id
   }, [injectedPrompt?.id]);
 
   useEffect(() => {

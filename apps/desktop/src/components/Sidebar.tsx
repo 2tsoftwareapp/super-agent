@@ -29,6 +29,7 @@ import { Logo } from "./Logo";
 import { ResizeHandle } from "./ResizeHandle";
 import type { RepoInfo } from "../lib/repoInfo";
 import { useWorkspaces } from "../lib/workspaceStore";
+import { useAppToast } from "../lib/toast";
 import type { KnowledgeGraph, PipelineState, PrimaryView } from "../types";
 
 const EXPANDED_KEY = "super-agent-projects-expanded";
@@ -110,6 +111,7 @@ export function Sidebar({
   const [wtDraft, setWtDraft] = useState<string | null>(null);
   const [wtBusy, setWtBusy] = useState(false);
   const [wtError, setWtError] = useState<string | null>(null);
+  const toast = useAppToast();
 
   const createIsolated = async () => {
     if (!projectRoot || wtDraft === null) return;
@@ -142,7 +144,7 @@ export function Sidebar({
     if (!ref) return;
     const running = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
     if (running) {
-      setWtError("This workspace has a running agent. Stop it first.");
+      toast.error("Can't remove yet", "This workspace has a running agent. Stop it first.");
       return;
     }
     if (!window.confirm(`Remove isolated workspace "${ref.slug}"? Uncommitted changes in it will be lost. The branch agent/${ref.slug} is kept.`)) return;
@@ -152,7 +154,7 @@ export function Sidebar({
       bumpRecents((n) => n + 1);
       if (path === projectRoot) onOpenProject(ref.parent);
     } catch (e) {
-      setWtError(String(e));
+      toast.error("Couldn't remove workspace", String(e));
     }
   };
 
@@ -161,16 +163,15 @@ export function Sidebar({
     if (!ref) return;
     const running = Object.values(workspaces).some((ws) => ws.projectRoot === path && ws.running);
     if (running) {
-      setWtError("This workspace has a running agent. Stop it first.");
+      toast.error("Can't merge yet", "This workspace has a running agent. Stop it first.");
       return;
     }
     if (!window.confirm(`Commit the changes in "${ref.slug}" and merge branch agent/${ref.slug} into the current branch of ${ref.parent}?`)) return;
     try {
       const res = await invoke<string>("merge_agent_worktree", { projectRoot: ref.parent, worktreePath: path });
-      setWtError(null);
-      window.alert(`Merged ${res}. You can now remove the workspace.`);
+      toast.success("Merged", `${res}. You can now remove the workspace.`);
     } catch (e) {
-      setWtError(String(e));
+      toast.error("Merge failed", String(e));
     }
   };
 

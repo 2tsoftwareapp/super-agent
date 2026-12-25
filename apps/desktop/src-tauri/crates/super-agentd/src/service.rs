@@ -22,7 +22,8 @@ pub fn launchd_plist(exe: &Path, log: &Path) -> String {
   <key>ProgramArguments</key>
   <array><string>{exe}</string><string>serve</string></array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>30</integer>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
 </dict>
@@ -35,7 +36,7 @@ pub fn launchd_plist(exe: &Path, log: &Path) -> String {
 
 pub fn systemd_unit(exe: &Path) -> String {
     format!(
-        "[Unit]\nDescription=Super Agent daemon\n\n[Service]\nExecStart=\"{}\" serve\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Super Agent daemon\n\n[Service]\nExecStart=\"{}\" serve\nRestart=on-failure\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n",
         exe.to_string_lossy()
     )
 }

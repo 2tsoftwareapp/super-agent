@@ -25,7 +25,17 @@ interface Lane {
 }
 
 /** Survives switching views so running comparisons are not lost from the UI. */
-const saved: { prompt: string; lanes: Lane[] } = { prompt: "", lanes: [] };
+const STORE_KEY = "super-agent-compare";
+function loadSaved(): { prompt: string; lanes: Lane[] } {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null");
+    if (v && typeof v.prompt === "string" && Array.isArray(v.lanes)) return v;
+  } catch {
+    /* ignore corrupt state */
+  }
+  return { prompt: "", lanes: [] };
+}
+const saved = loadSaved();
 
 function modelFor(agentId: string): string {
   if (agentId === "builtin") return localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5";
@@ -62,7 +72,24 @@ export function CompareView({
   useEffect(() => {
     saved.prompt = prompt;
     saved.lanes = lanes;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+    } catch {
+      /* storage full or unavailable */
+    }
   }, [prompt, lanes]);
+
+  // After an app reload, drop lanes whose worktree was removed in the meantime.
+  useEffect(() => {
+    if (!projectRoot || saved.lanes.length === 0) return;
+    invoke<{ path: string }[]>("list_worktrees", { projectRoot })
+      .then((list) => {
+        const alive = new Set(list.map((w) => w.path.replace(/^\/private/, "")));
+        setLanes((ls) => ls.filter((l) => !l.path || alive.has(l.path.replace(/^\/private/, ""))));
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectRoot]);
 
   const providerId = localStorage.getItem("super-agent-provider") ?? "anthropic";
   const builtinReady = !!keyStatus[providerId];

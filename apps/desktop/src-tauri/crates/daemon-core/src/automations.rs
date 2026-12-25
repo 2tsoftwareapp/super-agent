@@ -54,7 +54,7 @@ impl Schedule {
     /// First fire time strictly after `after_ms` (epoch milliseconds).
     pub fn next_after(&self, after_ms: u64) -> u64 {
         match self {
-            Schedule::OnCommit => u64::MAX,
+            Schedule::OnCommit => 0, // event-driven: never time-due
             Schedule::Interval { minutes } => after_ms + u64::from((*minutes).max(MIN_INTERVAL_MINUTES)) * 60_000,
             Schedule::Daily { hour, minute, utc_offset_minutes } => {
                 let off = i64::from(*utc_offset_minutes) * 60_000;
@@ -314,7 +314,14 @@ fn prune_worktrees(project_root: &str, prefix: &str, keep: usize) {
         .into_iter()
         .filter(|w| {
             let p = Path::new(&w.path);
-            p.starts_with(&base) && p.file_name().map(|n| n.to_string_lossy().starts_with(prefix)).unwrap_or(false)
+            p.starts_with(&base) && p.file_name()
+                    .map(|n| {
+                        let n = n.to_string_lossy();
+                        // `auto-<slug>-<unix seconds>`: the suffix must be all digits so that
+                        // `auto-review-` never matches another automation's `auto-review-x-123`.
+                        n.strip_prefix(prefix).map(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit())).unwrap_or(false)
+                    })
+                    .unwrap_or(false)
         })
         .collect();
     // Slugs end in a unix timestamp, so name order is age order.
@@ -545,6 +552,7 @@ mod tests {
         inp.schedule = Schedule::OnCommit;
         let a = store.upsert(inp, 0).unwrap();
         assert!(store.due(u64::MAX - 1).is_empty());
+        assert_eq!(a.next_run_at_ms, 0);
         store.set_head(&a.id, "abc");
         assert_eq!(store.get(&a.id).unwrap().last_head.as_deref(), Some("abc"));
     }
@@ -572,7 +580,10 @@ mod tests {
             paths.push(team_sync::create_worktree(root, &slug, &format!("agent/{slug}"), None).unwrap());
         }
         std::fs::write(paths[0].join("dirty.txt"), "wip").unwrap();
+        // A different automation whose slug extends this one must be left alone.
+        let other = team_sync::create_worktree(root, "auto-x-y-100", "agent/auto-x-y-100", None).unwrap();
         prune_worktrees(root.to_str().unwrap(), "auto-x-", 1);
+        assert!(other.exists(), "other automation's worktree is not touched");
         assert!(paths[0].exists(), "dirty worktree is kept");
         assert!(!paths[1].exists(), "old clean worktree is pruned");
         assert!(paths[2].exists(), "newest is kept");
