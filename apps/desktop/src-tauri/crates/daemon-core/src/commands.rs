@@ -2261,8 +2261,15 @@ pub fn checkout_git_branch(project_root: String, branch: String) -> Result<Strin
 
 #[cfg(test)]
 mod tests {
+    /// Process-unique suffix for temp dirs. Timestamps alone collide when tests start in the same
+    /// clock tick and then share one dir (flaky "table workspaces already exists").
+    fn unique_nonce() -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn memory_bridge_in_tempdir() -> memory_bridge::MemoryBridge {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = unique_nonce();
         let dir = std::env::temp_dir().join(format!("super-agent-cmd-mem-{}-{nonce}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2281,7 +2288,7 @@ mod tests {
     }
 
     fn temp_repo(tag: &str) -> std::path::PathBuf {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = unique_nonce();
         let dir = std::env::temp_dir().join(format!("super-agent-diff-{tag}-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -2347,10 +2354,7 @@ mod tests {
 
     #[test]
     fn embedding_settings_roundtrip_through_app_data_file() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nonce = format!("{}-{}", std::process::id(), unique_nonce());
         let dir = std::env::temp_dir().join(format!("super-agent-settings-{nonce}"));
         let settings = super::EmbeddingSettings {
             provider_id: Some("openrouter".into()),
@@ -2368,10 +2372,7 @@ mod tests {
 
     #[test]
     fn embedding_settings_read_errors_other_than_missing_file_are_visible() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nonce = format!("{}-{}", std::process::id(), unique_nonce());
         let dir = std::env::temp_dir().join(format!("super-agent-settings-error-{nonce}"));
         std::fs::create_dir_all(dir.join("embedding-settings.json")).unwrap();
         assert!(super::load_embedding_settings_from(&dir).is_err());
