@@ -1,6 +1,6 @@
 [package]
 name = "acp-client"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "ACP (Agent Client Protocol) host client, Built-in ACP Adapter, and Strict Host Guard"
 

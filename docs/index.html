@@ -224,7 +224,10 @@
         <ul class="list">
           <li><span><b>Native permission prompts.</b> Choices an ACP agent offers render as real buttons. A question to you is never auto-approved.</span></li>
           <li><span><b>Strict host guard.</b> On read-only steps, any edit outside policy is detected and reverted.</span></li>
-          <li><span><b>Audit trail.</b> Every tool call and decision is written to your repo.</span></li>
+          <li><span><b>Native permission modes.</b> Your approval level is passed to Claude Code, Codex and agy as their own permission mode, not re-implemented on top.</span></li>
+          <li><span><b>Per-project policy.</b> <code>.super-agent/policy.json</code> caps the approval level, limits agents, and blocks commands and protected paths. Invalid policy fails closed.</span></li>
+          <li><span><b>Tamper-evident audit.</b> A hash-chained log of every decision, exportable as JSON or CSV and verifiable.</span></li>
+          <li><span><b>Approve from your phone.</b> Scoped, revocable approver tokens and a small <code>/approve</code> page. Tokens cannot start or read runs.</span></li>
         </ul>
       </div>
       <div class="term rv">
@@ -271,6 +274,8 @@
         <ul class="list">
           <li><span><b>Auto routing.</b> Workflows ask for a role (<code>coder</code>, <code>reasoning</code>); your machine maps roles to agents.</span></li>
           <li><span><b>Shared tools.</b> A per-run loopback MCP server gives external agents project memory, hybrid code search and LSP.</span></li>
+          <li><span><b>Compare and ship.</b> Run agents side by side in isolated git worktrees, merge the winner, or open a pull request from the diff.</span></li>
+          <li><span><b>Automations, CLI and SDK.</b> Schedule runs (interval, daily, on commit), drive everything with the <code>super-agent</code> CLI, or script it with <code>@super-agent/sdk</code>.</span></li>
           <li><span><b>Magic wand.</b> Draft or polish any text field with your selected agent, read-only.</span></li>
         </ul>
       </div>
@@ -323,8 +328,8 @@ daemon.json  daemon.lock  daemon.log  memory/  runs/
   <div class="wrap">
     <div class="center rv"><div class="eyebrow">FAQ</div><h2>Questions</h2></div>
     <div class="faq rv">
-      <details><summary>Is it ready to download?</summary><p>Early macOS preview builds are published on the Releases page when available (unsigned, so right-click → Open). You can also run it from source (Node 22+, pnpm 9, Rust stable): <code>pnpm --filter @super-agent/desktop dev:desktop</code>. See the README.</p></details>
-      <details><summary>Which agents does it support?</summary><p>Any Agent Client Protocol CLI: Claude Code (via the official adapter), Codex, Gemini CLI, OpenCode, plus a built-in adapter for Anthropic, OpenAI, Gemini, OpenRouter and OpenAI-compatible APIs.</p></details>
+      <details><summary>Is it ready to download?</summary><p>macOS preview builds (Apple Silicon and Intel) are on the Releases page (unsigned, so right-click → Open). You can also run it from source (Node 22+, pnpm 9, Rust stable): <code>pnpm --filter @super-agent/desktop dev:desktop</code>. See the README.</p></details>
+      <details><summary>Which agents does it support?</summary><p>Any Agent Client Protocol CLI: Claude Code (via the official adapter), Codex, Antigravity (agy), Gemini CLI, OpenCode, plus a built-in adapter for Anthropic, OpenAI, Gemini, OpenRouter and OpenAI-compatible APIs.</p></details>
       <details><summary>Does my code leave my machine?</summary><p>Only what the agent or provider you pick sends to its own service. Super Agent itself has no backend.</p></details>
       <details><summary>Is it safe to run agents with this?</summary><p>It adds approval gates and a host guard, but it is not an OS sandbox. Approved commands run with your user account's permissions, so open only projects you trust.</p></details>
       <details><summary>Do I have to use Spec Kit?</summary><p>No. Chat freely in the same thread and use <code>/speckit.*</code> commands only when you want the structured flow.</p></details>

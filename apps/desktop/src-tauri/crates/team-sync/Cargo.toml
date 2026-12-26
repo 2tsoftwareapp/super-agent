@@ -1,6 +1,6 @@
 [package]
 name = "team-sync"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "GitHub & GitLab Forge adapter (gh/glab CLI), CODEOWNERS, PR Checklist Sign-off, and Git Worktrees"
 

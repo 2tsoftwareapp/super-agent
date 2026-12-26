@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acp-client"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "agent-loop",
  "async-trait",
@@ -32,7 +32,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-loop"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -224,7 +224,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app-state"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1037,7 +1037,7 @@ checksum = "5614204febbc33cc07a2806aa6440b904ac012b68eecc37f4493ea4a76455a3d"
 
 [[package]]
 name = "daemon-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "acp-client",
  "agent-loop",
@@ -1519,7 +1519,7 @@ checksum = "d817e038c30374a4bcb22f94d0a8a0e216958d4c3dcde369b1439fec4bdda6e6"
 
 [[package]]
 name = "executor"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "providers",
  "serde",
@@ -3191,7 +3191,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lsp"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3287,7 +3287,7 @@ dependencies = [
 
 [[package]]
 name = "memory-bridge"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "ai-memory-core",
  "ai-memory-store",
@@ -4150,7 +4150,7 @@ dependencies = [
 
 [[package]]
 name = "providers"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -4902,7 +4902,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "search"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "ignore",
  "rusqlite",
@@ -5352,7 +5352,7 @@ dependencies = [
 
 [[package]]
 name = "skill-registry"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5433,7 +5433,7 @@ dependencies = [
 
 [[package]]
 name = "speckit-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5544,7 +5544,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "super-agent-desktop"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "daemon-core",
  "libc",
@@ -5562,7 +5562,7 @@ dependencies = [
 
 [[package]]
 name = "super-agent-mcp"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "reqwest 0.12.28",
@@ -5576,7 +5576,7 @@ dependencies = [
 
 [[package]]
 name = "super-agentd"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "daemon-core",
@@ -6195,7 +6195,7 @@ dependencies = [
 
 [[package]]
 name = "team-sync"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7629,7 +7629,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "workflow-engine"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",

@@ -1,6 +1,6 @@
 [package]
 name = "super-agent-mcp"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "In-process Loopback Streamable HTTP MCP server and external .super-agent/mcp.json registry"
 

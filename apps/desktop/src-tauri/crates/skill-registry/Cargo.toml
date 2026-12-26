@@ -1,6 +1,6 @@
 [package]
 name = "skill-registry"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "Skill registry with 6 built-in core skills and .super-agent/skills/ repo overrides"
 
