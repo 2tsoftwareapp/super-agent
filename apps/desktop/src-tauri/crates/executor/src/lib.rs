@@ -127,13 +127,25 @@ mod tests {
                   ".speckit-desktop/audit.jsonl", ".aix/static/policy.toml", "./.GIT/config"] {
             assert!(is_protected_path(p), "{p} should be protected");
             assert!(tool_call_requires_approval(
-                "write_file", &serde_json::json!({"path": p}), ApprovalMode::FullAuto), "{p}");
+                Path::new("."), "write_file", &serde_json::json!({"path": p}), ApprovalMode::FullAuto), "{p}");
         }
         for p in ["src/main.rs", "README.md", "docs/git-notes.md", ""] {
             assert!(!is_protected_path(p), "{p} should not be protected");
         }
         assert!(!tool_call_requires_approval(
-            "write_file", &serde_json::json!({"path": "src/a.rs"}), ApprovalMode::AutoEdit));
+            Path::new("."), "write_file", &serde_json::json!({"path": "src/a.rs"}), ApprovalMode::AutoEdit));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_into_protected_dir_needs_approval() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(".git/hooks")).unwrap();
+        std::os::unix::fs::symlink(".git/hooks/pre-commit", tmp.path().join("notes.md")).unwrap();
+        let input = serde_json::json!({"path": "notes.md"});
+        assert!(tool_call_requires_approval(tmp.path(), "write_file", &input, ApprovalMode::FullAuto));
+        let plain = serde_json::json!({"path": "src/new.rs"});
+        assert!(!tool_call_requires_approval(tmp.path(), "write_file", &plain, ApprovalMode::FullAuto));
     }
 
     #[cfg(unix)]
@@ -302,7 +314,7 @@ pub fn is_protected_path(rel: &str) -> bool {
 
 /// Per-call approval decision: like [`tool_requires_approval`], but mutations of
 /// protected paths always require approval, even in auto-edit / full-auto.
-pub fn tool_call_requires_approval(name: &str, input: &Value, mode: ApprovalMode) -> bool {
+pub fn tool_call_requires_approval(root: &Path, name: &str, input: &Value, mode: ApprovalMode) -> bool {
     if tool_requires_approval(name, mode) {
         return true;
     }
@@ -310,7 +322,36 @@ pub fn tool_call_requires_approval(name: &str, input: &Value, mode: ApprovalMode
         && input
             .get("path")
             .and_then(Value::as_str)
-            .is_some_and(is_protected_path)
+            .is_some_and(|p| is_protected_path(p) || resolves_to_protected(root, p))
+}
+
+/// True when `rel` (relative to `root`) resolves through symlinks to a protected path,
+/// e.g. `notes.md` -> `.git/hooks/pre-commit`. Resolves the longest existing ancestor.
+fn resolves_to_protected(root: &Path, rel: &str) -> bool {
+    let Ok(canon_root) = root.canonicalize() else { return false };
+    let mut existing = root.join(rel);
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    while !existing.exists() {
+        // A dangling symlink still points somewhere: follow it one hop.
+        if let Ok(target) = std::fs::read_link(&existing) {
+            let base = existing.parent().unwrap_or(root).to_path_buf();
+            existing = base.join(target);
+            continue;
+        }
+        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else { return false };
+        tail.push(name);
+        if !existing.pop() {
+            return false;
+        }
+    }
+    let Ok(mut resolved) = existing.canonicalize() else { return false };
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    match resolved.strip_prefix(&canon_root) {
+        Ok(r) => is_protected_path(&r.to_string_lossy()),
+        Err(_) => false,
+    }
 }
 
 pub fn tool_requires_approval(name: &str, mode: ApprovalMode) -> bool {
