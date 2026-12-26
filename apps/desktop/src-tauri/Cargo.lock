@@ -4153,6 +4153,7 @@ dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
+ "httpdate",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

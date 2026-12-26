@@ -66,14 +66,13 @@ pub fn backoff_delay(
 }
 
 fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
-    headers
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .map(Duration::from_secs)
+    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim();
+    if let Ok(secs) = raw.parse::<u64>() {
+        return Some(Duration::from_secs(secs));
+    }
+    // HTTP-date form: wait until that instant (zero if already past).
+    let when = httpdate::parse_http_date(raw).ok()?;
+    Some(when.duration_since(std::time::SystemTime::now()).unwrap_or_default())
 }
 
 fn jitter() -> f64 {
@@ -154,7 +153,12 @@ where
                     break resp;
                 }
                 let retry_after = parse_retry_after(resp.headers());
-                let text = resp.text().await.unwrap_or_default();
+                // A server may send error headers then stall: bound the body read too.
+                let text = tokio::time::timeout(policy.first_byte_timeout, resp.text())
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
                 let err = match status {
                     401 | 403 => ProviderError::Auth(text),
                     429 => ProviderError::RateLimited {
@@ -204,6 +208,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_after_parses_seconds_and_http_date() {
+        use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+        let mut h = HeaderMap::new();
+        h.insert(RETRY_AFTER, HeaderValue::from_static("7"));
+        assert_eq!(parse_retry_after(&h), Some(Duration::from_secs(7)));
+        h.insert(RETRY_AFTER, HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"));
+        assert_eq!(parse_retry_after(&h), Some(Duration::ZERO));
+        let future = httpdate::fmt_http_date(std::time::SystemTime::now() + Duration::from_secs(60));
+        h.insert(RETRY_AFTER, HeaderValue::from_str(&future).unwrap());
+        assert!(parse_retry_after(&h).unwrap() > Duration::from_secs(50));
+        h.insert(RETRY_AFTER, HeaderValue::from_static("garbage"));
+        assert_eq!(parse_retry_after(&h), None);
+    }
 
     #[test]
     fn retryable_statuses() {
