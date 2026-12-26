@@ -322,10 +322,7 @@ impl LspClient {
     }
 
     async fn is_alive(&self) -> bool {
-        match self.child.lock().await.try_wait() {
-            Ok(None) => true,
-            _ => false,
-        }
+        matches!(self.child.lock().await.try_wait(), Ok(None))
     }
 
     pub async fn shutdown(&self) {

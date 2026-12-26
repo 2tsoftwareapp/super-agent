@@ -78,7 +78,11 @@ fn token_eq(a: &str, b: &str) -> bool {
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+    headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
 }
 
 fn is_authorized(headers: &HeaderMap, query_token: Option<&str>, expected: &str) -> bool {
@@ -266,7 +270,9 @@ const WINDOW_MS: u64 = 60_000;
 
 fn throttled(state: &HttpState) -> bool {
     let now = daemon_core::events::now_ms();
-    let Ok(mut f) = state.failures.lock() else { return true };
+    let Ok(mut f) = state.failures.lock() else {
+        return true;
+    };
     if now.saturating_sub(f.0) > WINDOW_MS {
         *f = (now, 0);
     }
@@ -287,9 +293,14 @@ enum Caller {
     Remote(String),
 }
 
+#[allow(clippy::result_large_err)]
 fn approval_caller(state: &HttpState, headers: &HeaderMap) -> Result<Caller, Response> {
     if throttled(state) {
-        return Err((StatusCode::TOO_MANY_REQUESTS, Json(json!({ "ok": false, "error": "too many failed attempts, retry in a minute" }))).into_response());
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "ok": false, "error": "too many failed attempts, retry in a minute" })),
+        )
+            .into_response());
     }
     let Some(b) = bearer(headers) else {
         note_failure(state);
@@ -364,9 +375,18 @@ async fn answer_approval(
             format!("remote:{name}")
         }
     };
-    match state.daemon.runs.respond_approval_as(&approval_id, body.approved, body.option_id, &decider) {
+    match state.daemon.runs.respond_approval_as(
+        &approval_id,
+        body.approved,
+        body.option_id,
+        &decider,
+    ) {
         Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": e })),
+        )
+            .into_response(),
     }
 }
 

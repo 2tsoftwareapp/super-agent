@@ -102,7 +102,10 @@ impl VendorConfig {
 
     pub fn matches_model(&self, model_id: &str) -> bool {
         self.model_prefixes.is_empty()
-            || self.model_prefixes.iter().any(|p| model_id.starts_with(p.as_str()))
+            || self
+                .model_prefixes
+                .iter()
+                .any(|p| model_id.starts_with(p.as_str()))
     }
 }
 

@@ -39,7 +39,10 @@ pub fn parse_claimed_tasks(markdown: &str) -> Vec<ClaimedTask> {
     let mut out = Vec::new();
     for line in markdown.lines() {
         let trimmed = line.trim();
-        let (checked, rest) = if let Some(r) = trimmed.strip_prefix("- [x] ").or_else(|| trimmed.strip_prefix("- [X] ")) {
+        let (checked, rest) = if let Some(r) = trimmed
+            .strip_prefix("- [x] ")
+            .or_else(|| trimmed.strip_prefix("- [X] "))
+        {
             (true, r)
         } else if let Some(r) = trimmed.strip_prefix("- [ ] ") {
             (false, r)
@@ -48,16 +51,29 @@ pub fn parse_claimed_tasks(markdown: &str) -> Vec<ClaimedTask> {
         };
 
         let mut owner: Option<String> = None;
-        let mut status = if checked { "done".to_string() } else { "open".to_string() };
+        let mut status = if checked {
+            "done".to_string()
+        } else {
+            "open".to_string()
+        };
         let mut id = String::new();
         let mut title_parts = Vec::new();
 
         for token in rest.split_whitespace() {
-            if id.is_empty() && token.starts_with('T') && token[1..].chars().all(|c| c.is_ascii_digit()) {
+            if id.is_empty()
+                && token.starts_with('T')
+                && token[1..].chars().all(|c| c.is_ascii_digit())
+            {
                 id = token.to_string();
-            } else if let Some(inner) = token.strip_prefix("[owner:").and_then(|s| s.strip_suffix(']')) {
+            } else if let Some(inner) = token
+                .strip_prefix("[owner:")
+                .and_then(|s| s.strip_suffix(']'))
+            {
                 owner = Some(inner.to_string());
-            } else if let Some(inner) = token.strip_prefix("[status:").and_then(|s| s.strip_suffix(']')) {
+            } else if let Some(inner) = token
+                .strip_prefix("[status:")
+                .and_then(|s| s.strip_suffix(']'))
+            {
                 status = inner.to_string();
             } else if token == "[wip]" {
                 status = "in_progress".into();
@@ -148,7 +164,13 @@ pub fn write_handoff(
         .collect();
     let safe_feat: String = feature
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
 
     let filename = format!("{ts}-{safe_author}-{safe_feat}.md");
@@ -176,7 +198,8 @@ pub fn latest_handoff(project_root: &Path, feature: &str) -> Option<HandoffEntry
         if let Ok(content) = std::fs::read_to_string(&path) {
             let feat = extract_frontmatter_key(&content, "feature").unwrap_or_default();
             if feat == feature {
-                let author = extract_frontmatter_key(&content, "author").unwrap_or_else(|| "teammate".into());
+                let author = extract_frontmatter_key(&content, "author")
+                    .unwrap_or_else(|| "teammate".into());
                 let rel_path = path
                     .strip_prefix(project_root)
                     .unwrap_or(&path)
@@ -198,7 +221,13 @@ pub fn latest_handoff(project_root: &Path, feature: &str) -> Option<HandoffEntry
 pub fn init_team_config(project_root: &Path) -> Result<Vec<String>, String> {
     let base = project_root.join(".super-agent");
     let mut created = Vec::new();
-    for sub in ["memory/decisions", "memory/gotchas", "handoffs", "skills", "workflows"] {
+    for sub in [
+        "memory/decisions",
+        "memory/gotchas",
+        "handoffs",
+        "skills",
+        "workflows",
+    ] {
         std::fs::create_dir_all(base.join(sub)).map_err(|e| e.to_string())?;
     }
 

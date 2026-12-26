@@ -31,7 +31,10 @@ impl AnthropicMapper {
         };
         match kind {
             "message_start" => {
-                if let Some(n) = v.pointer("/message/usage/input_tokens").and_then(Value::as_u64) {
+                if let Some(n) = v
+                    .pointer("/message/usage/input_tokens")
+                    .and_then(Value::as_u64)
+                {
                     self.input_tokens = n;
                 }
             }
@@ -43,7 +46,11 @@ impl AnthropicMapper {
                             index,
                             ToolBlockAcc {
                                 id: block.get("id").and_then(Value::as_str).unwrap_or("").into(),
-                                name: block.get("name").and_then(Value::as_str).unwrap_or("").into(),
+                                name: block
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .into(),
                                 json: String::new(),
                             },
                         );
@@ -104,7 +111,9 @@ impl AnthropicMapper {
                     .pointer("/error/message")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown anthropic error");
-                out.push(StreamEvent::Error { message: msg.into() });
+                out.push(StreamEvent::Error {
+                    message: msg.into(),
+                });
             }
             _ => {}
         }
@@ -155,13 +164,17 @@ pub fn build_request_body(req: &crate::CompletionRequest) -> Value {
         body["system"] = Value::String(sys.clone());
     }
     if !req.tools.is_empty() {
-        body["tools"] = serde_json::json!(req.tools.iter().map(|t| {
-            serde_json::json!({
-                "name": t.name,
-                "description": t.description,
-                "input_schema": t.input_schema,
+        body["tools"] = serde_json::json!(req
+            .tools
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.input_schema,
+                })
             })
-        }).collect::<Vec<_>>());
+            .collect::<Vec<_>>());
     }
     body
 }
@@ -169,7 +182,9 @@ pub fn build_request_body(req: &crate::CompletionRequest) -> Value {
 pub fn map_http_error(status: u16, body: &str) -> ProviderError {
     match status {
         401 | 403 => ProviderError::Auth(body.to_string()),
-        429 => ProviderError::RateLimited { retry_after_ms: None },
+        429 => ProviderError::RateLimited {
+            retry_after_ms: None,
+        },
         _ => ProviderError::Api {
             status,
             body: body.to_string(),
@@ -191,22 +206,45 @@ mod tests {
     #[test]
     fn text_stream_maps_to_deltas() {
         let mut m = AnthropicMapper::default();
-        assert!(m.feed(&ev("message_start", r#"{"message":{"usage":{"input_tokens":25}}}"#)).is_empty());
-        let out = m.feed(&ev("content_block_delta", r#"{"index":0,"delta":{"type":"text_delta","text":"Hello"}}"#));
+        assert!(m
+            .feed(&ev(
+                "message_start",
+                r#"{"message":{"usage":{"input_tokens":25}}}"#
+            ))
+            .is_empty());
+        let out = m.feed(&ev(
+            "content_block_delta",
+            r#"{"index":0,"delta":{"type":"text_delta","text":"Hello"}}"#,
+        ));
         assert!(matches!(&out[0], StreamEvent::TextDelta { text } if text == "Hello"));
         let out = m.feed(&ev("message_delta", r#"{"usage":{"output_tokens":7}}"#));
         assert!(out.is_empty());
         let out = m.feed(&ev("message_stop", "{}"));
-        assert!(out.iter().any(|e| matches!(e, StreamEvent::Usage { input_tokens: 25, output_tokens: 7 })));
+        assert!(out.iter().any(|e| matches!(
+            e,
+            StreamEvent::Usage {
+                input_tokens: 25,
+                output_tokens: 7
+            }
+        )));
         assert!(out.iter().any(|e| matches!(e, StreamEvent::Done)));
     }
 
     #[test]
     fn tool_use_accumulates_partial_json() {
         let mut m = AnthropicMapper::default();
-        m.feed(&ev("content_block_start", r#"{"index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}"#));
-        m.feed(&ev("content_block_delta", r#"{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}"#));
-        m.feed(&ev("content_block_delta", r#"{"index":1,"delta":{"type":"input_json_delta","partial_json":"\"spec.md\"}"}}"#));
+        m.feed(&ev(
+            "content_block_start",
+            r#"{"index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}"#,
+        ));
+        m.feed(&ev(
+            "content_block_delta",
+            r#"{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}"#,
+        ));
+        m.feed(&ev(
+            "content_block_delta",
+            r#"{"index":1,"delta":{"type":"input_json_delta","partial_json":"\"spec.md\"}"}}"#,
+        ));
         let out = m.feed(&ev("content_block_stop", r#"{"index":1}"#));
         assert_eq!(out.len(), 1);
         match &out[0] {
@@ -225,8 +263,18 @@ mod tests {
             model: "claude-sonnet-4-5".into(),
             system: Some("be helpful".into()),
             messages: vec![
-                crate::Message { role: crate::Role::System, content: "ignored-here".into() , tool_calls: vec![], tool_results: vec![] },
-                crate::Message { role: crate::Role::User, content: "hi".into() , tool_calls: vec![], tool_results: vec![] },
+                crate::Message {
+                    role: crate::Role::System,
+                    content: "ignored-here".into(),
+                    tool_calls: vec![],
+                    tool_results: vec![],
+                },
+                crate::Message {
+                    role: crate::Role::User,
+                    content: "hi".into(),
+                    tool_calls: vec![],
+                    tool_results: vec![],
+                },
             ],
             tools: vec![],
             max_tokens: 1024,
@@ -241,7 +289,10 @@ mod tests {
     #[test]
     fn error_event_mapped() {
         let mut m = AnthropicMapper::default();
-        let out = m.feed(&ev("error", r#"{"error":{"type":"overloaded_error","message":"Overloaded"}}"#));
+        let out = m.feed(&ev(
+            "error",
+            r#"{"error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+        ));
         assert!(matches!(&out[0], StreamEvent::Error { message } if message == "Overloaded"));
     }
 }

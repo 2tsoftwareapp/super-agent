@@ -39,7 +39,11 @@ async fn probe_health(base_url: &str) -> Option<HealthResponse> {
         .timeout(Duration::from_millis(1500))
         .build()
         .ok()?;
-    let resp = client.get(format!("{base_url}/api/health")).send().await.ok()?;
+    let resp = client
+        .get(format!("{base_url}/api/health"))
+        .send()
+        .await
+        .ok()?;
     if !resp.status().is_success() {
         return None;
     }

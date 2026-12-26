@@ -33,7 +33,8 @@ fn write_store(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), C
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| CredentialError::Storage(e.to_string()))?;
     }
-    let body = serde_json::to_string_pretty(map).map_err(|e| CredentialError::Storage(e.to_string()))?;
+    let body =
+        serde_json::to_string_pretty(map).map_err(|e| CredentialError::Storage(e.to_string()))?;
     // Create with owner-only permissions from the first byte (no umask window), then
     // atomically replace so a crash never leaves a truncated key file.
     let tmp = path.with_extension("json.tmp");
@@ -48,9 +49,13 @@ fn write_store(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), C
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let mut f = opts.open(&tmp).map_err(|e| CredentialError::Storage(e.to_string()))?;
-        f.write_all(body.as_bytes()).map_err(|e| CredentialError::Storage(e.to_string()))?;
-        f.sync_all().map_err(|e| CredentialError::Storage(e.to_string()))?;
+        let mut f = opts
+            .open(&tmp)
+            .map_err(|e| CredentialError::Storage(e.to_string()))?;
+        f.write_all(body.as_bytes())
+            .map_err(|e| CredentialError::Storage(e.to_string()))?;
+        f.sync_all()
+            .map_err(|e| CredentialError::Storage(e.to_string()))?;
     }
     std::fs::rename(&tmp, &path).map_err(|e| CredentialError::Storage(e.to_string()))?;
     Ok(())
@@ -59,7 +64,10 @@ fn write_store(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), C
 /// Store a secret. Returns a reference string persisted in app state.
 pub fn store(provider_id: &str, secret: &str) -> Result<String, CredentialError> {
     let mut map = read_store();
-    map.insert(provider_id.to_string(), serde_json::Value::String(secret.to_string()));
+    map.insert(
+        provider_id.to_string(),
+        serde_json::Value::String(secret.to_string()),
+    );
     write_store(&map)?;
     Ok(format!("config:credentials.json/{provider_id}"))
 }
@@ -108,7 +116,10 @@ mod tests {
     #[test]
     fn env_fallback_reads_uppercased_provider_var() {
         std::env::set_var("TESTPROVIDER_API_KEY", "sk-test-123");
-        assert_eq!(super::env_fallback("testprovider"), Some("sk-test-123".into()));
+        assert_eq!(
+            super::env_fallback("testprovider"),
+            Some("sk-test-123".into())
+        );
         std::env::remove_var("TESTPROVIDER_API_KEY");
         assert_eq!(super::env_fallback("testprovider"), None);
     }
@@ -122,7 +133,8 @@ mod tests {
 
     #[test]
     fn json_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("super-agent-cred-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("super-agent-cred-test-{}", std::process::id()));
         std::env::set_var("XDG_CONFIG_HOME", &dir);
         super::store("roundtripprov", "sk-roundtrip").unwrap();
         assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-roundtrip");

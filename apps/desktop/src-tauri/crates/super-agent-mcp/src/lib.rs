@@ -41,7 +41,9 @@ mod tests {
 
     #[tokio::test]
     async fn loopback_mcp_rejects_missing_token_and_serves_authenticated_rpc() {
-        let srv = LoopbackMcpServer::start(Arc::new(EchoHandler)).await.unwrap();
+        let srv = LoopbackMcpServer::start(Arc::new(EchoHandler))
+            .await
+            .unwrap();
         let client = reqwest::Client::new();
 
         // 1. Missing bearer token MUST be rejected with 401
@@ -162,7 +164,12 @@ mod tests {
             .post(srv.endpoint_url())
             .bearer_auth(&srv.token)
             .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(ping["result"], json!({}));
 
         let call: Value = client
@@ -172,7 +179,12 @@ mod tests {
             .send().await.unwrap().json().await.unwrap();
         assert_eq!(call["result"]["content"][0]["text"], "plain text");
 
-        let get = client.get(srv.endpoint_url()).bearer_auth(&srv.token).send().await.unwrap();
+        let get = client
+            .get(srv.endpoint_url())
+            .bearer_auth(&srv.token)
+            .send()
+            .await
+            .unwrap();
         assert_eq!(get.status(), 405);
     }
 }

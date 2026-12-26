@@ -65,7 +65,16 @@ pub struct AuditLog {
 }
 
 fn entry_hash(e: &AuditEntry) -> String {
-    let canonical = json!([e.seq, e.ts_ms, e.kind, e.actor, e.project_root, e.run_id, e.detail, e.prev_hash]);
+    let canonical = json!([
+        e.seq,
+        e.ts_ms,
+        e.kind,
+        e.actor,
+        e.project_root,
+        e.run_id,
+        e.detail,
+        e.prev_hash
+    ]);
     let digest = Sha256::digest(canonical.to_string().as_bytes());
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -77,14 +86,25 @@ impl AuditLog {
         let entries = read_entries(&path);
         let tail = entries
             .last()
-            .map(|e| Tail { seq: e.seq, hash: e.hash.clone() })
-            .unwrap_or(Tail { seq: 0, hash: GENESIS.into() });
-        Self { path, tail: Mutex::new(tail) }
+            .map(|e| Tail {
+                seq: e.seq,
+                hash: e.hash.clone(),
+            })
+            .unwrap_or(Tail {
+                seq: 0,
+                hash: GENESIS.into(),
+            });
+        Self {
+            path,
+            tail: Mutex::new(tail),
+        }
     }
 
     /// Append one entry. Best-effort: a failing disk never blocks the action being audited.
     pub fn record(&self, kind: &str, actor: &str, project_root: &str, run_id: &str, detail: Value) {
-        let Ok(mut tail) = self.tail.lock() else { return };
+        let Ok(mut tail) = self.tail.lock() else {
+            return;
+        };
         let mut entry = AuditEntry {
             seq: tail.seq + 1,
             ts_ms: now_ms(),
@@ -97,7 +117,9 @@ impl AuditLog {
             hash: String::new(),
         };
         entry.hash = entry_hash(&entry);
-        let Ok(line) = serde_json::to_string(&entry) else { return };
+        let Ok(line) = serde_json::to_string(&entry) else {
+            return;
+        };
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -115,25 +137,36 @@ impl AuditLog {
     pub fn query(&self, filter: &AuditFilter) -> Vec<AuditEntry> {
         read_entries(&self.path)
             .into_iter()
-            .filter(|e| filter.since_ms.map_or(true, |t| e.ts_ms >= t))
-            .filter(|e| filter.until_ms.map_or(true, |t| e.ts_ms <= t))
-            .filter(|e| filter.project_root.as_deref().map_or(true, |p| e.project_root == p))
-            .filter(|e| filter.kind.as_deref().map_or(true, |k| e.kind == k))
+            .filter(|e| filter.since_ms.is_none_or(|t| e.ts_ms >= t))
+            .filter(|e| filter.until_ms.is_none_or(|t| e.ts_ms <= t))
+            .filter(|e| {
+                filter
+                    .project_root
+                    .as_deref()
+                    .is_none_or(|p| e.project_root == p)
+            })
+            .filter(|e| filter.kind.as_deref().is_none_or(|k| e.kind == k))
             .collect()
     }
 
     pub fn verify(&self) -> VerifyReport {
         let entries = read_entries(&self.path);
         let mut prev = GENESIS.to_string();
-        let mut expected_seq = 1;
-        for e in &entries {
+        for (expected_seq, e) in (1u64..).zip(entries.iter()) {
             if e.seq != expected_seq || e.prev_hash != prev || entry_hash(e) != e.hash {
-                return VerifyReport { ok: false, entries: entries.len() as u64, broken_at: Some(e.seq) };
+                return VerifyReport {
+                    ok: false,
+                    entries: entries.len() as u64,
+                    broken_at: Some(e.seq),
+                };
             }
             prev = e.hash.clone();
-            expected_seq += 1;
         }
-        VerifyReport { ok: true, entries: entries.len() as u64, broken_at: None }
+        VerifyReport {
+            ok: true,
+            entries: entries.len() as u64,
+            broken_at: None,
+        }
     }
 
     /// `json` (array) or `csv` (header + one row per entry, detail as JSON).
@@ -154,7 +187,13 @@ impl AuditLog {
                         e.detail.to_string(),
                         e.hash,
                     ];
-                    out.push_str(&cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+                    out.push_str(
+                        &cells
+                            .iter()
+                            .map(|c| csv_cell(c))
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    );
                     out.push('\n');
                 }
                 Ok(out)
@@ -166,13 +205,21 @@ impl AuditLog {
 
 /// Quote a cell and neutralise spreadsheet formula injection (`=`, `+`, `-`, `@` prefixes).
 fn csv_cell(s: &str) -> String {
-    let guarded = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
+    let guarded = if s.starts_with(['=', '+', '-', '@']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
     format!("\"{}\"", guarded.replace('"', "\"\""))
 }
 
 fn read_entries(path: &PathBuf) -> Vec<AuditEntry> {
     std::fs::read_to_string(path)
-        .map(|t| t.lines().filter_map(|l| serde_json::from_str::<AuditEntry>(l).ok()).collect())
+        .map(|t| {
+            t.lines()
+                .filter_map(|l| serde_json::from_str::<AuditEntry>(l).ok())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -189,9 +236,28 @@ mod tests {
     #[test]
     fn chain_verifies_and_survives_reopen() {
         let (dir, log) = log();
-        log.record("run_started", "agent:claude-code", "/p", "r1", json!({"step": "chat"}));
-        log.record("approval_resolved", "user", "/p", "r1", json!({"approved": true}));
-        assert_eq!(log.verify(), VerifyReport { ok: true, entries: 2, broken_at: None });
+        log.record(
+            "run_started",
+            "agent:claude-code",
+            "/p",
+            "r1",
+            json!({"step": "chat"}),
+        );
+        log.record(
+            "approval_resolved",
+            "user",
+            "/p",
+            "r1",
+            json!({"approved": true}),
+        );
+        assert_eq!(
+            log.verify(),
+            VerifyReport {
+                ok: true,
+                entries: 2,
+                broken_at: None
+            }
+        );
         let reopened = AuditLog::open(dir.path().join("audit.jsonl"));
         reopened.record("run_finished", "agent:claude-code", "/p", "r1", json!({}));
         assert_eq!(reopened.verify().entries, 3);
@@ -210,7 +276,12 @@ mod tests {
         std::fs::write(&path, text.replacen("\"i\":1", "\"i\":99", 1)).unwrap();
         assert_eq!(log.verify().broken_at, Some(2));
         // Delete entry 2.
-        let kept: Vec<&str> = text.lines().enumerate().filter(|(i, _)| *i != 1).map(|(_, l)| l).collect();
+        let kept: Vec<&str> = text
+            .lines()
+            .enumerate()
+            .filter(|(i, _)| *i != 1)
+            .map(|(_, l)| l)
+            .collect();
         std::fs::write(&path, kept.join("\n") + "\n").unwrap();
         assert!(!log.verify().ok);
     }
@@ -219,10 +290,22 @@ mod tests {
     fn filters_and_csv_export_neutralise_formulas() {
         let (_d, log) = log();
         log.record("run_started", "=cmd|' /C calc'!A0", "/a", "r1", json!({}));
-        log.record("policy_denied", "policy", "/b", "r2", json!({"rule": "deny"}));
-        let only_b = log.query(&AuditFilter { project_root: Some("/b".into()), ..Default::default() });
+        log.record(
+            "policy_denied",
+            "policy",
+            "/b",
+            "r2",
+            json!({"rule": "deny"}),
+        );
+        let only_b = log.query(&AuditFilter {
+            project_root: Some("/b".into()),
+            ..Default::default()
+        });
         assert_eq!(only_b.len(), 1);
-        let only_kind = log.query(&AuditFilter { kind: Some("run_started".into()), ..Default::default() });
+        let only_kind = log.query(&AuditFilter {
+            kind: Some("run_started".into()),
+            ..Default::default()
+        });
         assert_eq!(only_kind.len(), 1);
         let csv = log.export(&AuditFilter::default(), "csv").unwrap();
         assert!(csv.starts_with("seq,time,kind"));

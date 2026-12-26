@@ -16,9 +16,13 @@ use serde::{Deserialize, Serialize};
 pub enum GateVerdict {
     Allow,
     /// Soft gate: user must confirm before proceeding. Carries the reason.
-    RequireConfirmation { reason: String },
+    RequireConfirmation {
+        reason: String,
+    },
     /// Hard block: step cannot run, period.
-    Block { reason: String },
+    Block {
+        reason: String,
+    },
 }
 
 impl GateVerdict {
@@ -28,7 +32,11 @@ impl GateVerdict {
 }
 
 /// Evaluate whether `step` may run against the current feature artifacts.
-pub fn evaluate(step: Step, feature: Option<&FeatureArtifacts>, has_constitution: bool) -> GateVerdict {
+pub fn evaluate(
+    step: Step,
+    feature: Option<&FeatureArtifacts>,
+    has_constitution: bool,
+) -> GateVerdict {
     match step {
         Step::Constitution => GateVerdict::Allow,
 
@@ -45,7 +53,7 @@ pub fn evaluate(step: Step, feature: Option<&FeatureArtifacts>, has_constitution
         Step::Clarify | Step::Plan | Step::Checklist => {
             let Some(f) = feature else {
                 return GateVerdict::Block {
-                    reason: format!("no feature selected — run /speckit.specify first"),
+                    reason: "no feature selected — run /speckit.specify first".to_string(),
                 };
             };
             if !f.artifacts.spec {
@@ -96,9 +104,7 @@ pub fn evaluate(step: Step, feature: Option<&FeatureArtifacts>, has_constitution
                         crate::state::GateBlock::NoTasks => {
                             "tasks.md missing — run /speckit.tasks first".into()
                         }
-                        crate::state::GateBlock::EmptyTasks => {
-                            "tasks.md has no task items".into()
-                        }
+                        crate::state::GateBlock::EmptyTasks => "tasks.md has no task items".into(),
                     },
                 };
             }
@@ -209,7 +215,10 @@ mod tests {
     #[test]
     fn implement_allowed_when_clean() {
         let f = feature(full_artifacts());
-        assert_eq!(evaluate(Step::Implement, Some(&f), true), GateVerdict::Allow);
+        assert_eq!(
+            evaluate(Step::Implement, Some(&f), true),
+            GateVerdict::Allow
+        );
     }
 
     #[test]
@@ -240,7 +249,10 @@ mod tests {
 
     #[test]
     fn converge_verdict_parsing() {
-        assert_eq!(parse_converge_verdict("Converged"), ConvergeVerdict::Converged);
+        assert_eq!(
+            parse_converge_verdict("Converged"),
+            ConvergeVerdict::Converged
+        );
         assert_eq!(
             parse_converge_verdict("**Converged** — all checks pass"),
             ConvergeVerdict::Converged
@@ -249,6 +261,9 @@ mod tests {
             parse_converge_verdict("Remaining: 4"),
             ConvergeVerdict::Remaining(4)
         );
-        assert_eq!(parse_converge_verdict("unclear output"), ConvergeVerdict::Unknown);
+        assert_eq!(
+            parse_converge_verdict("unclear output"),
+            ConvergeVerdict::Unknown
+        );
     }
 }

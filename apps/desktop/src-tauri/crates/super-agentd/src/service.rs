@@ -9,7 +9,9 @@ use std::process::Command;
 pub const LABEL: &str = "app.superagent.daemon";
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 pub fn launchd_plist(exe: &Path, log: &Path) -> String {
@@ -42,26 +44,43 @@ pub fn systemd_unit(exe: &Path) -> String {
 }
 
 fn home() -> Result<PathBuf, String> {
-    std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| "HOME is not set".to_string())
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME is not set".to_string())
 }
 
 /// (file path, file contents) for this platform.
 pub fn service_file(exe: &Path, log: &Path) -> Result<(PathBuf, String), String> {
     if cfg!(target_os = "macos") {
-        Ok((home()?.join("Library/LaunchAgents").join(format!("{LABEL}.plist")), launchd_plist(exe, log)))
+        Ok((
+            home()?
+                .join("Library/LaunchAgents")
+                .join(format!("{LABEL}.plist")),
+            launchd_plist(exe, log),
+        ))
     } else if cfg!(target_os = "linux") {
-        Ok((home()?.join(".config/systemd/user/super-agentd.service"), systemd_unit(exe)))
+        Ok((
+            home()?.join(".config/systemd/user/super-agentd.service"),
+            systemd_unit(exe),
+        ))
     } else {
         Err("launch-at-login is only supported on macOS and Linux".into())
     }
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<(), String> {
-    let out = Command::new(cmd).args(args).output().map_err(|e| format!("{cmd}: {e}"))?;
+    let out = Command::new(cmd)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{cmd}: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("{cmd} {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!(
+            "{cmd} {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
     }
 }
 
@@ -80,7 +99,10 @@ pub fn install(print_only: bool, log: &Path) -> Result<String, String> {
         run("launchctl", &["load", "-w", &path.to_string_lossy()])?;
     } else {
         run("systemctl", &["--user", "daemon-reload"])?;
-        run("systemctl", &["--user", "enable", "--now", "super-agentd.service"])?;
+        run(
+            "systemctl",
+            &["--user", "enable", "--now", "super-agentd.service"],
+        )?;
     }
     Ok(format!("installed {}", path.display()))
 }
@@ -94,7 +116,10 @@ pub fn uninstall() -> Result<String, String> {
     if cfg!(target_os = "macos") {
         let _ = run("launchctl", &["unload", "-w", &path.to_string_lossy()]);
     } else {
-        let _ = run("systemctl", &["--user", "disable", "--now", "super-agentd.service"]);
+        let _ = run(
+            "systemctl",
+            &["--user", "disable", "--now", "super-agentd.service"],
+        );
     }
     std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     Ok(format!("removed {}", path.display()))

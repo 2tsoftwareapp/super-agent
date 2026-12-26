@@ -43,7 +43,8 @@ impl SseDecoder {
             if let Some(v) = line.strip_prefix("event:") {
                 self.cur_event = Some(v.trim().to_string());
             } else if let Some(v) = line.strip_prefix("data:") {
-                self.cur_data.push(v.strip_prefix(' ').unwrap_or(v).to_string());
+                self.cur_data
+                    .push(v.strip_prefix(' ').unwrap_or(v).to_string());
             }
             // id:/retry: ignored — not needed for LLM streams
         }

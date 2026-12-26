@@ -128,7 +128,10 @@ fn signal_group(_pid: Option<u32>, _sig: i32) {}
 /// Bounded termination: SIGTERM the whole group, wait, then SIGKILL stragglers.
 async fn terminate(child: &mut Child, pid: Option<u32>) {
     signal_group(pid, SIGTERM);
-    if tokio::time::timeout(TERMINATE_GRACE, child.wait()).await.is_err() {
+    if tokio::time::timeout(TERMINATE_GRACE, child.wait())
+        .await
+        .is_err()
+    {
         signal_group(pid, SIGKILL);
         let _ = child.kill().await;
     }
@@ -195,8 +198,14 @@ impl Conn {
             .spawn()
             .map_err(|e| AcpError::Protocol(format!("failed to spawn `{command}`: {e}")))?;
         let pid = child.id();
-        let stdin = child.stdin.take().ok_or_else(|| AcpError::Protocol("child stdin unavailable".into()))?;
-        let stdout = child.stdout.take().ok_or_else(|| AcpError::Protocol("child stdout unavailable".into()))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| AcpError::Protocol("child stdin unavailable".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| AcpError::Protocol("child stdout unavailable".into()))?;
         let tail = Arc::new(Mutex::new(String::new()));
         if let Some(mut stderr) = child.stderr.take() {
             let tail = tail.clone();
@@ -244,8 +253,16 @@ impl Conn {
             }
             _ => "ACP agent disconnected".to_string(),
         };
-        let tail = self.stderr_tail.lock().map(|t| t.trim().to_string()).unwrap_or_default();
-        AcpError::Protocol(if tail.is_empty() { head } else { format!("{head}: {tail}") })
+        let tail = self
+            .stderr_tail
+            .lock()
+            .map(|t| t.trim().to_string())
+            .unwrap_or_default();
+        AcpError::Protocol(if tail.is_empty() {
+            head
+        } else {
+            format!("{head}: {tail}")
+        })
     }
 
     fn auth_hint(&self) -> Option<String> {
@@ -372,9 +389,17 @@ impl Conn {
 
     /// Graceful first (close stdin), then bounded SIGTERM → SIGKILL on the whole group.
     async fn shutdown(self) {
-        let Conn { mut child, pid, stdin, .. } = self;
+        let Conn {
+            mut child,
+            pid,
+            stdin,
+            ..
+        } = self;
         drop(stdin);
-        if tokio::time::timeout(STDIN_CLOSE_GRACE, child.wait()).await.is_ok() {
+        if tokio::time::timeout(STDIN_CLOSE_GRACE, child.wait())
+            .await
+            .is_ok()
+        {
             signal_group(pid, SIGKILL);
         } else {
             terminate(&mut child, pid).await;
@@ -385,7 +410,9 @@ impl Conn {
 fn keep_tail(s: &mut String, max: usize) {
     if s.len() > max {
         let cut = s.len() - max;
-        let cut = (cut..s.len()).find(|i| s.is_char_boundary(*i)).unwrap_or(s.len());
+        let cut = (cut..s.len())
+            .find(|i| s.is_char_boundary(*i))
+            .unwrap_or(s.len());
         s.drain(..cut);
     }
 }
@@ -415,7 +442,11 @@ fn terminal_exit_json(exit: &TerminalExit) -> Value {
     })
 }
 
-fn pipe_into(stream: impl AsyncRead + Send + Unpin + 'static, output: Arc<Mutex<(String, bool)>>, limit: usize) {
+fn pipe_into(
+    stream: impl AsyncRead + Send + Unpin + 'static,
+    output: Arc<Mutex<(String, bool)>>,
+    limit: usize,
+) {
     tokio::spawn(async move {
         let mut stream = stream;
         let mut buf = [0u8; 4096];
@@ -454,7 +485,9 @@ struct TurnCtx<'a, F: FnMut(SessionUpdate) + Send> {
 }
 
 fn first_str<'v>(v: &'v Value, keys: &[&str]) -> Option<&'v str> {
-    keys.iter().find_map(|k| v[*k].as_str()).filter(|s| !s.is_empty())
+    keys.iter()
+        .find_map(|k| v[*k].as_str())
+        .filter(|s| !s.is_empty())
 }
 
 /// Compact, human-readable description of what a tool is about to do.
@@ -464,14 +497,21 @@ fn tool_call_detail(u: &Value) -> String {
         .as_str()
         .map(str::to_owned)
         .or_else(|| {
-            raw["command"]
-                .as_array()
-                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+            raw["command"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
         })
         .filter(|s| !s.is_empty());
     let detail = command
         .or_else(|| {
-            first_str(raw, &["filePath", "file_path", "path", "pattern", "query", "url"]).map(str::to_owned)
+            first_str(
+                raw,
+                &["filePath", "file_path", "path", "pattern", "query", "url"],
+            )
+            .map(str::to_owned)
         })
         .or_else(|| u["locations"][0]["path"].as_str().map(str::to_owned))
         .or_else(|| u["title"].as_str().map(str::to_owned))
@@ -541,7 +581,11 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
                 if text.is_empty() {
                     return;
                 }
-                let key = format!("{}#{}", u["messageId"].as_str().unwrap_or(""), self.tool_epoch);
+                let key = format!(
+                    "{}#{}",
+                    u["messageId"].as_str().unwrap_or(""),
+                    self.tool_epoch
+                );
                 if self.last_key.as_deref() != Some(key.as_str()) {
                     self.messages.push(String::new());
                     self.last_key = Some(key);
@@ -577,7 +621,11 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
                 let status = u["status"].as_str().unwrap_or("");
                 if status == "completed" || status == "failed" {
                     let id = u["toolCallId"].as_str().unwrap_or("").to_string();
-                    let name = self.tool_names.get(&id).cloned().unwrap_or_else(|| "tool".into());
+                    let name = self
+                        .tool_names
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| "tool".into());
                     (self.on_update)(SessionUpdate::ToolCallUpdate {
                         id,
                         name,
@@ -596,11 +644,17 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
         }
     }
 
-    async fn handle_agent_request(&mut self, method: &str, params: &Value) -> Result<Value, (i64, String)> {
+    async fn handle_agent_request(
+        &mut self,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i64, String)> {
         match method {
             "session/request_permission" => Ok(self.request_permission(params).await),
             "fs/read_text_file" => {
-                let path = params["path"].as_str().ok_or((-32602, "path required".to_string()))?;
+                let path = params["path"]
+                    .as_str()
+                    .ok_or((-32602, "path required".to_string()))?;
                 let abs = confine(self.root, path).map_err(|e| (-32602, e))?;
                 let text = std::fs::read_to_string(&abs).map_err(|e| (-32603, e.to_string()))?;
                 let line = params["line"].as_u64().unwrap_or(1).max(1) as usize;
@@ -617,10 +671,17 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
                 Ok(json!({ "content": content }))
             }
             "fs/write_text_file" => {
-                let path = params["path"].as_str().ok_or((-32602, "path required".to_string()))?;
-                let content = params["content"].as_str().ok_or((-32602, "content required".to_string()))?;
+                let path = params["path"]
+                    .as_str()
+                    .ok_or((-32602, "path required".to_string()))?;
+                let content = params["content"]
+                    .as_str()
+                    .ok_or((-32602, "content required".to_string()))?;
                 let abs = confine(self.root, path).map_err(|e| (-32602, e))?;
-                let root = self.root.canonicalize().map_err(|e| (-32603, e.to_string()))?;
+                let root = self
+                    .root
+                    .canonicalize()
+                    .map_err(|e| (-32603, e.to_string()))?;
                 let rel = abs
                     .strip_prefix(&root)
                     .unwrap_or(&abs)
@@ -634,7 +695,10 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
                     }
                 };
                 if !allowed {
-                    return Err((-32602, format!("write to `{rel}` blocked by host guard for this step")));
+                    return Err((
+                        -32602,
+                        format!("write to `{rel}` blocked by host guard for this step"),
+                    ));
                 }
                 if let Some(parent) = abs.parent() {
                     let _ = std::fs::create_dir_all(parent);
@@ -743,7 +807,9 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
     }
 
     fn terminal_create(&mut self, params: &Value) -> Result<Value, (i64, String)> {
-        let command = params["command"].as_str().ok_or((-32602, "command required".to_string()))?;
+        let command = params["command"]
+            .as_str()
+            .ok_or((-32602, "command required".to_string()))?;
         let args: Vec<String> = params["args"]
             .as_array()
             .into_iter()
@@ -805,7 +871,15 @@ impl<'a, F: FnMut(SessionUpdate) + Send> TurnCtx<'a, F> {
         });
         self.terminal_seq += 1;
         let id = format!("term-{}", self.terminal_seq);
-        self.terminals.insert(id.clone(), Terminal { pid, output, exit_rx, kill_tx });
+        self.terminals.insert(
+            id.clone(),
+            Terminal {
+                pid,
+                output,
+                exit_rx,
+                kill_tx,
+            },
+        );
         Ok(json!({ "terminalId": id }))
     }
 
@@ -848,9 +922,15 @@ fn permission_result(choice: &PermissionChoice, options: &[PermissionOption]) ->
 
 /// Resolve `raw` inside `root`, rejecting `..` escapes and symlinks that leave the project.
 fn confine(root: &Path, raw: &str) -> Result<PathBuf, String> {
-    let root = root.canonicalize().map_err(|e| format!("project root: {e}"))?;
+    let root = root
+        .canonicalize()
+        .map_err(|e| format!("project root: {e}"))?;
     let p = Path::new(raw);
-    let joined = if p.is_absolute() { p.to_path_buf() } else { root.join(p) };
+    let joined = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        root.join(p)
+    };
     let mut norm = PathBuf::new();
     for c in joined.components() {
         match c {
@@ -942,7 +1022,11 @@ fn parse_models(session: &Value) -> (Vec<ModelChoice>, Option<String>) {
         return (models, opt["currentValue"].as_str().map(str::to_owned));
     }
     let mut out = Vec::new();
-    for m in session["models"]["availableModels"].as_array().into_iter().flatten() {
+    for m in session["models"]["availableModels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
         if let Some(id) = m["modelId"].as_str() {
             out.push(ModelChoice {
                 value: id.into(),
@@ -950,7 +1034,12 @@ fn parse_models(session: &Value) -> (Vec<ModelChoice>, Option<String>) {
             });
         }
     }
-    (out, session["models"]["currentModelId"].as_str().map(str::to_owned))
+    (
+        out,
+        session["models"]["currentModelId"]
+            .as_str()
+            .map(str::to_owned),
+    )
 }
 
 fn parse_modes(session: &Value) -> Vec<String> {
@@ -964,7 +1053,12 @@ fn parse_modes(session: &Value) -> Vec<String> {
         return legacy;
     }
     find_select(session, "mode")
-        .map(|o| flatten_choices(&o["options"]).into_iter().map(|(v, _)| v).collect())
+        .map(|o| {
+            flatten_choices(&o["options"])
+                .into_iter()
+                .map(|(v, _)| v)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -973,12 +1067,19 @@ fn auth_methods(init: &Value) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|m| m["description"].as_str().or_else(|| m["name"].as_str()).map(str::to_owned))
+        .filter_map(|m| {
+            m["description"]
+                .as_str()
+                .or_else(|| m["name"].as_str())
+                .map(str::to_owned)
+        })
         .collect()
 }
 
 fn supports_http_mcp(init: &Value) -> bool {
-    init["agentCapabilities"]["mcpCapabilities"]["http"].as_bool().unwrap_or(false)
+    init["agentCapabilities"]["mcpCapabilities"]["http"]
+        .as_bool()
+        .unwrap_or(false)
 }
 
 fn mcp_servers_json(servers: &[McpServerSpec], http_ok: bool) -> Vec<Value> {
@@ -1001,7 +1102,15 @@ pub async fn probe_external_agent(
     let deny = DenyAll;
     let mut ctx = TurnCtx::new(cwd, &policy, &deny, None, |_u: SessionUpdate| {});
     let result = async {
-        let init = conn.call("initialize", init_params(), &mut ctx, None, Some(INIT_TIMEOUT)).await?;
+        let init = conn
+            .call(
+                "initialize",
+                init_params(),
+                &mut ctx,
+                None,
+                Some(INIT_TIMEOUT),
+            )
+            .await?;
         conn.auth_methods = auth_methods(&init);
         let session = conn
             .call(
@@ -1018,9 +1127,12 @@ pub async fn probe_external_agent(
                 (m, c, parse_modes(&session), None)
             }
             // An unauthenticated agent is still "installed"; report how to log in instead of failing.
-            Err(AcpError::Protocol(msg)) if msg.contains("authenticate first") => {
-                (Vec::new(), None, Vec::new(), Some(conn.auth_hint().unwrap_or(msg)))
-            }
+            Err(AcpError::Protocol(msg)) if msg.contains("authenticate first") => (
+                Vec::new(),
+                None,
+                Vec::new(),
+                Some(conn.auth_hint().unwrap_or(msg)),
+            ),
             Err(e) => return Err(e),
         };
         Ok::<_, AcpError>(AgentProbe {
@@ -1051,7 +1163,13 @@ where
 {
     let snapshot = crate::transport::capture_if_enforced(turn.project_root, turn.write_policy)?;
     let mut conn = Conn::spawn(turn.command, turn.args, turn.project_root, &[])?;
-    let mut ctx = TurnCtx::new(turn.project_root, turn.write_policy, permissions, Some(&cancel), on_update);
+    let mut ctx = TurnCtx::new(
+        turn.project_root,
+        turn.write_policy,
+        permissions,
+        Some(&cancel),
+        on_update,
+    );
 
     let result = drive_turn(&mut conn, &turn, prompt, &mut ctx, &cancel).await;
     ctx.cleanup_terminals();
@@ -1082,7 +1200,10 @@ async fn set_model<F: FnMut(SessionUpdate) + Send>(
 ) -> Result<(), AcpError> {
     let reject = |why: String| AcpError::Protocol(format!("agent rejected model `{model}`: {why}"));
     if let Some(opt) = find_select(session, "model") {
-        if !flatten_choices(&opt["options"]).iter().any(|(v, _)| v == model) {
+        if !flatten_choices(&opt["options"])
+            .iter()
+            .any(|(v, _)| v == model)
+        {
             return Err(reject("not offered by this agent".into()));
         }
         let config_id = opt["id"].as_str().unwrap_or("model");
@@ -1147,7 +1268,10 @@ async fn set_mode<F: FnMut(SessionUpdate) + Send>(
             .await,
         );
     } else if let Some(opt) = find_select(session, "mode") {
-        if flatten_choices(&opt["options"]).iter().any(|(v, _)| v == mode) {
+        if flatten_choices(&opt["options"])
+            .iter()
+            .any(|(v, _)| v == mode)
+        {
             let config_id = opt["id"].as_str().unwrap_or("mode");
             attempt = Some(
                 conn.call(
@@ -1178,7 +1302,9 @@ async fn drive_turn<F: FnMut(SessionUpdate) + Send>(
     ctx: &mut TurnCtx<'_, F>,
     cancel: &CancellationToken,
 ) -> Result<(), AcpError> {
-    let init = conn.call("initialize", init_params(), ctx, None, Some(INIT_TIMEOUT)).await?;
+    let init = conn
+        .call("initialize", init_params(), ctx, None, Some(INIT_TIMEOUT))
+        .await?;
     conn.auth_methods = auth_methods(&init);
 
     let mcp_json = mcp_servers_json(turn.mcp_servers, supports_http_mcp(&init));

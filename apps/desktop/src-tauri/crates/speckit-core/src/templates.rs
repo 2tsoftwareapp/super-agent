@@ -68,7 +68,10 @@ impl TemplateStore {
                     actual,
                 });
             }
-            files.insert(rel.to_string(), String::from_utf8_lossy(&bytes).into_owned());
+            files.insert(
+                rel.to_string(),
+                String::from_utf8_lossy(&bytes).into_owned(),
+            );
         }
         Ok(Self { root, files })
     }
@@ -87,6 +90,10 @@ impl TemplateStore {
 
     pub fn len(&self) -> usize {
         self.files.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
     }
 
     pub fn root(&self) -> &Path {

@@ -101,7 +101,10 @@ pub struct RunManager {
 impl RunManager {
     pub fn new(runs_dir: PathBuf, events: Arc<EventBus>) -> Self {
         let _ = std::fs::create_dir_all(&runs_dir);
-        let audit_path = runs_dir.parent().map(|p| p.join("audit.jsonl")).unwrap_or_else(|| runs_dir.join("audit.jsonl"));
+        let audit_path = runs_dir
+            .parent()
+            .map(|p| p.join("audit.jsonl"))
+            .unwrap_or_else(|| runs_dir.join("audit.jsonl"));
         let mgr = Self {
             audit: Arc::new(crate::audit::AuditLog::open(audit_path)),
             runs_dir,
@@ -120,7 +123,11 @@ impl RunManager {
     pub fn register_run(&self, meta: RunMeta) -> CancellationToken {
         let cancel_token = CancellationToken::new();
         let run_id = meta.run_id.clone();
-        let agent = meta.author.as_ref().map(|a| a.name.as_str()).unwrap_or("builtin");
+        let agent = meta
+            .author
+            .as_ref()
+            .map(|a| a.name.as_str())
+            .unwrap_or("builtin");
         self.audit.record(
             "run_started",
             &format!("agent:{agent}"),
@@ -195,7 +202,11 @@ impl RunManager {
         if let Ok(mut idx) = self.approval_index.lock() {
             idx.insert(approval_id, run_id.to_string());
         }
-        let (project, tool, detail) = (self.project_of(run_id), request.tool.clone(), request.detail.clone());
+        let (project, tool, detail) = (
+            self.project_of(run_id),
+            request.tool.clone(),
+            request.detail.clone(),
+        );
         self.audit.record(
             "approval_requested",
             "agent",
@@ -234,14 +245,21 @@ impl RunManager {
 
     /// Every approval currently waiting for an answer, with the run it belongs to.
     pub fn all_pending_approvals(&self) -> Vec<PendingApprovalView> {
-        let Ok(runs) = self.runs.lock() else { return Vec::new() };
+        let Ok(runs) = self.runs.lock() else {
+            return Vec::new();
+        };
         let mut out: Vec<PendingApprovalView> = runs
             .values()
             .flat_map(|e| {
                 e.pending_approvals.values().map(|p| PendingApprovalView {
                     approval: p.payload.clone(),
                     project_root: e.meta.project_root.clone(),
-                    agent: e.meta.author.as_ref().map(|a| a.name.clone()).unwrap_or_else(|| "builtin".into()),
+                    agent: e
+                        .meta
+                        .author
+                        .as_ref()
+                        .map(|a| a.name.clone())
+                        .unwrap_or_else(|| "builtin".into()),
                 })
             })
             .collect();
@@ -294,8 +312,7 @@ impl RunManager {
                 .get_mut(&run_id)
                 .ok_or_else(|| format!("run already gone: {run_id}"))?;
             let removed = entry.pending_approvals.remove(approval_id);
-            if entry.pending_approvals.is_empty()
-                && entry.meta.status == RunStatus::WaitingApproval
+            if entry.pending_approvals.is_empty() && entry.meta.status == RunStatus::WaitingApproval
             {
                 entry.meta.status = RunStatus::Running;
             }
@@ -317,13 +334,13 @@ impl RunManager {
         );
 
         match pending {
-            Some(p) => p
-                .tx
-                .send(ApprovalAnswer {
+            Some(p) => {
+                p.tx.send(ApprovalAnswer {
                     approved,
                     option_id,
                 })
-                .map_err(|_| "loop already gone".to_string()),
+                .map_err(|_| "loop already gone".to_string())
+            }
             None => Err(format!("no pending approval: {approval_id}")),
         }
     }
@@ -431,8 +448,7 @@ impl RunManager {
     pub fn get_run(&self, run_id: &str) -> Option<RunSnapshot> {
         let latest_seq = self.events.latest_seq();
         let runs = self.runs.lock().ok()?;
-        runs.get(run_id)
-            .map(|entry| snapshot_of(entry, latest_seq))
+        runs.get(run_id).map(|entry| snapshot_of(entry, latest_seq))
     }
 
     pub fn list_runs(&self, project_root: Option<&str>) -> Vec<RunSnapshot> {
@@ -456,7 +472,13 @@ impl RunManager {
     fn journal_path(&self, run_id: &str) -> PathBuf {
         let safe: String = run_id
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         self.runs_dir.join(format!("{safe}.jsonl"))
     }
@@ -486,7 +508,7 @@ impl RunManager {
                 Some((modified, path))
             })
             .collect();
-        files.sort_by(|a, b| b.0.cmp(&a.0));
+        files.sort_by_key(|f| std::cmp::Reverse(f.0));
         files.truncate(max_runs);
 
         let Ok(mut runs) = self.runs.lock() else {

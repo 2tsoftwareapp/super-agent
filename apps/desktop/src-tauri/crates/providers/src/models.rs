@@ -19,7 +19,9 @@ struct ModelsResponse {
 }
 
 /// GET https://openrouter.ai/api/v1/models — public endpoint, no auth.
-pub async fn fetch_openrouter_models(client: &reqwest::Client) -> Result<Vec<ModelInfo>, crate::ProviderError> {
+pub async fn fetch_openrouter_models(
+    client: &reqwest::Client,
+) -> Result<Vec<ModelInfo>, crate::ProviderError> {
     let resp = client
         .get("https://openrouter.ai/api/v1/models")
         .send()

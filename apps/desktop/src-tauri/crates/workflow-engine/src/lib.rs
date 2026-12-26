@@ -92,7 +92,10 @@ const BUILTIN_WORKFLOWS: [&str; 4] = [
     include_str!("../workflows/team-handoff-sync.yaml"),
 ];
 
-pub fn parse_workflow_yaml(raw: &str, source: WorkflowSource) -> Result<WorkflowDef, WorkflowError> {
+pub fn parse_workflow_yaml(
+    raw: &str,
+    source: WorkflowSource,
+) -> Result<WorkflowDef, WorkflowError> {
     let mut def: WorkflowDef = serde_yaml::from_str(raw)?;
     def.source = source;
     Ok(def)
@@ -152,11 +155,15 @@ pub fn evaluate_workflow_step(
     if step.kind == StepKind::HumanGate {
         if step.require_distinct_reviewer {
             return GateVerdict::RequireConfirmation {
-                reason: "Team gate: requires distinct reviewer sign-off (CODEOWNERS / PR approval)".into(),
+                reason: "Team gate: requires distinct reviewer sign-off (CODEOWNERS / PR approval)"
+                    .into(),
             };
         }
         return GateVerdict::RequireConfirmation {
-            reason: format!("Human gate `{}`: confirm evidence before proceeding", step.label),
+            reason: format!(
+                "Human gate `{}`: confirm evidence before proceeding",
+                step.label
+            ),
         };
     }
 
@@ -212,7 +219,10 @@ mod tests {
             let step_ids: std::collections::HashSet<&str> =
                 wf.steps.iter().map(|s| s.id.as_str()).collect();
             for (preset_name, preset_steps) in &wf.presets {
-                assert!(!preset_steps.is_empty(), "preset {preset_name} must not be empty");
+                assert!(
+                    !preset_steps.is_empty(),
+                    "preset {preset_name} must not be empty"
+                );
                 for sid in preset_steps {
                     assert!(
                         step_ids.contains(sid.as_str()),
@@ -247,7 +257,10 @@ mod tests {
         let fd = reg.get("feature-delivery").unwrap();
         let impl_step = fd.steps.iter().find(|s| s.id == "implement").unwrap();
         let verdict = evaluate_workflow_step(impl_step, None, true);
-        assert!(verdict.is_blocked(), "implement without feature/tasks must hard-block");
+        assert!(
+            verdict.is_blocked(),
+            "implement without feature/tasks must hard-block"
+        );
     }
 
     #[test]

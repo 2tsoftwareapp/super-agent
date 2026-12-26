@@ -19,7 +19,10 @@ async fn main() {
         "stop" => run_stop().await,
         "install-service" => {
             let log = DaemonPaths::resolve().daemon_log_path();
-            report(super_agentd::service::install(args.iter().any(|a| a == "--print"), &log))
+            report(super_agentd::service::install(
+                args.iter().any(|a| a == "--print"),
+                &log,
+            ))
         }
         "uninstall-service" => report(super_agentd::service::uninstall()),
         "-h" | "--help" | "help" => {
@@ -210,12 +213,7 @@ async fn run_stop() -> i32 {
         .build()
         .unwrap_or_default();
     let url = format!("{}/api/daemon/stop", info.base_url());
-    match client
-        .post(&url)
-        .bearer_auth(&info.token)
-        .send()
-        .await
-    {
+    match client.post(&url).bearer_auth(&info.token).send().await {
         Ok(resp) if resp.status().is_success() => {
             for _ in 0..30 {
                 if !paths.daemon_json_path().exists() {
@@ -284,6 +282,7 @@ struct LockGuard {
 fn acquire_lock(path: &std::path::Path) -> Result<LockGuard, String> {
     let file = std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(path)

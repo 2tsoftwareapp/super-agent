@@ -50,7 +50,11 @@ pub async fn dispatch_rpc(
                 feature_slug: Option<String>,
             }
             let a: A = decode(params)?;
-            ok_json(commands::check_gate(a.step, a.project_root, a.feature_slug)?)
+            ok_json(commands::check_gate(
+                a.step,
+                a.project_root,
+                a.feature_slug,
+            )?)
         }
         "suggest_text" => {
             #[derive(Deserialize)]
@@ -156,7 +160,13 @@ pub async fn dispatch_rpc(
             let json_text = serde_json::to_string(&a.policy).map_err(|e| e.to_string())?;
             crate::policy::Policy::parse(&json_text)?; // same validation as a hand-edited file
             let path = a.policy.save(std::path::Path::new(&a.project_root))?;
-            state.runs.audit().record("policy_changed", "user", &a.project_root, "", json!({ "policy": a.policy }));
+            state.runs.audit().record(
+                "policy_changed",
+                "user",
+                &a.project_root,
+                "",
+                json!({ "policy": a.policy }),
+            );
             ok_json(path)
         }
         "create_approver" => {
@@ -166,7 +176,13 @@ pub async fn dispatch_rpc(
             }
             let a: A = decode(params)?;
             let (approver, token) = state.approvers.create(&a.name)?;
-            state.runs.audit().record("approver_created", "user", "", "", json!({ "approver": approver.id, "name": approver.name }));
+            state.runs.audit().record(
+                "approver_created",
+                "user",
+                "",
+                "",
+                json!({ "approver": approver.id, "name": approver.name }),
+            );
             ok_json(json!({ "approver": approver, "token": token }))
         }
         "list_approvers" => ok_json(state.approvers.list()),
@@ -178,7 +194,13 @@ pub async fn dispatch_rpc(
             let a: A = decode(params)?;
             let done = state.approvers.revoke(&a.id);
             if done {
-                state.runs.audit().record("approver_revoked", "user", "", "", json!({ "approver": a.id }));
+                state.runs.audit().record(
+                    "approver_revoked",
+                    "user",
+                    "",
+                    "",
+                    json!({ "approver": a.id }),
+                );
             }
             ok_json(done)
         }
@@ -192,7 +214,12 @@ pub async fn dispatch_rpc(
                 filter: crate::audit::AuditFilter,
             }
             let a: A = decode(params)?;
-            ok_json(state.runs.audit().export(&a.filter, a.format.as_deref().unwrap_or("json"))?)
+            ok_json(
+                state
+                    .runs
+                    .audit()
+                    .export(&a.filter, a.format.as_deref().unwrap_or("json"))?,
+            )
         }
         "verify_audit_log" => ok_json(state.runs.audit().verify()),
         "cancel_run" => {
@@ -399,9 +426,7 @@ pub async fn dispatch_rpc(
                 limit: Option<usize>,
             }
             let a: A = decode(params)?;
-            ok_json(
-                commands::search_memory_pages(&state, a.project_root, a.query, a.limit).await?,
-            )
+            ok_json(commands::search_memory_pages(&state, a.project_root, a.query, a.limit).await?)
         }
         "read_memory_page" => {
             #[derive(Deserialize)]
@@ -508,7 +533,13 @@ pub async fn dispatch_rpc(
             }
             let a: A = decode(params)?;
             commands::remove_agent_worktree(a.project_root.clone(), a.worktree_path.clone())?;
-            state.runs.audit().record("worktree_removed", "user", &a.project_root, "", json!({ "worktree": a.worktree_path }));
+            state.runs.audit().record(
+                "worktree_removed",
+                "user",
+                &a.project_root,
+                "",
+                json!({ "worktree": a.worktree_path }),
+            );
             ok_json(())
         }
         "open_agent_pull_request" => {
@@ -524,7 +555,12 @@ pub async fn dispatch_rpc(
                 body: String,
             }
             let a: A = decode(params)?;
-            let url = commands::open_agent_pull_request(a.project_root.clone(), a.worktree_path.clone(), a.title.clone(), a.body)?;
+            let url = commands::open_agent_pull_request(
+                a.project_root.clone(),
+                a.worktree_path.clone(),
+                a.title.clone(),
+                a.body,
+            )?;
             state.runs.audit().record(
                 "pull_request_opened",
                 "user",
@@ -544,8 +580,15 @@ pub async fn dispatch_rpc(
                 worktree_path: String,
             }
             let a: A = decode(params)?;
-            let res = commands::merge_agent_worktree(a.project_root.clone(), a.worktree_path.clone())?;
-            state.runs.audit().record("worktree_merged", "user", &a.project_root, "", json!({ "worktree": a.worktree_path, "merge": res }));
+            let res =
+                commands::merge_agent_worktree(a.project_root.clone(), a.worktree_path.clone())?;
+            state.runs.audit().record(
+                "worktree_merged",
+                "user",
+                &a.project_root,
+                "",
+                json!({ "worktree": a.worktree_path, "merge": res }),
+            );
             ok_json(res)
         }
         "get_knowledge_graph" => {

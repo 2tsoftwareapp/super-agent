@@ -31,7 +31,9 @@ where
         let body = resp.text().await.unwrap_or_default();
         return Err(match status {
             401 | 403 => ProviderError::Auth(body),
-            429 => ProviderError::RateLimited { retry_after_ms: None },
+            429 => ProviderError::RateLimited {
+                retry_after_ms: None,
+            },
             _ => ProviderError::Api { status, body },
         });
     }

@@ -7,7 +7,10 @@
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use providers::{CompletionRequest, Message, Provider, ProviderError, Role, StreamEvent, ToolCall, ToolDef, ToolResult};
+use providers::{
+    CompletionRequest, Message, Provider, ProviderError, Role, StreamEvent, ToolCall, ToolDef,
+    ToolResult,
+};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
@@ -27,9 +30,17 @@ pub enum LoopError {
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoopEvent {
     Delta(String),
-    ToolUse { name: String },
-    ToolFinished { name: String, is_error: bool },
-    Usage { input_tokens: u64, output_tokens: u64 },
+    ToolUse {
+        name: String,
+    },
+    ToolFinished {
+        name: String,
+        is_error: bool,
+    },
+    Usage {
+        input_tokens: u64,
+        output_tokens: u64,
+    },
 }
 
 /// Execution policy for tool calls — approval gating, auditing, scoping all
@@ -103,15 +114,23 @@ where
                     });
                     turn_calls.push(call);
                 }
-                Ok(StreamEvent::Usage { input_tokens, output_tokens }) => {
-                    emit(LoopEvent::Usage { input_tokens, output_tokens });
+                Ok(StreamEvent::Usage {
+                    input_tokens,
+                    output_tokens,
+                }) => {
+                    emit(LoopEvent::Usage {
+                        input_tokens,
+                        output_tokens,
+                    });
                 }
                 Ok(StreamEvent::Done) => {
                     saw_terminal = true;
                     break;
                 }
                 Ok(StreamEvent::Error { message }) => {
-                    return Err(LoopError::Provider(ProviderError::StreamInterrupted(message)));
+                    return Err(LoopError::Provider(ProviderError::StreamInterrupted(
+                        message,
+                    )));
                 }
                 Err(e) => return Err(LoopError::Provider(e)),
             }
@@ -186,7 +205,10 @@ mod tests {
         fn display_name(&self) -> &'static str {
             "Scripted"
         }
-        async fn complete(&self, _req: CompletionRequest) -> Result<providers::EventStream, ProviderError> {
+        async fn complete(
+            &self,
+            _req: CompletionRequest,
+        ) -> Result<providers::EventStream, ProviderError> {
             let turn = self.turns.lock().unwrap().pop().unwrap_or_default();
             Ok(Box::pin(stream::iter(turn.into_iter().map(Ok))))
         }
@@ -218,11 +240,14 @@ mod tests {
         LoopConfig {
             model: "m".into(),
             system: "s".into(),
-            tools: ["read_file", "write_file"].into_iter().map(|name| ToolDef {
-                name: name.into(),
-                description: name.into(),
-                input_schema: serde_json::json!({"type": "object"}),
-            }).collect(),
+            tools: ["read_file", "write_file"]
+                .into_iter()
+                .map(|name| ToolDef {
+                    name: name.into(),
+                    description: name.into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                })
+                .collect(),
             max_tokens: 1024,
             max_iterations: 10,
         }
@@ -241,11 +266,24 @@ mod tests {
     #[tokio::test]
     async fn single_shot_text_returns_final() {
         let p = ScriptedProvider::new(vec![vec![
-            StreamEvent::TextDelta { text: "hello".into() },
+            StreamEvent::TextDelta {
+                text: "hello".into(),
+            },
             StreamEvent::Done,
         ]]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
-        let (text, _) = run(&p, &config(), "hi".into(), &ex, |_| {}, CancellationToken::new()).await.unwrap();
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
+        let (text, _) = run(
+            &p,
+            &config(),
+            "hi".into(),
+            &ex,
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(text, "hello");
     }
 
@@ -253,10 +291,26 @@ mod tests {
     async fn tool_turn_loops_back_with_results() {
         let p = ScriptedProvider::new(vec![
             vec![tool_call("t1", "write_file"), StreamEvent::Done],
-            vec![StreamEvent::TextDelta { text: "done writing".into() }, StreamEvent::Done],
+            vec![
+                StreamEvent::TextDelta {
+                    text: "done writing".into(),
+                },
+                StreamEvent::Done,
+            ],
         ]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
-        let (text, messages) = run(&p, &config(), "hi".into(), &ex, |_| {}, CancellationToken::new()).await.unwrap();
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
+        let (text, messages) = run(
+            &p,
+            &config(),
+            "hi".into(),
+            &ex,
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(text, "done writing");
         assert_eq!(*ex.executed.lock().unwrap(), vec!["write_file"]);
         // transcript: user, assistant(tool_calls), user(tool_results)
@@ -278,11 +332,22 @@ mod tests {
             ],
             vec![StreamEvent::Done],
         ]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
         let mut cfg = config();
         cfg.tools.retain(|tool| tool.name == "read_file");
         let mut events = Vec::new();
-        let (_, messages) = run(&p, &cfg, "hi".into(), &ex, |e| events.push(e), CancellationToken::new()).await.unwrap();
+        let (_, messages) = run(
+            &p,
+            &cfg,
+            "hi".into(),
+            &ex,
+            |e| events.push(e),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(*ex.executed.lock().unwrap(), vec!["read_file"]);
         let results = &messages[2].tool_results;
         assert_eq!(results.len(), 4);
@@ -290,7 +355,13 @@ mod tests {
             assert_eq!(result.tool_call_id, id);
             assert_eq!(result.is_error, id != "t3");
         }
-        assert_eq!(events.iter().filter(|e| matches!(e, LoopEvent::ToolFinished { is_error: true, .. })).count(), 3);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, LoopEvent::ToolFinished { is_error: true, .. }))
+                .count(),
+            3
+        );
     }
 
     #[tokio::test]
@@ -299,10 +370,14 @@ mod tests {
             vec![tool_call("t1", "read_file"), StreamEvent::Done],
             vec![StreamEvent::Done],
         ]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
         let mut cfg = config();
         cfg.tools.clear();
-        let (_, messages) = run(&p, &cfg, "hi".into(), &ex, |_| {}, CancellationToken::new()).await.unwrap();
+        let (_, messages) = run(&p, &cfg, "hi".into(), &ex, |_| {}, CancellationToken::new())
+            .await
+            .unwrap();
         assert!(ex.executed.lock().unwrap().is_empty());
         assert!(messages[2].tool_results[0].is_error);
     }
@@ -310,9 +385,22 @@ mod tests {
     #[tokio::test]
     async fn stream_without_done_is_interrupted() {
         // regression guard for truncated-artifact hazard: a stream that just ends
-        let p = ScriptedProvider::new(vec![vec![StreamEvent::TextDelta { text: "partial".into() }]]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
-        let err = run(&p, &config(), "hi".into(), &ex, |_| {}, CancellationToken::new()).await.unwrap_err();
+        let p = ScriptedProvider::new(vec![vec![StreamEvent::TextDelta {
+            text: "partial".into(),
+        }]]);
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
+        let err = run(
+            &p,
+            &config(),
+            "hi".into(),
+            &ex,
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, LoopError::StreamInterrupted));
     }
 
@@ -322,10 +410,14 @@ mod tests {
             .map(|i| vec![tool_call(&format!("t{i}"), "write_file"), StreamEvent::Done])
             .collect();
         let p = ScriptedProvider::new(turns);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
         let mut cfg = config();
         cfg.max_iterations = 5;
-        let err = run(&p, &cfg, "hi".into(), &ex, |_| {}, CancellationToken::new()).await.unwrap_err();
+        let err = run(&p, &cfg, "hi".into(), &ex, |_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
         assert!(matches!(err, LoopError::IterationBound(5)));
     }
 
@@ -337,17 +429,36 @@ mod tests {
                 tool_call("t1", "read_file"),
                 StreamEvent::Done,
             ],
-            vec![StreamEvent::TextDelta { text: "b".into() }, StreamEvent::Done],
+            vec![
+                StreamEvent::TextDelta { text: "b".into() },
+                StreamEvent::Done,
+            ],
         ]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
         let mut events = Vec::new();
-        run(&p, &config(), "hi".into(), &ex, |e| events.push(e), CancellationToken::new()).await.unwrap();
+        run(
+            &p,
+            &config(),
+            "hi".into(),
+            &ex,
+            |e| events.push(e),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             events,
             vec![
                 LoopEvent::Delta("a".into()),
-                LoopEvent::ToolUse { name: "read_file".into() },
-                LoopEvent::ToolFinished { name: "read_file".into(), is_error: false },
+                LoopEvent::ToolUse {
+                    name: "read_file".into()
+                },
+                LoopEvent::ToolFinished {
+                    name: "read_file".into(),
+                    is_error: false
+                },
                 LoopEvent::Delta("b".into()),
             ]
         );
@@ -357,8 +468,12 @@ mod tests {
         let token = CancellationToken::new();
         token.cancel();
         let p = ScriptedProvider::new(vec![vec![StreamEvent::Done]]);
-        let ex = RecordingExecutor { executed: Mutex::new(vec![]) };
-        let err = run(&p, &config(), "hi".into(), &ex, |_| {}, token).await.unwrap_err();
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
+        let err = run(&p, &config(), "hi".into(), &ex, |_| {}, token)
+            .await
+            .unwrap_err();
         assert!(matches!(err, LoopError::Cancelled));
     }
 }

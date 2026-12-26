@@ -37,12 +37,16 @@ impl DaemonState {
     pub fn open(paths: DaemonPaths) -> Result<Arc<Self>, String> {
         paths.ensure_dirs().map_err(|e| e.to_string())?;
         paths.migrate_legacy_memory_if_needed();
-        let memory = memory_bridge::MemoryBridge::open(&paths.memory_dir())
-            .map_err(|e| e.to_string())?;
+        let memory =
+            memory_bridge::MemoryBridge::open(&paths.memory_dir()).map_err(|e| e.to_string())?;
         let events = Arc::new(EventBus::default());
         let runs = Arc::new(RunManager::new(paths.runs_dir(), Arc::clone(&events)));
-        let automations = Arc::new(automations::AutomationStore::open(paths.home.join("automations.json")));
-        let approvers = Arc::new(approvers::ApproverStore::open(paths.home.join("approvers.json")));
+        let automations = Arc::new(automations::AutomationStore::open(
+            paths.home.join("automations.json"),
+        ));
+        let approvers = Arc::new(approvers::ApproverStore::open(
+            paths.home.join("approvers.json"),
+        ));
         Ok(Arc::new(Self {
             paths,
             memory: Arc::new(memory),

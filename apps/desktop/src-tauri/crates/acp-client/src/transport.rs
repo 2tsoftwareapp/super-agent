@@ -72,6 +72,7 @@ pub(crate) fn enforce_if_captured(
 }
 
 /// Run one turn through the Built-in ACP Adapter with Strict Host Guard enforcement.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_builtin_turn<E, F>(
     project_root: &Path,
     write_policy: &WritePolicy,
