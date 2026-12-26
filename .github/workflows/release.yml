@@ -20,7 +20,16 @@ jobs:
           - os: macos-latest
             args: --target x86_64-apple-darwin
             triple: x86_64-apple-darwin
+          - os: ubuntu-22.04
+            args: ''
+            triple: x86_64-unknown-linux-gnu
+          # Windows support is new: a failure is reported but does not block the release.
+          - os: windows-latest
+            args: ''
+            triple: x86_64-pc-windows-msvc
+            experimental: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -34,10 +43,16 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev patchelf
       - run: pnpm install --frozen-lockfile
       # Optional signing: only export APPLE_* when the certificate secret exists,
       # otherwise Tauri tries to sign with an empty certificate and fails.
       - name: Enable macOS signing (if secrets are set)
+        if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -53,7 +68,9 @@ jobs:
           else
             echo "No Apple signing secrets; building unsigned."
           fi
+      # Tag push: build and attach bundles to a draft release.
       - uses: tauri-apps/tauri-action@v0
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_ENV_TARGET_TRIPLE: ${{ matrix.triple }}
@@ -61,7 +78,38 @@ jobs:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
           releaseName: 'Super Agent ${{ github.ref_name }}'
-          releaseBody: 'Early preview (in development). macOS builds are unsigned unless noted; right-click → Open on first launch.'
+          releaseBody: 'Early preview (in development). Builds are unsigned unless noted; on macOS right-click → Open on first launch. Verify downloads against SHA256SUMS.txt.'
           releaseDraft: true
           prerelease: true
           args: ${{ matrix.args }}
+      # Manual run: build only (dry run), keep bundles as workflow artifacts, create no release.
+      - uses: tauri-apps/tauri-action@v0
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          TAURI_ENV_TARGET_TRIPLE: ${{ matrix.triple }}
+        with:
+          projectPath: apps/desktop
+          args: ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        with:
+          name: bundles-${{ matrix.triple }}
+          path: apps/desktop/src-tauri/target/**/release/bundle/**/*
+          if-no-files-found: warn
+
+  checksums:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate SHA256SUMS.txt for the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --clobber
+          rm -f SHA256SUMS.txt
+          sha256sum * > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+          gh release upload "$TAG" ../SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
