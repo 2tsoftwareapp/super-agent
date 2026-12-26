@@ -253,27 +253,28 @@ fn embedding_settings_path(data_dir: &Path) -> PathBuf {
 }
 
 fn load_embedding_settings_from(data_dir: &Path) -> Result<EmbeddingSettings, String> {
+    use crate::persist::Loaded;
     let path = embedding_settings_path(data_dir);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(EmbeddingSettings::default())
-        }
-        Err(e) => {
-            return Err(format!(
-                "cannot read embedding settings {}: {e}",
-                path.display()
-            ))
-        }
-    };
-    serde_json::from_str(&text)
-        .map_err(|e| format!("invalid embedding settings {}: {e}", path.display()))
+    match crate::persist::load_json::<EmbeddingSettings>(&path) {
+        Loaded::Ok(v) => Ok(v),
+        Loaded::Missing => Ok(EmbeddingSettings::default()),
+        // Unparseable: quarantined as `.corrupt.<ts>` and defaults used (user re-saves their choice).
+        Loaded::Corrupt {
+            moved_to: Some(_), ..
+        } => Ok(EmbeddingSettings::default()),
+        // Unreadable (permissions, not a file): surface it rather than guessing.
+        Loaded::Corrupt {
+            error,
+            moved_to: None,
+        } => Err(format!(
+            "cannot read embedding settings {}: {error}",
+            path.display()
+        )),
+    }
 }
 
 fn save_embedding_settings_to(data_dir: &Path, settings: &EmbeddingSettings) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(embedding_settings_path(data_dir), body).map_err(|e| e.to_string())
+    crate::persist::write_json_atomic(&embedding_settings_path(data_dir), settings)
 }
 
 pub fn get_embedding_settings(state: &DaemonState) -> Result<EmbeddingSettings, String> {

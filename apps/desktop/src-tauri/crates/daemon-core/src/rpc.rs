@@ -225,6 +225,7 @@ pub async fn dispatch_rpc(
             &state.paths,
             crate::DAEMON_VERSION,
         )),
+        "get_startup_warnings" => ok_json(crate::persist::warnings()),
         "verify_audit_log" => ok_json(state.runs.audit().verify()),
         "cancel_run" => {
             #[derive(Deserialize, Default)]
