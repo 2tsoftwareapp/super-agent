@@ -1347,7 +1347,7 @@ async fn run_step_inner(
                 executor::audit_append(self.project_root, &call.name, &detail, false);
                 return ToolResult { tool_call_id: call.id.clone(), content: reason, is_error: true };
             }
-            let approved = if executor::tool_requires_approval(&call.name, self.mode) {
+            let approved = if executor::tool_call_requires_approval(&call.name, &call.input, self.mode) {
                 let approval_id = uuid_simple();
                 let preview = if call.name == "write_file" {
                     call.input

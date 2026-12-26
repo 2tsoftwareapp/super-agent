@@ -34,13 +34,23 @@ fn write_store(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), C
         std::fs::create_dir_all(parent).map_err(|e| CredentialError::Storage(e.to_string()))?;
     }
     let body = serde_json::to_string_pretty(map).map_err(|e| CredentialError::Storage(e.to_string()))?;
-    std::fs::write(&path, body).map_err(|e| CredentialError::Storage(e.to_string()))?;
-    // owner-only — the file holds plaintext provider keys
-    #[cfg(unix)]
+    // Create with owner-only permissions from the first byte (no umask window), then
+    // atomically replace so a crash never leaves a truncated key file.
+    let tmp = path.with_extension("json.tmp");
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp).map_err(|e| CredentialError::Storage(e.to_string()))?;
+        f.write_all(body.as_bytes()).map_err(|e| CredentialError::Storage(e.to_string()))?;
+        f.sync_all().map_err(|e| CredentialError::Storage(e.to_string()))?;
     }
+    std::fs::rename(&tmp, &path).map_err(|e| CredentialError::Storage(e.to_string()))?;
     Ok(())
 }
 
