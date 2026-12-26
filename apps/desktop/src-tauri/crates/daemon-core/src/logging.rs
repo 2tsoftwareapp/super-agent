@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn writer_redacts_output() {
         let mut w = RedactingWriter::new(Vec::new());
-        write!(w, "calling with Bearer topsecrettoken123\n").unwrap();
+        writeln!(w, "calling with Bearer topsecrettoken123").unwrap();
         let out = String::from_utf8(w.inner.clone()).unwrap();
         assert!(!out.contains("topsecrettoken123"));
         assert!(out.ends_with('\n'));
@@ -259,7 +259,7 @@ mod tests {
     fn writer_redacts_secret_split_across_writes() {
         let mut w = RedactingWriter::new(Vec::new());
         write!(w, "token=Bearer topsecret").unwrap();
-        write!(w, "token123 end\n").unwrap();
+        writeln!(w, "token123 end").unwrap();
         let out = String::from_utf8(w.inner.clone()).unwrap();
         assert!(!out.contains("topsecrettoken123"), "{out}");
     }
