@@ -93,16 +93,25 @@ where
             tools: config.tools.clone(),
             max_tokens: config.max_tokens,
         };
-        let mut stream = provider.complete(req).await?;
+        // Race against cancellation so "Stop" aborts a stalled connect/first-byte wait too;
+        // dropping the future/stream closes the underlying HTTP request.
+        let mut stream = tokio::select! {
+            _ = cancel.cancelled() => return Err(LoopError::Cancelled),
+            res = provider.complete(req) => res?,
+        };
 
         let mut turn_text = String::new();
         let mut turn_calls: Vec<ToolCall> = Vec::new();
         let mut saw_terminal = false; // Done or Error — anything else is an interruption
 
-        while let Some(item) = stream.next().await {
-            if cancel.is_cancelled() {
-                return Err(LoopError::Cancelled);
-            }
+        loop {
+            let item = tokio::select! {
+                _ = cancel.cancelled() => return Err(LoopError::Cancelled),
+                next = stream.next() => match next {
+                    Some(item) => item,
+                    None => break,
+                },
+            };
             match item {
                 Ok(StreamEvent::TextDelta { text }) => {
                     turn_text.push_str(&text);
@@ -475,5 +484,45 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, LoopError::Cancelled));
+    }
+
+    struct StalledProvider;
+    #[async_trait::async_trait]
+    impl Provider for StalledProvider {
+        fn id(&self) -> &str {
+            "stalled"
+        }
+        fn display_name(&self) -> &str {
+            "stalled"
+        }
+        async fn complete(
+            &self,
+            _req: CompletionRequest,
+        ) -> Result<providers::EventStream, ProviderError> {
+            Ok(Box::pin(futures_util::stream::pending()))
+        }
+        async fn list_models(&self) -> Result<Vec<String>, ProviderError> {
+            Ok(vec![])
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_aborts_a_stalled_stream() {
+        let token = CancellationToken::new();
+        let t2 = token.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            t2.cancel();
+        });
+        let ex = RecordingExecutor {
+            executed: Mutex::new(vec![]),
+        };
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            run(&StalledProvider, &config(), "hi".into(), &ex, |_| {}, token),
+        )
+        .await
+        .expect("run must return promptly after cancel");
+        assert!(matches!(res.unwrap_err(), LoopError::Cancelled));
     }
 }

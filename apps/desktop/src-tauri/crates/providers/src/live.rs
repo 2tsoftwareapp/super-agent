@@ -18,7 +18,7 @@ impl AnthropicProvider {
             .map(|v| v.resolved_base_url())
             .unwrap_or_else(|| "https://api.anthropic.com".into());
         Self {
-            client: reqwest::Client::new(),
+            client: crate::http::build_client(),
             api_key,
             base_url,
         }
@@ -75,7 +75,7 @@ pub struct OpenAiCompatProvider {
 impl OpenAiCompatProvider {
     pub fn from_vendor(api_key: String, cfg: &VendorConfig) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: crate::http::build_client(),
             api_key,
             base_url: cfg.resolved_base_url(),
             provider_id: cfg.id.clone(),

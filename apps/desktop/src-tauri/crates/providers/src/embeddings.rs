@@ -176,7 +176,7 @@ pub async fn embed_texts(
     if inputs.is_empty() {
         return Ok(Vec::new());
     }
-    let client = reqwest::Client::new();
+    let client = crate::http::build_client();
     let url = format!("{}/embeddings", config.base_url.trim_end_matches('/'));
     let mut out = Vec::with_capacity(inputs.len());
     for batch in inputs.chunks(EMBEDDING_BATCH_SIZE) {
