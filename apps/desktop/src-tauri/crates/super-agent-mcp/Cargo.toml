@@ -8,7 +8,6 @@ description = "In-process Loopback Streamable HTTP MCP server and external .supe
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-thiserror = { workspace = true }
 sha2 = { workspace = true }
 async-trait = "0.1"
 

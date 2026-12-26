@@ -227,7 +227,6 @@ version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5354,7 +5353,6 @@ name = "skill-registry"
 version = "0.3.0"
 dependencies = [
  "serde",
- "serde_json",
  "serde_yaml",
  "tempfile",
  "thiserror 2.0.21",
@@ -5435,7 +5433,6 @@ name = "speckit-core"
 version = "0.3.0"
 dependencies = [
  "serde",
- "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
@@ -5569,7 +5566,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -6200,8 +6196,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -7631,7 +7625,6 @@ name = "workflow-engine"
 version = "0.3.0"
 dependencies = [
  "serde",
- "serde_json",
  "serde_yaml",
  "skill-registry",
  "speckit-core",
