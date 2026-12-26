@@ -42,10 +42,7 @@ impl Default for DaemonConfig {
 
 impl DaemonConfig {
     pub fn load(path: &Path) -> Self {
-        let mut cfg = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<DaemonConfig>(&s).ok())
-            .unwrap_or_default();
+        let mut cfg: DaemonConfig = daemon_core::persist::load_or_default(path);
         if let Ok(h) = std::env::var("SUPER_AGENT_HOST") {
             if !h.trim().is_empty() {
                 cfg.host = h.trim().to_string();

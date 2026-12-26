@@ -10,6 +10,7 @@ pub mod commands;
 pub mod events;
 pub mod logging;
 pub mod paths;
+pub mod persist;
 pub mod policy;
 pub mod rpc;
 pub mod runs;

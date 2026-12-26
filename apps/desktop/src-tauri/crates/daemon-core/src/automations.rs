@@ -154,6 +154,9 @@ pub struct AutomationInput {
     pub enabled: bool,
 }
 
+/// On-disk schema version of `automations.json`.
+const SCHEMA_VERSION: u32 = 1;
+
 pub struct AutomationStore {
     path: PathBuf,
     items: Mutex<Vec<Automation>>,
@@ -161,10 +164,13 @@ pub struct AutomationStore {
 
 impl AutomationStore {
     pub fn open(path: PathBuf) -> Self {
-        let items = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Vec<Automation>>(&t).ok())
-            .unwrap_or_default();
+        // v0 = bare array (pre-versioning); v1 = { schemaVersion, items }. Nothing to transform yet.
+        let items = crate::persist::load_versioned::<Vec<Automation>, _>(
+            &path,
+            SCHEMA_VERSION,
+            |_from, v| Ok(v),
+        )
+        .unwrap_or_default();
         Self {
             path,
             items: Mutex::new(items),
@@ -180,14 +186,8 @@ impl AutomationStore {
     }
 
     fn persist(path: &Path, items: &[Automation]) {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(body) = serde_json::to_string_pretty(items) {
-            let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, body).is_ok() {
-                let _ = std::fs::rename(&tmp, path);
-            }
+        if let Err(e) = crate::persist::save_versioned(path, SCHEMA_VERSION, &items) {
+            tracing::error!("could not save automations: {e}");
         }
     }
 
@@ -707,5 +707,27 @@ mod tests {
     #[test]
     fn slugify_is_filesystem_safe() {
         assert_eq!(slugify("Daily  Review!! (main)"), "daily-review-main");
+    }
+
+    #[test]
+    fn legacy_unversioned_file_is_migrated_and_corrupt_file_is_preserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("automations.json");
+        std::fs::write(&path, "[]").unwrap();
+        let store = AutomationStore::open(path.clone());
+        assert!(store.list().is_empty());
+        assert!(
+            dir.path().join("automations.json.bak.1").exists(),
+            "backup before upgrade"
+        );
+
+        std::fs::write(&path, "{ definitely not json").unwrap();
+        let store = AutomationStore::open(path.clone());
+        assert!(store.list().is_empty());
+        let kept = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(kept, "corrupt original must be preserved for inspection");
     }
 }

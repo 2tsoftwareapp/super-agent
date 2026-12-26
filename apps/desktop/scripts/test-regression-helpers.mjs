@@ -341,4 +341,27 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.equal(tauriConf.app.windows[0].maximized, true, "desktop window opens maximized by default");
 }
 
+{
+  // recents: schema versioning + corrupt-state preservation
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => void store.set(k, String(v)),
+    removeItem: (k) => void store.delete(k),
+  };
+  const { getRecents, addRecent, removeRecent } = loadTsModule(new URL("../src/lib/recents.ts", import.meta.url));
+  store.set("super-agent.recentProjects", JSON.stringify(["/a", "/b"])); // legacy v0
+  assert.deepEqual(getRecents(), ["/a", "/b"], "legacy bare array still readable");
+  addRecent("/c");
+  assert.equal(JSON.parse(store.get("super-agent.recentProjects")).schemaVersion, 1, "rewritten as v1");
+  assert.deepEqual(getRecents(), ["/c", "/a", "/b"]);
+  removeRecent("/a");
+  assert.deepEqual(getRecents(), ["/c", "/b"]);
+  store.set("super-agent.recentProjects", "{ broken");
+  assert.deepEqual(getRecents(), [], "corrupt state does not throw");
+  assert.ok([...store.keys()].some((k) => k.startsWith("super-agent.recentProjects.corrupt.")), "corrupt value preserved");
+  store.set("super-agent.recentProjects", JSON.stringify({ items: [1, "/ok", null] }));
+  assert.deepEqual(getRecents(), ["/ok"], "non-string entries are dropped");
+}
+
 console.log("regression helper tests passed");
