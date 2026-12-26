@@ -21,6 +21,20 @@ fn store_path() -> std::path::PathBuf {
     base.join("super-agent").join("credentials.json")
 }
 
+/// Can the credential file's directory be created and written? (Used by startup preflight.)
+pub fn store_writable() -> Result<(), String> {
+    let path = store_path();
+    let dir = path.parent().ok_or("no credentials directory")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let probe = dir.join(format!(".write-probe-{}", std::process::id()));
+    std::fs::write(&probe, b"").map_err(|e| format!("{}: {e}", dir.display()))?;
+    let _ = std::fs::remove_file(&probe);
+    if path.exists() {
+        std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
 fn read_store() -> serde_json::Map<String, serde_json::Value> {
     std::fs::read_to_string(store_path())
         .ok()

@@ -1,4 +1,5 @@
 import { SecuritySection } from "./SecuritySection";
+import { StorageSection } from "./StorageSection";
 import { useEffect, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { WAND_AGENT_KEY, WAND_FOLLOW_CHAT } from "./WandField";
@@ -673,6 +674,7 @@ export function SettingsView({
               </p>
             </div>
             <SecuritySection projectRoot={projectRoot} />
+            <StorageSection />
             <section className="sa-settings-group">
               <h2 className="sa-doc-h2">Strict Host Guard</h2>
               <div className="sa-settings-surface">
