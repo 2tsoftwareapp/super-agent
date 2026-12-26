@@ -268,7 +268,20 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             args: vec!["-y".into(), "@zed-industries/codex-acp".into()],
             default_model: Some("gpt-5.4".into()),
             detected: false,
-            mode_args: BTreeMap::new(),
+            mode_args: {
+                let workspace = vec![
+                    "-c".into(), r#"sandbox_mode="workspace-write""#.into(),
+                    "-c".into(), r#"approval_policy="on-request""#.into(),
+                ];
+                BTreeMap::from([
+                    ("ask".into(), workspace.clone()),
+                    ("auto-edit".into(), workspace),
+                    ("full-auto".into(), vec![
+                        "-c".into(), r#"sandbox_mode="danger-full-access""#.into(),
+                        "-c".into(), r#"approval_policy="never""#.into(),
+                    ]),
+                ])
+            },
         },
         AcpAgentEntry {
             id: "agy".into(),
@@ -368,11 +381,11 @@ impl AgentsConfig {
         for def in default_agents() {
             match self.agents.iter_mut().find(|a| a.id == def.id) {
                 None => self.agents.push(def),
-                Some(existing) if def.id == "codex" && existing.command.as_deref() == Some("codex") => {
-                    existing.command = def.command;
-                    existing.args = def.args;
-                }
                 Some(existing) => {
+                    if def.id == "codex" && existing.command.as_deref() == Some("codex") {
+                        existing.command = def.command;
+                        existing.args = def.args;
+                    }
                     if existing.mode_args.is_empty() && !def.mode_args.is_empty() {
                         existing.mode_args = def.mode_args;
                     }
@@ -414,6 +427,34 @@ impl AgentsConfig {
 #[cfg(test)]
 mod mode_args_tests {
     use super::*;
+
+    #[test]
+    fn codex_mode_args_are_appended_and_migrated() {
+        let codex = default_agents().into_iter().find(|a| a.id == "codex").unwrap();
+        for mode in ["ask", "auto-edit"] {
+            assert_eq!(codex.args_for(mode), vec![
+                "-y", "@zed-industries/codex-acp",
+                "-c", r#"sandbox_mode="workspace-write""#,
+                "-c", r#"approval_policy="on-request""#,
+            ]);
+        }
+        assert_eq!(codex.args_for("full-auto"), vec![
+            "-y", "@zed-industries/codex-acp",
+            "-c", r#"sandbox_mode="danger-full-access""#,
+            "-c", r#"approval_policy="never""#,
+        ]);
+
+        for command in ["npx", "codex"] {
+            let mut old = AgentsConfig::default();
+            let saved = old.agents.iter_mut().find(|a| a.id == "codex").unwrap();
+            saved.command = Some(command.into());
+            saved.mode_args.clear();
+            old.migrate_defaults();
+            let migrated = old.agents.iter().find(|a| a.id == "codex").unwrap();
+            assert_eq!(migrated.command, codex.command);
+            assert_eq!(migrated.mode_args, codex.mode_args);
+        }
+    }
 
     #[test]
     fn mode_args_are_appended_and_migrated_into_old_configs() {

@@ -38,6 +38,20 @@ or `cloudflared`. Pairing produces a link `https://<your-host>/approve#t=<token>
 - **Audited**: every decision is in the hash-chained audit log with the decider (`remote:<name>` or
   `user`).
 
+## What each agent enforces
+
+A phone can only answer prompts the agent actually raises. Before a run, the daemon checks
+`allowed_agents` and `max_approval_mode` for every agent. The modes below correspond to
+`ask`, `auto-edit` and `full-auto`, in that order.
+
+| Agent | Enforcement during a run |
+|---|---|
+| Built-in (`builtin`) | The host enforces the approval level and all project rules, including `deny_commands` and `protected_paths`. |
+| Claude Code | The adapter sets the session mode to `default`, `acceptEdits` or `bypassPermissions`. `deny_commands` and `protected_paths` are passed as `disallowedTools` in `session/new`, so they are enforced even in `bypassPermissions` (tested). |
+| Codex | Uses `sandbox_mode` and `approval_policy` flags with session modes `read-only`, `auto` or `full-access`. |
+| agy | **Do not rely on `ask`.** In local tests, `default` ran shell commands without prompting, `--sandbox` imposed no restrictions, and a `permissions.ask` rule in agy's `settings.json` did not make it prompt. A `permissions.deny` rule in that file does block commands, but it is a global user setting, not per project. The other modes are `accept-edits` and `auto`. Full auto also adds `--dangerously-skip-permissions`. |
+| opencode | Only the two pre-run checks apply. It offers no permission modes or flags to enforce the selected level. |
+
 ## Residual risk (be honest about it)
 
 - Anyone holding an approver token can approve whatever is pending in projects that allow it.

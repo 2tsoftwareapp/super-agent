@@ -17,8 +17,8 @@
 //!
 //! Enforcement points: run start (agent allow-list, approval-mode ceiling), every approval request
 //! of the built-in agent and of ACP agents (denied commands, protected paths) and remote approval.
-//! Path and command matching is textual on the request's description, so it is a guard rail, not
-//! a sandbox: an ACP agent running in its own auto mode never asks and cannot be filtered.
+//! Approval checks match request descriptions and only apply when an agent asks. Claude Code also
+//! receives native tool restrictions at session creation, including in automatic modes.
 
 use std::path::{Path, PathBuf};
 
@@ -117,6 +117,28 @@ impl Policy {
         }
     }
 
+    /// Claude Code matches Bash command prefixes and file tool paths, even without an approval request.
+    pub fn claude_disallowed_tools(&self) -> Vec<String> {
+        let mut tools = Vec::new();
+        for command in &self.deny_commands {
+            let command = command.trim();
+            if !command.is_empty() {
+                tools.push(format!("Bash({command}:*)"));
+            }
+        }
+        for path in &self.protected_paths {
+            let path = path.trim().trim_start_matches("./");
+            if path.is_empty() {
+                continue;
+            }
+            let suffix = if path.ends_with('/') { "**" } else { "" };
+            for tool in ["Edit", "Write", "MultiEdit"] {
+                tools.push(format!("{tool}({path}{suffix})"));
+            }
+        }
+        tools
+    }
+
     /// Why a tool request is forbidden, if it is.
     pub fn violation(&self, tool: &str, detail: &str) -> Option<String> {
         let hay = detail.to_ascii_lowercase();
@@ -165,6 +187,28 @@ mod tests {
         assert_eq!(p.clamp_mode(Some("full-auto")), ("auto-edit".into(), true));
         assert_eq!(p.clamp_mode(Some("ask")), ("ask".into(), false));
         assert_eq!(p.clamp_mode(None), ("ask".into(), false));
+    }
+
+    #[test]
+    fn claude_rules_trim_commands_and_expand_protected_directories() {
+        let p = Policy::parse(
+            r#"{"deny_commands":["curl ", "npm publish", " "],
+                "protected_paths":[" ./.github/ ", ".env", ""]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            p.claude_disallowed_tools(),
+            [
+                "Bash(curl:*)",
+                "Bash(npm publish:*)",
+                "Edit(.github/**)",
+                "Write(.github/**)",
+                "MultiEdit(.github/**)",
+                "Edit(.env)",
+                "Write(.env)",
+                "MultiEdit(.env)",
+            ]
+        );
     }
 
     #[test]

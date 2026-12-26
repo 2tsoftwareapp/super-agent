@@ -73,6 +73,8 @@ pub struct ExternalTurn<'a> {
     pub model: Option<&'a str>,
     /// Desired ACP session mode (e.g. `plan` for read-only steps, `build` for implementation).
     pub mode: Option<&'a str>,
+    /// Adapter-specific metadata sent as `_meta` in `session/new`.
+    pub session_meta: Option<Value>,
     pub write_policy: &'a WritePolicy,
     /// MCP servers offered to the agent. HTTP servers are only sent if the agent advertises support.
     pub mcp_servers: &'a [McpServerSpec],
@@ -1180,17 +1182,15 @@ async fn drive_turn<F: FnMut(SessionUpdate) + Send>(
     conn.auth_methods = auth_methods(&init);
 
     let mcp_json = mcp_servers_json(turn.mcp_servers, supports_http_mcp(&init));
+    let mut params = json!({
+        "cwd": turn.project_root.to_string_lossy(),
+        "mcpServers": mcp_json,
+    });
+    if let Some(meta) = &turn.session_meta {
+        params["_meta"] = meta.clone();
+    }
     let session = conn
-        .call(
-            "session/new",
-            json!({
-                "cwd": turn.project_root.to_string_lossy(),
-                "mcpServers": mcp_json,
-            }),
-            ctx,
-            None,
-            Some(NEW_SESSION_TIMEOUT),
-        )
+        .call("session/new", params, ctx, None, Some(NEW_SESSION_TIMEOUT))
         .await?;
     let session_opened = Instant::now();
     let sid = session["sessionId"]

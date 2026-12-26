@@ -303,6 +303,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":5,"result":{{"stopReason":"end_turn","usag
                 project_root: dir.path(),
                 model: Some("b/y"),
                 mode: Some("plan"),
+                session_meta: None,
                 write_policy: &policy,
                 mcp_servers: &[],
             },
@@ -358,6 +359,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
                 project_root: dir.path(),
                 model: None,
                 mode: None,
+                session_meta: None,
                 write_policy: &policy,
                 mcp_servers: &[],
             },
@@ -405,6 +407,7 @@ case "$c" in *session/cancel*) printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":
                 project_root: dir.path(),
                 model: None,
                 mode: None,
+                session_meta: None,
                 write_policy: &policy,
                 mcp_servers: &[],
             },
@@ -431,7 +434,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
         );
         let args = sh_args(&script);
         let err = run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: None, mode: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: None, mode: None, session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -444,7 +447,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
 
         let none: Vec<String> = vec![];
         let err = run_external_turn(
-            ExternalTurn { command: "nonexistent-acp-binary-xyz", args: &none, project_root: dir.path(), model: None, mode: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "nonexistent-acp-binary-xyz", args: &none, project_root: dir.path(), model: None, mode: None, session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -487,13 +490,52 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
     ) -> Result<TurnOutcome, AcpError> {
         let args = sh_args(script);
         run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir, model: None, mode: None, write_policy: policy, mcp_servers: mcp },
+            ExternalTurn { command: "sh", args: &args, project_root: dir, model: None, mode: None, session_meta: None, write_policy: policy, mcp_servers: mcp },
             "go".into(),
             handler,
             |_| {},
             CancellationToken::new(),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn session_new_preserves_standard_params_and_omits_absent_meta() {
+        use serde_json::{json, Value};
+
+        let dir = tempdir().unwrap();
+        let args = sh_args(&format!(
+            r#"{FAKE_HEAD}
+printf '%s\n' "$l" > new.json
+read l; printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
+"#
+        ));
+        let meta = json!({"claudeCode": {"options": {"disallowedTools": ["Bash(curl:*)"]}}});
+        for session_meta in [Some(meta), None] {
+            run_external_turn(
+                ExternalTurn {
+                    command: "sh",
+                    args: &args,
+                    project_root: dir.path(),
+                    model: None,
+                    mode: None,
+                    session_meta: session_meta.clone(),
+                    write_policy: &WritePolicy::Standard,
+                    mcp_servers: &[],
+                },
+                "go".into(),
+                &DenyAll,
+                |_| {},
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+            let request: Value = serde_json::from_slice(&fs::read(dir.path().join("new.json")).unwrap()).unwrap();
+            assert_eq!(request["method"], "session/new");
+            assert_eq!(request["params"]["cwd"], json!(dir.path()));
+            assert_eq!(request["params"]["mcpServers"], json!([]));
+            assert_eq!(request["params"].get("_meta"), session_meta.as_ref());
+        }
     }
 
     #[tokio::test]
@@ -509,7 +551,7 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
         let args = sh_args(script);
         let policy = WritePolicy::Standard;
         run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("m2"), mode: Some("plan"), write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("m2"), mode: Some("plan"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -524,7 +566,7 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
 
         // A model the agent doesn't offer is rejected before any prompt is sent.
         let err = run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("nope"), mode: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("nope"), mode: None, session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -549,7 +591,7 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
         let args = sh_args(script);
         let policy = WritePolicy::Standard;
         run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("g2"), mode: Some("plan"), write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("g2"), mode: Some("plan"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -769,7 +811,7 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         // Turn 1 — `plan` mode steers the agent away from writing at all.
         let mut updates = Vec::new();
         let outcome = run_external_turn(
-            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("plan"), write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("plan"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "Read hello.txt with a tool and reply with its exact content only.".into(),
             &DenyAll,
             |u| { eprintln!("update: {u:?}"); updates.push(u) },
@@ -784,7 +826,7 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
 
         // Turn 2 — `build` mode really writes; the Strict Host Guard must revert it under ReadOnly.
         let outcome = run_external_turn(
-            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("build"), write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("build"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
             "Overwrite hello.txt so it contains only the word CHANGED, then reply: done".into(),
             &DenyAll,
             |_| {},
@@ -835,7 +877,7 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         )];
         assert!(probe_external_agent("opencode", &args, dir.path()).await.unwrap().supports_http_mcp, "OpenCode must advertise HTTP MCP");
         let outcome = run_external_turn(
-            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("build"), write_policy: &policy, mcp_servers: &specs },
+            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("build"), session_meta: None, write_policy: &policy, mcp_servers: &specs },
             "Call the MCP tool `secret_word` of the `super-agent` server (exposed as tools[\"super-agent\"].secret_word; use your search tool to find it if needed). Reply with only the word it returns.".into(),
             &AllowAll,
             |u| eprintln!("update: {u:?}"),

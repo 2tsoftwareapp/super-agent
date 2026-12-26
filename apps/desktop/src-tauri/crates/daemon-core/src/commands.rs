@@ -130,6 +130,16 @@ pub(crate) fn native_permission_mode(agent_id: &str, mode: executor::ApprovalMod
     })
 }
 
+fn session_meta(agent_id: &str, policy: &crate::policy::Policy) -> Option<serde_json::Value> {
+    if agent_id != "claude-code" {
+        return None;
+    }
+    let tools = policy.claude_disallowed_tools();
+    (!tools.is_empty()).then(|| serde_json::json!({
+        "claudeCode": { "options": { "disallowedTools": tools } }
+    }))
+}
+
 fn template_root() -> PathBuf {
     if let Ok(p) = std::env::var("SUPER_AGENT_SPECKIT_CONTENT") {
         return p.into();
@@ -1023,6 +1033,7 @@ pub async fn suggest_text(input: SuggestTextInput) -> Result<String, String> {
                         project_root: &project_root,
                         model,
                         mode: Some("plan"),
+                        session_meta: None,
                         write_policy: &write_policy,
                         mcp_servers: &[],
                     },
@@ -1606,6 +1617,7 @@ async fn run_step_inner(
                     project_root: &project_root,
                     model,
                     mode: Some(native_mode.as_str()),
+                    session_meta: session_meta(&agent.id, &policy),
                     write_policy: &write_policy,
                     mcp_servers: &mcp_specs,
                 },
@@ -2840,8 +2852,23 @@ pub fn is_git_repo(project_root: String) -> bool {
 
 #[cfg(test)]
 mod native_mode_tests {
-    use super::native_permission_mode;
+    use super::{native_permission_mode, session_meta};
+    use crate::policy::Policy;
     use executor::ApprovalMode::{Ask, AutoEdit, FullAuto};
+
+    #[test]
+    fn only_claude_with_restrictions_gets_session_options() {
+        let mut policy = Policy::default();
+        assert_eq!(session_meta("claude-code", &policy), None);
+        policy.deny_commands.push("npm publish".into());
+        assert_eq!(session_meta("opencode", &policy), None);
+        assert_eq!(
+            session_meta("claude-code", &policy),
+            Some(serde_json::json!({
+                "claudeCode": { "options": { "disallowedTools": ["Bash(npm publish:*)"] } }
+            }))
+        );
+    }
 
     #[test]
     fn maps_known_agents_and_leaves_others_alone() {

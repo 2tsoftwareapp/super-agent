@@ -30,8 +30,8 @@ interface VerifyReport {
 
 const MODE_OPTIONS = [
   { value: "", label: "No limit", sub: "Runs may use any approval mode" },
-  { value: "ask", label: "Ask first", sub: "Every run asks before risky actions" },
-  { value: "auto-edit", label: "Auto-edit", sub: "At most: edits go through, commands ask" },
+  { value: "ask", label: "Ask first", sub: "Only Ask first can be selected" },
+  { value: "auto-edit", label: "Auto-edit", sub: "Allows Ask first and Auto-edit" },
   { value: "full-auto", label: "Full auto", sub: "Highest allowed" },
 ];
 
@@ -157,10 +157,9 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
           ) : (
             <>
               <p className="sa-setting-desc">
-                Guard rails for runs in this project, stored in <code>.super-agent/policy.json</code>
-                {policy.exists ? "" : " (not created yet; nothing is restricted)"}. The mode cap and agent list apply to every agent: the chosen approval level is handed to the agent as its own
-                native permission mode. Blocked commands and protected paths are text checks on the built-in agent's tools
-                only; external agents run their own tools. An invalid file blocks runs rather than allowing them.
+                Project rules are stored in <code>.super-agent/policy.json</code>
+                {policy.exists ? "" : " (not created yet)"}. An invalid file blocks runs. The mode cap limits which
+                approval levels you can select. Whether an action prompts for approval depends on the agent.
               </p>
               <div className="sa-setting-row">
                 <div className="sa-setting-meta">
@@ -178,8 +177,8 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
               {(
                 [
                   ["Allowed agents (one id per line; empty = any)", agents, setAgents],
-                  ["Blocked command fragments (built-in agent only)", deny, setDeny],
-                  ["Protected paths (built-in agent only)", paths, setPaths],
+                  ["Blocked command fragments (built-in agent and Claude Code)", deny, setDeny],
+                  ["Protected paths (built-in agent and Claude Code)", paths, setPaths],
                 ] as const
               ).map(([label, value, set]) => (
                 <label key={label} className="sa-setting-meta">
@@ -208,6 +207,26 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
               </button>
             </>
           )}
+        </div>
+      </section>
+
+      <section className="sa-settings-group">
+        <h2 className="sa-doc-h2">What is enforced per agent</h2>
+        <div className="sa-settings-surface" role="list">
+          {[
+            ["Built-in", "Super Agent enforces all project rules, including blocked commands and protected paths."],
+            ["Claude Code", "The adapter sets default, acceptEdits or bypassPermissions. Blocked commands and protected paths are enforced through disallowedTools, even in full auto."],
+            ["Codex", "Uses sandbox_mode and approval_policy flags with read-only, auto or full-access session modes."],
+            ["agy", "Ask first is unreliable. In local tests, default ran shell commands without prompting; --sandbox and an ask rule in agy's settings had no effect (a deny rule in settings.json does block, but it is global). Auto-edit uses accept-edits. Full auto uses auto with --dangerously-skip-permissions."],
+            ["opencode", "Only the mode cap and allowed agents list apply. No permission mode or flag enforces the selected level."],
+          ].map(([agent, detail]) => (
+            <div key={agent} className="sa-setting-row" role="listitem">
+              <div className="sa-setting-meta">
+                <span className="sa-setting-name">{agent}</span>
+                <span className="sa-setting-desc">{detail}</span>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
