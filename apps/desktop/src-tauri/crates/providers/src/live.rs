@@ -1,7 +1,9 @@
 //! Live provider implementations over the shared HTTP/SSE layer.
 
 use crate::vendor::VendorConfig;
-use crate::{anthropic, http, openai_compat, CompletionRequest, EventStream, Provider, ProviderError};
+use crate::{
+    anthropic, http, openai_compat, CompletionRequest, EventStream, Provider, ProviderError,
+};
 use async_trait::async_trait;
 
 pub struct AnthropicProvider {

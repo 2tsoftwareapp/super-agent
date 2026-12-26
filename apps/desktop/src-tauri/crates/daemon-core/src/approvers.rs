@@ -54,12 +54,19 @@ pub struct ApproverStore {
 }
 
 fn hash_token(token: &str) -> String {
-    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Constant-time equality for equal-length hex digests.
 pub fn ct_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 impl ApproverStore {
@@ -68,7 +75,10 @@ impl ApproverStore {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        Self { path, items: Mutex::new(items) }
+        Self {
+            path,
+            items: Mutex::new(items),
+        }
     }
 
     fn persist(&self, items: &[Approver]) {
@@ -108,19 +118,29 @@ impl ApproverStore {
             last_used_ms: None,
         };
         let view = ApproverView::from(&approver);
-        let mut items = self.items.lock().map_err(|_| "approver store poisoned".to_string())?;
+        let mut items = self
+            .items
+            .lock()
+            .map_err(|_| "approver store poisoned".to_string())?;
         items.push(approver);
         self.persist(&items);
         Ok((view, token))
     }
 
     pub fn list(&self) -> Vec<ApproverView> {
-        self.items.lock().map(|g| g.iter().map(ApproverView::from).collect()).unwrap_or_default()
+        self.items
+            .lock()
+            .map(|g| g.iter().map(ApproverView::from).collect())
+            .unwrap_or_default()
     }
 
     pub fn revoke(&self, id: &str) -> bool {
-        let Ok(mut items) = self.items.lock() else { return false };
-        let Some(a) = items.iter_mut().find(|a| a.id == id && !a.revoked) else { return false };
+        let Ok(mut items) = self.items.lock() else {
+            return false;
+        };
+        let Some(a) = items.iter_mut().find(|a| a.id == id && !a.revoked) else {
+            return false;
+        };
         a.revoked = true;
         self.persist(&items);
         true
@@ -133,7 +153,9 @@ impl ApproverStore {
         }
         let h = hash_token(token);
         let mut items = self.items.lock().ok()?;
-        let a = items.iter_mut().find(|a| !a.revoked && ct_eq(&a.token_hash, &h))?;
+        let a = items
+            .iter_mut()
+            .find(|a| !a.revoked && ct_eq(&a.token_hash, &h))?;
         a.last_used_ms = Some(now_ms());
         let view = ApproverView::from(&*a);
         self.persist(&items);
@@ -156,7 +178,10 @@ mod tests {
         assert!(store.authenticate("sa_appr_wrong").is_none());
         assert!(store.authenticate("not-a-token").is_none());
         let on_disk = std::fs::read_to_string(&file).unwrap();
-        assert!(!on_disk.contains(&token), "plaintext token must never be stored");
+        assert!(
+            !on_disk.contains(&token),
+            "plaintext token must never be stored"
+        );
         // Survives reopen; revocation is immediate and permanent.
         let reopened = ApproverStore::open(file);
         assert!(reopened.authenticate(&token).is_some());

@@ -224,7 +224,10 @@ async fn handle_http_connection(
         }
         "tools/call" => {
             let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             match handler.call_tool(tool_name, args).await {
                 Ok(val) => json!({
                     "jsonrpc": "2.0",

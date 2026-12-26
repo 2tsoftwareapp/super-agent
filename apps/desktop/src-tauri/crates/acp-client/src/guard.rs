@@ -71,12 +71,7 @@ impl BaselineSnapshot {
         let mut after = BTreeMap::new();
         walk_project_files(&self.root, &self.root, &mut after)?;
 
-        let all_paths: BTreeSet<String> = self
-            .files
-            .keys()
-            .chain(after.keys())
-            .cloned()
-            .collect();
+        let all_paths: BTreeSet<String> = self.files.keys().chain(after.keys()).cloned().collect();
 
         let mut violations = Vec::new();
         for rel in &all_paths {
@@ -85,8 +80,8 @@ impl BaselineSnapshot {
 
             let changed = match (before_state, after_state) {
                 (Some(b), Some(a)) => b.sha256 != a.sha256,
-                (None, Some(_)) => true,  // created during turn
-                (Some(_), None) => true,  // deleted during turn
+                (None, Some(_)) => true, // created during turn
+                (Some(_), None) => true, // deleted during turn
                 (None, None) => false,
             };
 
@@ -105,7 +100,9 @@ impl BaselineSnapshot {
                     // File did not exist before the turn -> delete it.
                     std::fs::remove_file(&abs).is_ok()
                 }
-                Some(FileState { bytes: Some(orig), .. }) => {
+                Some(FileState {
+                    bytes: Some(orig), ..
+                }) => {
                     if let Some(parent) = abs.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }

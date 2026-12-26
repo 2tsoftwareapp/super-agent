@@ -102,7 +102,9 @@ impl PartialOrd for NotNan {
 
 impl Ord for NotNan {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.0.partial_cmp(&other.0).unwrap_or(std::cmp::Ordering::Equal)
+        self.0
+            .partial_cmp(&other.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
     }
 }
 
@@ -136,9 +138,7 @@ impl Ord for HeapHit {
 impl ProjectIndex {
     pub fn open_or_create(data_dir: &Path, project_root: &Path) -> Result<Self, SearchError> {
         if !project_root.exists() {
-            return Err(SearchError::MissingRoot(
-                project_root.display().to_string(),
-            ));
+            return Err(SearchError::MissingRoot(project_root.display().to_string()));
         }
         let dir = index_dir(data_dir, project_root);
         fs::create_dir_all(&dir)?;
@@ -367,7 +367,9 @@ impl ProjectIndex {
             }
         }
         // Merge duplicate (path, start_line) that can arise from overlap.
-        hits.dedup_by(|a, b| a.path == b.path && a.start_line.abs_diff(b.start_line) < CHUNK_OVERLAP as u32);
+        hits.dedup_by(|a, b| {
+            a.path == b.path && a.start_line.abs_diff(b.start_line) < CHUNK_OVERLAP as u32
+        });
         Ok(hits)
     }
     /// Chunks whose content hash has no embedding for `model` yet. Chunk text
@@ -396,7 +398,9 @@ impl ProjectIndex {
         let mut pending = Vec::new();
         for (path, start_line, content_hash) in rows {
             let full = self.root.join(&path);
-            let Ok(text) = fs::read_to_string(&full) else { continue };
+            let Ok(text) = fs::read_to_string(&full) else {
+                continue;
+            };
             let lines: Vec<&str> = text.lines().collect();
             let lo = start_line.saturating_sub(1) as usize;
             if lo >= lines.len() {
@@ -424,7 +428,9 @@ impl ProjectIndex {
         embeddings: &[(String, Vec<f32>)],
     ) -> Result<(), SearchError> {
         if embeddings.iter().any(|(_, vector)| vector.is_empty()) {
-            return Err(SearchError::InvalidInput("embedding vectors must not be empty".into()));
+            return Err(SearchError::InvalidInput(
+                "embedding vectors must not be empty".into(),
+            ));
         }
         let tx = self.db.transaction()?;
         for (hash, vector) in embeddings {
@@ -489,9 +495,15 @@ impl ProjectIndex {
             }
         }
         let mut hits: Vec<Hit> = heap.into_iter().map(|h| h.hit).collect();
-        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         self.fill_snippets(&mut hits);
-        hits.dedup_by(|a, b| a.path == b.path && a.start_line.abs_diff(b.start_line) < CHUNK_OVERLAP as u32);
+        hits.dedup_by(|a, b| {
+            a.path == b.path && a.start_line.abs_diff(b.start_line) < CHUNK_OVERLAP as u32
+        });
         Ok(hits)
     }
 
@@ -545,7 +557,11 @@ pub fn reciprocal_rank_fusion(lexical: &[Hit], vector: &[Hit], limit: usize) -> 
             });
     }
     let mut out = merged.into_values().collect::<Vec<_>>();
-    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    out.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     out.truncate(limit);
     out.into_iter()
         .map(|mut acc| {
@@ -556,7 +572,10 @@ pub fn reciprocal_rank_fusion(lexical: &[Hit], vector: &[Hit], limit: usize) -> 
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn encode_vector(vector: &[f32]) -> Vec<u8> {

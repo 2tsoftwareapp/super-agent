@@ -45,7 +45,10 @@ impl Client {
         let info = DaemonInfo::read(&paths.daemon_json_path())
             .ok_or("the daemon is not running (start it with `super-agentd serve` or open the desktop app)")?;
         Ok(Self {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(120)).build().map_err(|e| e.to_string())?,
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(120))
+                .build()
+                .map_err(|e| e.to_string())?,
             base: info.base_url(),
             token: info.token,
         })
@@ -88,11 +91,17 @@ impl Client {
 
     async fn unwrap(resp: reqwest::Response) -> Result<Value, String> {
         let status = resp.status();
-        let body: Value = resp.json().await.map_err(|e| format!("bad response ({status}): {e}"))?;
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("bad response ({status}): {e}"))?;
         if body["ok"].as_bool() == Some(true) {
             Ok(body["data"].clone())
         } else {
-            Err(body["error"].as_str().map(String::from).unwrap_or_else(|| format!("request failed ({status})")))
+            Err(body["error"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| format!("request failed ({status})")))
         }
     }
 }
@@ -119,8 +128,12 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
 }
 
 fn project_dir(args: &mut Vec<String>) -> Result<String, String> {
-    let dir = take_opt(args, "--project").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    dir.canonicalize().map(|p| p.to_string_lossy().to_string()).map_err(|e| format!("{}: {e}", dir.display()))
+    let dir = take_opt(args, "--project")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    dir.canonicalize()
+        .map(|p| p.to_string_lossy().to_string())
+        .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 fn print_json(v: &Value) {
@@ -175,7 +188,13 @@ async fn dispatch(cmd: &str, mut args: Vec<String>) -> Result<i32, String> {
             }
             let mut root = project.clone();
             if isolate {
-                let slug = format!("cli-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+                let slug = format!(
+                    "cli-{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0)
+                );
                 let path = client
                     .call("create_pr_worktree", json!({ "projectRoot": project, "slug": slug, "branchName": format!("agent/{slug}"), "baseRef": null }))
                     .await?;
@@ -192,49 +211,87 @@ async fn dispatch(cmd: &str, mut args: Vec<String>) -> Result<i32, String> {
                     }}),
                 )
                 .await?;
-            let run_id = started["run_id"].as_str().ok_or("daemon returned no run id")?.to_string();
+            let run_id = started["run_id"]
+                .as_str()
+                .ok_or("daemon returned no run id")?
+                .to_string();
             stream_run(&client, &run_id).await
         }
         "runs" => {
             let project = project_dir(&mut args)?;
-            let runs = client.get(&format!("/api/runs?project_root={}", urlencode(&project))).await?;
+            let runs = client
+                .get(&format!("/api/runs?project_root={}", urlencode(&project)))
+                .await?;
             for r in runs.as_array().cloned().unwrap_or_default() {
                 println!(
                     "{}  {:<16} {:<12} {}",
                     r["run_id"].as_str().unwrap_or(""),
                     r["status"].as_str().unwrap_or(""),
                     r["author"]["name"].as_str().unwrap_or("builtin"),
-                    r["user_input"].as_str().unwrap_or("").lines().next().unwrap_or("")
+                    r["user_input"]
+                        .as_str()
+                        .unwrap_or("")
+                        .lines()
+                        .next()
+                        .unwrap_or("")
                 );
             }
             Ok(0)
         }
         "approvals" => {
-            for p in client.get("/api/approvals").await?.as_array().cloned().unwrap_or_default() {
-                println!("{}  {}  {}: {}", p["approval_id"].as_str().unwrap_or(""), p["agent"].as_str().unwrap_or(""), p["tool"].as_str().unwrap_or(""), p["detail"].as_str().unwrap_or(""));
+            for p in client
+                .get("/api/approvals")
+                .await?
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+            {
+                println!(
+                    "{}  {}  {}: {}",
+                    p["approval_id"].as_str().unwrap_or(""),
+                    p["agent"].as_str().unwrap_or(""),
+                    p["tool"].as_str().unwrap_or(""),
+                    p["detail"].as_str().unwrap_or("")
+                );
             }
             Ok(0)
         }
         "approve" | "deny" => {
             let id = args.first().ok_or("usage: super-agent approve|deny ID")?;
-            client.post(&format!("/api/approvals/{id}"), json!({ "approved": cmd == "approve" })).await?;
+            client
+                .post(
+                    &format!("/api/approvals/{id}"),
+                    json!({ "approved": cmd == "approve" }),
+                )
+                .await?;
             println!("{cmd}d {id}");
             Ok(0)
         }
         "audit" => {
-            let sub = if args.is_empty() { String::new() } else { args.remove(0) };
+            let sub = if args.is_empty() {
+                String::new()
+            } else {
+                args.remove(0)
+            };
             match sub.as_str() {
                 "export" => {
                     let format = take_opt(&mut args, "--format").unwrap_or_else(|| "json".into());
                     let out = take_opt(&mut args, "--out");
                     let mut filter = json!({});
                     if let Some(s) = take_opt(&mut args, "--since-ms") {
-                        filter["since_ms"] = json!(s.parse::<u64>().map_err(|_| "usage: --since-ms takes a number")?);
+                        filter["since_ms"] = json!(s
+                            .parse::<u64>()
+                            .map_err(|_| "usage: --since-ms takes a number")?);
                     }
                     if args.iter().any(|a| a == "--project") {
                         filter["project_root"] = json!(project_dir(&mut args)?);
                     }
-                    let text = client.call("export_audit_log", json!({ "format": format, "filter": filter })).await?;
+                    let text = client
+                        .call(
+                            "export_audit_log",
+                            json!({ "format": format, "filter": filter }),
+                        )
+                        .await?;
                     let text = text.as_str().unwrap_or_default();
                     match out {
                         Some(path) => {
@@ -250,30 +307,52 @@ async fn dispatch(cmd: &str, mut args: Vec<String>) -> Result<i32, String> {
                 "verify" => {
                     let r = client.call("verify_audit_log", json!({})).await?;
                     print_json(&r);
-                    Ok(if r["ok"].as_bool() == Some(true) { 0 } else { 1 })
+                    Ok(if r["ok"].as_bool() == Some(true) {
+                        0
+                    } else {
+                        1
+                    })
                 }
                 _ => Err("usage: super-agent audit export|verify".into()),
             }
         }
         "policy" => {
-            let sub = if args.is_empty() { String::new() } else { args.remove(0) };
+            let sub = if args.is_empty() {
+                String::new()
+            } else {
+                args.remove(0)
+            };
             let project = project_dir(&mut args)?;
             match sub.as_str() {
                 "show" => {
-                    print_json(&client.call("get_policy", json!({ "projectRoot": project })).await?);
+                    print_json(
+                        &client
+                            .call("get_policy", json!({ "projectRoot": project }))
+                            .await?,
+                    );
                     Ok(0)
                 }
                 "init" => {
-                    let cur = client.call("get_policy", json!({ "projectRoot": project })).await?;
+                    let cur = client
+                        .call("get_policy", json!({ "projectRoot": project }))
+                        .await?;
                     if cur["exists"].as_bool() == Some(true) {
-                        return Err(format!("{} already exists", cur["path"].as_str().unwrap_or("policy.json")));
+                        return Err(format!(
+                            "{} already exists",
+                            cur["path"].as_str().unwrap_or("policy.json")
+                        ));
                     }
                     let template = json!({
                         "max_approval_mode": "auto-edit", "allowed_agents": [],
                         "deny_commands": ["npm publish", "git push --force"],
                         "protected_paths": [".github/", ".env"], "allow_remote_approval": true
                     });
-                    let path = client.call("save_policy", json!({ "projectRoot": project, "policy": template })).await?;
+                    let path = client
+                        .call(
+                            "save_policy",
+                            json!({ "projectRoot": project, "policy": template }),
+                        )
+                        .await?;
                     println!("wrote {}", path.as_str().unwrap_or(""));
                     Ok(0)
                 }
@@ -281,30 +360,58 @@ async fn dispatch(cmd: &str, mut args: Vec<String>) -> Result<i32, String> {
             }
         }
         "automations" => {
-            let sub = if args.is_empty() { String::new() } else { args.remove(0) };
+            let sub = if args.is_empty() {
+                String::new()
+            } else {
+                args.remove(0)
+            };
             match sub.as_str() {
                 "list" => {
-                    for a in client.call("list_automations", json!({})).await?.as_array().cloned().unwrap_or_default() {
-                        println!("{}  {:<24} {}", a["id"].as_str().unwrap_or(""), a["name"].as_str().unwrap_or(""), a["schedule"]);
+                    for a in client
+                        .call("list_automations", json!({}))
+                        .await?
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                    {
+                        println!(
+                            "{}  {:<24} {}",
+                            a["id"].as_str().unwrap_or(""),
+                            a["name"].as_str().unwrap_or(""),
+                            a["schedule"]
+                        );
                     }
                     Ok(0)
                 }
                 "run" => {
-                    let id = args.first().ok_or("usage: super-agent automations run ID")?;
-                    let r = client.call("run_automation_now", json!({ "id": id })).await?;
+                    let id = args
+                        .first()
+                        .ok_or("usage: super-agent automations run ID")?;
+                    let r = client
+                        .call("run_automation_now", json!({ "id": id }))
+                        .await?;
                     stream_run(&client, r["run_id"].as_str().unwrap_or("")).await
                 }
                 _ => Err("usage: super-agent automations list|run ID".into()),
             }
         }
         "approver" => {
-            let sub = if args.is_empty() { String::new() } else { args.remove(0) };
+            let sub = if args.is_empty() {
+                String::new()
+            } else {
+                args.remove(0)
+            };
             match sub.as_str() {
                 "add" => {
                     let name = args.join(" ");
-                    let r = client.call("create_approver", json!({ "name": name })).await?;
+                    let r = client
+                        .call("create_approver", json!({ "name": name }))
+                        .await?;
                     let token = r["token"].as_str().unwrap_or("");
-                    println!("Approver `{}` created. The token is shown once:\n\n  {token}\n", name.trim());
+                    println!(
+                        "Approver `{}` created. The token is shown once:\n\n  {token}\n",
+                        name.trim()
+                    );
                     println!("Open on the device (through a TLS tunnel you control, see design/remote-approval.md):");
                     println!("  <daemon-url>/approve#t={token}");
                     Ok(0)
@@ -314,21 +421,38 @@ async fn dispatch(cmd: &str, mut args: Vec<String>) -> Result<i32, String> {
                     Ok(0)
                 }
                 "revoke" => {
-                    let id = args.first().ok_or("usage: super-agent approver revoke ID")?;
+                    let id = args
+                        .first()
+                        .ok_or("usage: super-agent approver revoke ID")?;
                     let done = client.call("revoke_approver", json!({ "id": id })).await?;
-                    println!("{}", if done == json!(true) { "revoked" } else { "no such active approver" });
+                    println!(
+                        "{}",
+                        if done == json!(true) {
+                            "revoked"
+                        } else {
+                            "no such active approver"
+                        }
+                    );
                     Ok(0)
                 }
                 _ => Err("usage: super-agent approver add NAME|list|revoke ID".into()),
             }
         }
-        other => Err(format!("usage: unknown command `{other}` (try `super-agent help`)")),
+        other => Err(format!(
+            "usage: unknown command `{other}` (try `super-agent help`)"
+        )),
     }
 }
 
 fn urlencode(s: &str) -> String {
     s.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect()
 }
 
@@ -357,17 +481,27 @@ async fn stream_run(client: &Client, run_id: &str) -> Result<i32, String> {
                 }
             }
         }
-        for p in snap["pending_approvals"].as_array().cloned().unwrap_or_default() {
+        for p in snap["pending_approvals"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+        {
             let id = p["approval_id"].as_str().unwrap_or("").to_string();
             if !asked.insert(id.clone()) {
                 continue;
             }
-            eprintln!("\n[approval] {}: {}", p["tool"].as_str().unwrap_or(""), p["detail"].as_str().unwrap_or(""));
+            eprintln!(
+                "\n[approval] {}: {}",
+                p["tool"].as_str().unwrap_or(""),
+                p["detail"].as_str().unwrap_or("")
+            );
             eprint!("Allow? [y/N] ");
             let mut line = String::new();
             let _ = std::io::stdin().lock().read_line(&mut line);
             let yes = line.trim().eq_ignore_ascii_case("y");
-            client.post(&format!("/api/approvals/{id}"), json!({ "approved": yes })).await?;
+            client
+                .post(&format!("/api/approvals/{id}"), json!({ "approved": yes }))
+                .await?;
         }
         match snap["status"].as_str() {
             Some("done") => {
@@ -382,4 +516,3 @@ async fn stream_run(client: &Client, run_id: &str) -> Result<i32, String> {
         }
     }
 }
-

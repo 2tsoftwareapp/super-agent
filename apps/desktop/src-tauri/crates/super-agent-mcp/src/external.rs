@@ -8,16 +8,12 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum McpToolPolicy {
+    #[default]
     ReadAutoWriteAsk,
     AlwaysAsk,
     ReadOnly,
-}
-
-impl Default for McpToolPolicy {
-    fn default() -> Self {
-        Self::ReadAutoWriteAsk
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,8 +120,8 @@ where
 pub fn is_write_tool(tool_name: &str) -> bool {
     let lower = tool_name.to_lowercase();
     const WRITE_PREFIXES: [&str; 12] = [
-        "create_", "update_", "delete_", "write_", "edit_", "post_", "submit_", "push_",
-        "merge_", "close_", "comment_", "mutate_",
+        "create_", "update_", "delete_", "write_", "edit_", "post_", "submit_", "push_", "merge_",
+        "close_", "comment_", "mutate_",
     ];
     WRITE_PREFIXES.iter().any(|p| lower.starts_with(p))
 }

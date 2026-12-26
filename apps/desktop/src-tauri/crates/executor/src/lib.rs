@@ -50,9 +50,7 @@ pub fn resolve_scoped(root: &Path, rel: &str) -> Result<PathBuf, ExecutorError> 
     }
     // Symlink check: canonicalize the longest existing prefix.
     if let Ok(canon) = joined.canonicalize() {
-        let canon_root = root
-            .canonicalize()
-            .map_err(ExecutorError::Io)?;
+        let canon_root = root.canonicalize().map_err(ExecutorError::Io)?;
         if !canon.starts_with(&canon_root) {
             return Err(ExecutorError::PathEscape(joined));
         }
@@ -80,7 +78,11 @@ pub fn resolve_scoped(root: &Path, rel: &str) -> Result<PathBuf, ExecutorError> 
 }
 
 /// Shell command policy check. Denylist wins over everything.
-pub fn check_command(cmd: &str, denylist: &[String], allowlist: &[String]) -> Result<(), ExecutorError> {
+pub fn check_command(
+    cmd: &str,
+    denylist: &[String],
+    allowlist: &[String],
+) -> Result<(), ExecutorError> {
     let normalized = cmd.trim().to_lowercase();
     for deny in denylist {
         if !deny.is_empty() && normalized.contains(&deny.to_lowercase()) {
@@ -168,18 +170,39 @@ mod tests {
 
     #[test]
     fn protected_paths_always_need_approval() {
-        for p in [".git/hooks/pre-commit", "package.json", "web/package.json", ".env.local",
-                  ".vscode/tasks.json", ".cargo/config.toml", "Makefile", "scripts/run.sh",
-                  ".speckit-desktop/audit.jsonl", ".aix/static/policy.toml", "./.GIT/config"] {
+        for p in [
+            ".git/hooks/pre-commit",
+            "package.json",
+            "web/package.json",
+            ".env.local",
+            ".vscode/tasks.json",
+            ".cargo/config.toml",
+            "Makefile",
+            "scripts/run.sh",
+            ".speckit-desktop/audit.jsonl",
+            ".aix/static/policy.toml",
+            "./.GIT/config",
+        ] {
             assert!(is_protected_path(p), "{p} should be protected");
-            assert!(tool_call_requires_approval(
-                Path::new("."), "write_file", &serde_json::json!({"path": p}), ApprovalMode::FullAuto), "{p}");
+            assert!(
+                tool_call_requires_approval(
+                    Path::new("."),
+                    "write_file",
+                    &serde_json::json!({"path": p}),
+                    ApprovalMode::FullAuto
+                ),
+                "{p}"
+            );
         }
         for p in ["src/main.rs", "README.md", "docs/git-notes.md", ""] {
             assert!(!is_protected_path(p), "{p} should not be protected");
         }
         assert!(!tool_call_requires_approval(
-            Path::new("."), "write_file", &serde_json::json!({"path": "src/a.rs"}), ApprovalMode::AutoEdit));
+            Path::new("."),
+            "write_file",
+            &serde_json::json!({"path": "src/a.rs"}),
+            ApprovalMode::AutoEdit
+        ));
     }
 
     #[cfg(unix)]
@@ -189,9 +212,19 @@ mod tests {
         std::fs::create_dir_all(tmp.path().join(".git/hooks")).unwrap();
         std::os::unix::fs::symlink(".git/hooks/pre-commit", tmp.path().join("notes.md")).unwrap();
         let input = serde_json::json!({"path": "notes.md"});
-        assert!(tool_call_requires_approval(tmp.path(), "write_file", &input, ApprovalMode::FullAuto));
+        assert!(tool_call_requires_approval(
+            tmp.path(),
+            "write_file",
+            &input,
+            ApprovalMode::FullAuto
+        ));
         let plain = serde_json::json!({"path": "src/new.rs"});
-        assert!(!tool_call_requires_approval(tmp.path(), "write_file", &plain, ApprovalMode::FullAuto));
+        assert!(!tool_call_requires_approval(
+            tmp.path(),
+            "write_file",
+            &plain,
+            ApprovalMode::FullAuto
+        ));
     }
 
     #[cfg(unix)]
@@ -199,9 +232,14 @@ mod tests {
     async fn run_shell_does_not_leak_api_keys() {
         std::env::set_var("AIXTEST_API_KEY", "sekret-value");
         let tmp = tempfile::tempdir().unwrap();
-        let out = execute_tool(tmp.path(), "run_shell", &serde_json::json!({"command": "env"}), &[])
-            .await
-            .unwrap();
+        let out = execute_tool(
+            tmp.path(),
+            "run_shell",
+            &serde_json::json!({"command": "env"}),
+            &[],
+        )
+        .await
+        .unwrap();
         assert!(!out.contains("sekret-value"));
     }
 
@@ -218,9 +256,14 @@ mod tests {
     async fn read_file_large_multibyte_does_not_panic() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.md"), "ệ".repeat(50_000)).unwrap();
-        let out = execute_tool(tmp.path(), "read_file", &serde_json::json!({"path": "a.md"}), &[])
-            .await
-            .unwrap();
+        let out = execute_tool(
+            tmp.path(),
+            "read_file",
+            &serde_json::json!({"path": "a.md"}),
+            &[],
+        )
+        .await
+        .unwrap();
         assert!(out.contains("truncated"));
     }
 
@@ -239,8 +282,15 @@ mod tests {
         .await;
         assert!(res.is_err());
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        let ps = std::process::Command::new("pgrep").args(["-f", &marker]).output().unwrap();
-        assert!(ps.stdout.is_empty(), "orphan processes left: {:?}", String::from_utf8_lossy(&ps.stdout));
+        let ps = std::process::Command::new("pgrep")
+            .args(["-f", &marker])
+            .output()
+            .unwrap();
+        assert!(
+            ps.stdout.is_empty(),
+            "orphan processes left: {:?}",
+            String::from_utf8_lossy(&ps.stdout)
+        );
     }
 
     #[test]
@@ -382,13 +432,32 @@ pub fn read_only_tool_defs() -> Vec<providers::ToolDef> {
 /// scripts, env loaders, the audit log). Writes here are never auto-approved.
 pub fn is_protected_path(rel: &str) -> bool {
     let norm = rel.replace('\\', "/").to_lowercase();
-    let parts: Vec<&str> = norm.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
-    let Some(file) = parts.last() else { return false };
-    const DIRS: [&str; 6] = [".git", ".aix", ".speckit-desktop", ".vscode", ".cargo", ".husky"];
+    let parts: Vec<&str> = norm
+        .split('/')
+        .filter(|c| !c.is_empty() && *c != ".")
+        .collect();
+    let Some(file) = parts.last() else {
+        return false;
+    };
+    const DIRS: [&str; 6] = [
+        ".git",
+        ".aix",
+        ".speckit-desktop",
+        ".vscode",
+        ".cargo",
+        ".husky",
+    ];
     const FILES: [&str; 10] = [
-        "package.json", ".envrc", "makefile", "justfile", "build.rs",
-        ".gitmodules", ".npmrc", ".pre-commit-config.yaml",
-        "dockerfile", "docker-compose.yml",
+        "package.json",
+        ".envrc",
+        "makefile",
+        "justfile",
+        "build.rs",
+        ".gitmodules",
+        ".npmrc",
+        ".pre-commit-config.yaml",
+        "dockerfile",
+        "docker-compose.yml",
     ];
     parts.iter().any(|c| DIRS.contains(c))
         || FILES.contains(file)
@@ -398,7 +467,12 @@ pub fn is_protected_path(rel: &str) -> bool {
 
 /// Per-call approval decision: like [`tool_requires_approval`], but mutations of
 /// protected paths always require approval, even in auto-edit / full-auto.
-pub fn tool_call_requires_approval(root: &Path, name: &str, input: &Value, mode: ApprovalMode) -> bool {
+pub fn tool_call_requires_approval(
+    root: &Path,
+    name: &str,
+    input: &Value,
+    mode: ApprovalMode,
+) -> bool {
     if tool_requires_approval(name, mode) {
         return true;
     }
@@ -412,7 +486,9 @@ pub fn tool_call_requires_approval(root: &Path, name: &str, input: &Value, mode:
 /// True when `rel` (relative to `root`) resolves through symlinks to a protected path,
 /// e.g. `notes.md` -> `.git/hooks/pre-commit`. Resolves the longest existing ancestor.
 fn resolves_to_protected(root: &Path, rel: &str) -> bool {
-    let Ok(canon_root) = root.canonicalize() else { return false };
+    let Ok(canon_root) = root.canonicalize() else {
+        return false;
+    };
     let mut existing = root.join(rel);
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     while !existing.exists() {
@@ -422,13 +498,17 @@ fn resolves_to_protected(root: &Path, rel: &str) -> bool {
             existing = base.join(target);
             continue;
         }
-        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else { return false };
+        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
+            return false;
+        };
         tail.push(name);
         if !existing.pop() {
             return false;
         }
     }
-    let Ok(mut resolved) = existing.canonicalize() else { return false };
+    let Ok(mut resolved) = existing.canonicalize() else {
+        return false;
+    };
     for part in tail.into_iter().rev() {
         resolved.push(part);
     }
@@ -464,7 +544,10 @@ pub async fn execute_tool(
             let path = resolve_scoped(root, rel)?;
             let content = std::fs::read_to_string(&path)?;
             Ok(if content.len() > 100_000 {
-                format!("{}…\n[truncated at 100k bytes]", truncate_utf8(&content, 100_000))
+                format!(
+                    "{}…\n[truncated at 100k bytes]",
+                    truncate_utf8(&content, 100_000)
+                )
             } else {
                 content
             })
@@ -481,9 +564,18 @@ pub async fn execute_tool(
         }
         "edit_file" => {
             let rel = input.get("path").and_then(Value::as_str).unwrap_or("");
-            let old_str = input.get("old_string").and_then(Value::as_str).unwrap_or("");
-            let new_str = input.get("new_string").and_then(Value::as_str).unwrap_or("");
-            let replace_all = input.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
+            let old_str = input
+                .get("old_string")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let new_str = input
+                .get("new_string")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let replace_all = input
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if old_str.is_empty() {
                 return Err(ExecutorError::Denied("old_string must not be empty".into()));
             }
@@ -506,7 +598,12 @@ pub async fn execute_tool(
                 content.replacen(old_str, new_str, 1)
             };
             std::fs::write(&path, &updated)?;
-            Ok(format!("edited {} ({} replacement{})", rel, if replace_all { matches } else { 1 }, if matches > 1 { "s" } else { "" }))
+            Ok(format!(
+                "edited {} ({} replacement{})",
+                rel,
+                if replace_all { matches } else { 1 },
+                if matches > 1 { "s" } else { "" }
+            ))
         }
         "search_files" => {
             let rel = input.get("path").and_then(Value::as_str).unwrap_or("");
@@ -517,20 +614,33 @@ pub async fn execute_tool(
             let path = resolve_scoped(root, if rel.is_empty() { "." } else { rel })?;
             let mut out = Vec::new();
             search_recursive(&path, root, query, &mut out)?;
-            Ok(if out.is_empty() { "(no matches)".into() } else { out.join("
-") })
+            Ok(if out.is_empty() {
+                "(no matches)".into()
+            } else {
+                out.join(
+                    "
+",
+                )
+            })
         }
         "list_files" => {
             let rel = input.get("path").and_then(Value::as_str).unwrap_or("");
             let path = resolve_scoped(root, if rel.is_empty() { "." } else { rel })?;
             let mut out = Vec::new();
             list_recursive(&path, root, &mut out, 0)?;
-            Ok(if out.is_empty() { "(empty)".into() } else { out.join("\n") })
+            Ok(if out.is_empty() {
+                "(empty)".into()
+            } else {
+                out.join("\n")
+            })
         }
         "run_shell" => {
             let cmd = input.get("command").and_then(Value::as_str).unwrap_or("");
             check_command(cmd, denylist, &[])?;
-            let timeout = input.get("timeout_secs").and_then(Value::as_u64).unwrap_or(120);
+            let timeout = input
+                .get("timeout_secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(120);
             let mut command = shell_command(cmd);
             command
                 .current_dir(root)
@@ -545,7 +655,9 @@ pub async fn execute_tool(
                 let up = k.to_string_lossy().to_uppercase();
                 if up == "API_KEY"
                     || up.contains("SECRET_ACCESS_KEY")
-                    || ["_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"].iter().any(|suf| up.ends_with(suf))
+                    || ["_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"]
+                        .iter()
+                        .any(|suf| up.ends_with(suf))
                 {
                     command.env_remove(&k);
                 }
@@ -564,7 +676,9 @@ pub async fn execute_tool(
                     if let Some(pid) = pid {
                         kill_process_group(pid);
                     }
-                    return Err(ExecutorError::Denied(format!("timeout after {timeout}s: {cmd}")));
+                    return Err(ExecutorError::Denied(format!(
+                        "timeout after {timeout}s: {cmd}"
+                    )));
                 }
             };
             let stdout = String::from_utf8_lossy(&out.stdout);
@@ -583,7 +697,15 @@ pub async fn execute_tool(
             if text.len() > 50_000 {
                 text = format!("{}…\n[truncated]", truncate_utf8(&text, 50_000));
             }
-            Ok(format!("exit {}: {}", out.status.code().unwrap_or(-1), if text.is_empty() { "(no output)".into() } else { text }))
+            Ok(format!(
+                "exit {}: {}",
+                out.status.code().unwrap_or(-1),
+                if text.is_empty() {
+                    "(no output)".into()
+                } else {
+                    text
+                }
+            ))
         }
         other => Err(ExecutorError::Denied(format!("unknown tool: {other}"))),
     }
@@ -615,7 +737,12 @@ pub fn audit_append(root: &Path, action: &str, detail: &str, approved: bool) {
     }
 }
 
-fn search_recursive(dir: &Path, root: &Path, query: &str, out: &mut Vec<String>) -> Result<(), ExecutorError> {
+fn search_recursive(
+    dir: &Path,
+    root: &Path,
+    query: &str,
+    out: &mut Vec<String>,
+) -> Result<(), ExecutorError> {
     if out.len() >= 100 {
         return Ok(());
     }
@@ -649,7 +776,12 @@ fn search_recursive(dir: &Path, root: &Path, query: &str, out: &mut Vec<String>)
     Ok(())
 }
 
-fn list_recursive(dir: &Path, root: &Path, out: &mut Vec<String>, depth: usize) -> Result<(), ExecutorError> {
+fn list_recursive(
+    dir: &Path,
+    root: &Path,
+    out: &mut Vec<String>,
+    depth: usize,
+) -> Result<(), ExecutorError> {
     if out.len() >= 200 || depth > 8 {
         return Ok(());
     }
@@ -681,9 +813,18 @@ mod tool_tests {
     async fn write_then_read_roundtrip() {
         let tmp = tempfile::tempdir().unwrap();
         let input = serde_json::json!({"path": "src/main.rs", "content": "fn main() {}"});
-        let out = execute_tool(tmp.path(), "write_file", &input, &[]).await.unwrap();
+        let out = execute_tool(tmp.path(), "write_file", &input, &[])
+            .await
+            .unwrap();
         assert!(out.contains("wrote src/main.rs"));
-        let out = execute_tool(tmp.path(), "read_file", &serde_json::json!({"path": "src/main.rs"}), &[]).await.unwrap();
+        let out = execute_tool(
+            tmp.path(),
+            "read_file",
+            &serde_json::json!({"path": "src/main.rs"}),
+            &[],
+        )
+        .await
+        .unwrap();
         assert_eq!(out, "fn main() {}");
     }
 
@@ -691,7 +832,9 @@ mod tool_tests {
     async fn write_escape_rejected() {
         let tmp = tempfile::tempdir().unwrap();
         let input = serde_json::json!({"path": "../evil.rs", "content": "x"});
-        let err = execute_tool(tmp.path(), "write_file", &input, &[]).await.unwrap_err();
+        let err = execute_tool(tmp.path(), "write_file", &input, &[])
+            .await
+            .unwrap_err();
         assert!(matches!(err, ExecutorError::PathEscape(_)));
     }
 
@@ -702,7 +845,13 @@ mod tool_tests {
         let outside = tempfile::tempdir().unwrap();
         let target = outside.path().join("new.txt");
         std::os::unix::fs::symlink(&target, project.path().join("linked-file")).unwrap();
-        let result = execute_tool(project.path(), "write_file", &json!({"path": "linked-file", "content": "canary"}), &[]).await;
+        let result = execute_tool(
+            project.path(),
+            "write_file",
+            &json!({"path": "linked-file", "content": "canary"}),
+            &[],
+        )
+        .await;
         assert!(result.is_err());
         assert!(!target.exists());
     }
@@ -714,13 +863,33 @@ mod tool_tests {
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("private.txt"), "outside-canary").unwrap();
         std::os::unix::fs::symlink(outside.path(), project.path().join("linked-dir")).unwrap();
-        std::os::unix::fs::symlink(outside.path().join("private.txt"), project.path().join("linked-file")).unwrap();
-        let found = execute_tool(project.path(), "search_files", &json!({"path": ".", "query": "outside-canary"}), &[]).await.unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("private.txt"),
+            project.path().join("linked-file"),
+        )
+        .unwrap();
+        let found = execute_tool(
+            project.path(),
+            "search_files",
+            &json!({"path": ".", "query": "outside-canary"}),
+            &[],
+        )
+        .await
+        .unwrap();
         assert_eq!(found, "(no matches)");
-        let listed = execute_tool(project.path(), "list_files", &json!({"path": "."}), &[]).await.unwrap();
+        let listed = execute_tool(project.path(), "list_files", &json!({"path": "."}), &[])
+            .await
+            .unwrap();
         assert!(!listed.contains("private.txt"));
         std::fs::write(project.path().join("local.txt"), "inside-canary").unwrap();
-        let found = execute_tool(project.path(), "search_files", &json!({"path": ".", "query": "inside-canary"}), &[]).await.unwrap();
+        let found = execute_tool(
+            project.path(),
+            "search_files",
+            &json!({"path": ".", "query": "inside-canary"}),
+            &[],
+        )
+        .await
+        .unwrap();
         assert!(found.contains("local.txt"));
     }
 
@@ -729,7 +898,9 @@ mod tool_tests {
         let tmp = tempfile::tempdir().unwrap();
         let deny = default_denylist();
         let input = serde_json::json!({"command": "rm -rf / --no-preserve-root"});
-        let err = execute_tool(tmp.path(), "run_shell", &input, &deny).await.unwrap_err();
+        let err = execute_tool(tmp.path(), "run_shell", &input, &deny)
+            .await
+            .unwrap_err();
         assert!(matches!(err, ExecutorError::Denied(_)));
     }
 
@@ -737,7 +908,9 @@ mod tool_tests {
     async fn shell_runs_in_project_root() {
         let tmp = tempfile::tempdir().unwrap();
         let input = serde_json::json!({"command": "pwd"});
-        let out = execute_tool(tmp.path(), "run_shell", &input, &[]).await.unwrap();
+        let out = execute_tool(tmp.path(), "run_shell", &input, &[])
+            .await
+            .unwrap();
         assert!(out.contains("exit 0"));
     }
 
@@ -748,7 +921,14 @@ mod tool_tests {
         std::fs::write(tmp.path().join("src/a.rs"), "").unwrap();
         std::fs::create_dir_all(tmp.path().join("target")).unwrap();
         std::fs::write(tmp.path().join("target/junk"), "").unwrap();
-        let out = execute_tool(tmp.path(), "list_files", &serde_json::json!({"path": ""}), &[]).await.unwrap();
+        let out = execute_tool(
+            tmp.path(),
+            "list_files",
+            &serde_json::json!({"path": ""}),
+            &[],
+        )
+        .await
+        .unwrap();
         assert!(out.contains("src/a.rs"));
         assert!(!out.contains("target"));
     }
@@ -760,10 +940,16 @@ mod tool_tests {
         // reads are non-destructive — never gated, even in ask mode
         assert!(!tool_requires_approval("read_file", ApprovalMode::Ask));
         assert!(!tool_requires_approval("list_files", ApprovalMode::Ask));
-        assert!(!tool_requires_approval("write_file", ApprovalMode::AutoEdit));
+        assert!(!tool_requires_approval(
+            "write_file",
+            ApprovalMode::AutoEdit
+        ));
         assert!(tool_requires_approval("run_shell", ApprovalMode::AutoEdit));
         assert!(tool_requires_approval("run_shell", ApprovalMode::FullAuto));
-        assert!(!tool_requires_approval("write_file", ApprovalMode::FullAuto));
+        assert!(!tool_requires_approval(
+            "write_file",
+            ApprovalMode::FullAuto
+        ));
         assert!(!tool_requires_approval("edit_file", ApprovalMode::FullAuto));
     }
 }

@@ -31,8 +31,13 @@ impl OpenAiMapper {
             return out;
         };
         if let Some(err) = v.get("error") {
-            let msg = err.get("message").and_then(Value::as_str).unwrap_or("openai error");
-            out.push(StreamEvent::Error { message: msg.into() });
+            let msg = err
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("openai error");
+            out.push(StreamEvent::Error {
+                message: msg.into(),
+            });
             return out;
         }
         if let Some(choice) = v.pointer("/choices/0") {
@@ -64,7 +69,11 @@ impl OpenAiMapper {
                     }
                 }
             }
-            if choice.get("finish_reason").and_then(Value::as_str).is_some() {
+            if choice
+                .get("finish_reason")
+                .and_then(Value::as_str)
+                .is_some()
+            {
                 // flush tool calls at finish
                 for (_, acc) in std::mem::take(&mut self.tool_calls) {
                     let input = serde_json::from_str(&acc.args)
@@ -83,8 +92,14 @@ impl OpenAiMapper {
             if !self.usage_emitted {
                 self.usage_emitted = true;
                 out.push(StreamEvent::Usage {
-                    input_tokens: usage.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0),
-                    output_tokens: usage.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0),
+                    input_tokens: usage
+                        .get("prompt_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    output_tokens: usage
+                        .get("completion_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
                 });
             }
         }
@@ -144,16 +159,20 @@ pub fn build_request_body(req: &crate::CompletionRequest) -> Value {
         "messages": messages,
     });
     if !req.tools.is_empty() {
-        body["tools"] = serde_json::json!(req.tools.iter().map(|t| {
-            serde_json::json!({
-                "type": "function",
-                "function": {
-                    "name": t.name,
-                    "description": t.description,
-                    "parameters": t.input_schema,
-                }
+        body["tools"] = serde_json::json!(req
+            .tools
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.input_schema,
+                    }
+                })
             })
-        }).collect::<Vec<_>>());
+            .collect::<Vec<_>>());
     }
     body
 }
@@ -161,7 +180,9 @@ pub fn build_request_body(req: &crate::CompletionRequest) -> Value {
 pub fn map_http_error(status: u16, body: &str) -> ProviderError {
     match status {
         401 | 403 => ProviderError::Auth(body.to_string()),
-        429 => ProviderError::RateLimited { retry_after_ms: None },
+        429 => ProviderError::RateLimited {
+            retry_after_ms: None,
+        },
         _ => ProviderError::Api {
             status,
             body: body.to_string(),
@@ -183,7 +204,9 @@ mod tests {
     #[test]
     fn text_deltas_mapped() {
         let mut m = OpenAiMapper::default();
-        let out = m.feed(&chunk(r#"{"choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}"#));
+        let out = m.feed(&chunk(
+            r#"{"choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}"#,
+        ));
         assert!(matches!(&out[0], StreamEvent::TextDelta { text } if text == "Hello"));
     }
 
@@ -200,7 +223,9 @@ mod tests {
         m.feed(&chunk(r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"write_file","arguments":""}}]},"finish_reason":null}]}"#));
         m.feed(&chunk(r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":"}}]},"finish_reason":null}]}"#));
         m.feed(&chunk(r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a.md\"}"}}]},"finish_reason":null}]}"#));
-        let out = m.feed(&chunk(r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#));
+        let out = m.feed(&chunk(
+            r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
+        ));
         assert_eq!(out.len(), 1);
         match &out[0] {
             StreamEvent::ToolUse { call } => {
@@ -215,9 +240,19 @@ mod tests {
     #[test]
     fn usage_mapped_once() {
         let mut m = OpenAiMapper::default();
-        let out = m.feed(&chunk(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4}}"#));
-        assert!(out.iter().any(|e| matches!(e, StreamEvent::Usage { input_tokens: 10, output_tokens: 4 })));
-        let out2 = m.feed(&chunk(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4}}"#));
+        let out = m.feed(&chunk(
+            r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4}}"#,
+        ));
+        assert!(out.iter().any(|e| matches!(
+            e,
+            StreamEvent::Usage {
+                input_tokens: 10,
+                output_tokens: 4
+            }
+        )));
+        let out2 = m.feed(&chunk(
+            r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4}}"#,
+        ));
         assert!(out2.is_empty(), "usage must only emit once");
     }
 
@@ -226,7 +261,12 @@ mod tests {
         let req = crate::CompletionRequest {
             model: "gpt-5".into(),
             system: Some("sys".into()),
-            messages: vec![crate::Message { role: crate::Role::User, content: "hi".into() , tool_calls: vec![], tool_results: vec![] }],
+            messages: vec![crate::Message {
+                role: crate::Role::User,
+                content: "hi".into(),
+                tool_calls: vec![],
+                tool_results: vec![],
+            }],
             tools: vec![],
             max_tokens: 100,
         };

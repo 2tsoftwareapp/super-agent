@@ -53,8 +53,14 @@ fn lock_full_pipeline_progression() {
     let state = scan(root);
     assert!(state.features.is_empty());
     assert!(!state.has_constitution);
-    assert!(matches!(evaluate(Step::Constitution, None, false), GateVerdict::Allow));
-    assert!(matches!(evaluate(Step::Implement, None, false), GateVerdict::Block { .. }));
+    assert!(matches!(
+        evaluate(Step::Constitution, None, false),
+        GateVerdict::Allow
+    ));
+    assert!(matches!(
+        evaluate(Step::Implement, None, false),
+        GateVerdict::Block { .. }
+    ));
     // specify without constitution is a soft gate, not a block
     assert!(matches!(
         evaluate(Step::Specify, None, false),
@@ -63,29 +69,55 @@ fn lock_full_pipeline_progression() {
 
     // Constitution written → specify fully open
     std::fs::create_dir_all(root.join(".specify/memory")).unwrap();
-    std::fs::write(root.join(".specify/memory/constitution.md"), "# Principles\n").unwrap();
+    std::fs::write(
+        root.join(".specify/memory/constitution.md"),
+        "# Principles\n",
+    )
+    .unwrap();
     let state = scan(root);
     assert!(state.has_constitution);
-    assert!(matches!(evaluate(Step::Specify, None, true), GateVerdict::Allow));
+    assert!(matches!(
+        evaluate(Step::Specify, None, true),
+        GateVerdict::Allow
+    ));
 
     // Feature created by specify
     let fdir = root.join("specs/001-test-feature");
     write_artifact(&fdir, "spec.md", "# Spec\n\n## Requirements\n");
     let state = scan(root);
-    let f = state.features.iter().find(|f| f.slug == "001-test-feature").unwrap();
+    let f = state
+        .features
+        .iter()
+        .find(|f| f.slug == "001-test-feature")
+        .unwrap();
     assert!(f.artifacts.spec);
     // plan blocked? no — plan only requires spec; tasks requires plan
-    assert!(matches!(evaluate(Step::Plan, Some(f), true), GateVerdict::Allow));
-    assert!(matches!(evaluate(Step::Tasks, Some(f), true), GateVerdict::Block { .. }));
-    assert!(matches!(evaluate(Step::Implement, Some(f), true), GateVerdict::Block { .. }));
+    assert!(matches!(
+        evaluate(Step::Plan, Some(f), true),
+        GateVerdict::Allow
+    ));
+    assert!(matches!(
+        evaluate(Step::Tasks, Some(f), true),
+        GateVerdict::Block { .. }
+    ));
+    assert!(matches!(
+        evaluate(Step::Implement, Some(f), true),
+        GateVerdict::Block { .. }
+    ));
 
     // plan written → tasks open, implement still blocked
     write_artifact(&fdir, "plan.md", "# Plan\n");
     let state = scan(root);
     let f = &state.features[0];
-    assert!(matches!(evaluate(Step::Tasks, Some(f), true), GateVerdict::Allow));
+    assert!(matches!(
+        evaluate(Step::Tasks, Some(f), true),
+        GateVerdict::Allow
+    ));
     let implement_verdict = evaluate(Step::Implement, Some(f), true);
-    assert!(implement_verdict.is_blocked(), "implement must block without tasks");
+    assert!(
+        implement_verdict.is_blocked(),
+        "implement must block without tasks"
+    );
 
     // tasks written but empty of items → still blocked (EmptyTasks)
     write_artifact(&fdir, "tasks.md", "# Tasks\n\nnothing here yet\n");
@@ -94,11 +126,18 @@ fn lock_full_pipeline_progression() {
     assert!(evaluate(Step::Implement, Some(f), true).is_blocked());
 
     // real tasks → implement unblocked (no checklists exist, so no soft gate)
-    write_artifact(&fdir, "tasks.md", "# Tasks\n\n- [ ] T001 first\n- [ ] T002 second\n");
+    write_artifact(
+        &fdir,
+        "tasks.md",
+        "# Tasks\n\n- [ ] T001 first\n- [ ] T002 second\n",
+    );
     let state = scan(root);
     let f = &state.features[0];
     assert_eq!(f.artifacts.task_progress, (2, 0));
-    assert!(matches!(evaluate(Step::Implement, Some(f), true), GateVerdict::Allow));
+    assert!(matches!(
+        evaluate(Step::Implement, Some(f), true),
+        GateVerdict::Allow
+    ));
 
     // converge blocked/soft while tasks incomplete
     assert!(matches!(
@@ -107,11 +146,18 @@ fn lock_full_pipeline_progression() {
     ));
 
     // tasks all done → converge fully open
-    write_artifact(&fdir, "tasks.md", "# Tasks\n\n- [x] T001 first\n- [x] T002 second\n");
+    write_artifact(
+        &fdir,
+        "tasks.md",
+        "# Tasks\n\n- [x] T001 first\n- [x] T002 second\n",
+    );
     let state = scan(root);
     let f = &state.features[0];
     assert_eq!(f.artifacts.task_progress, (2, 2));
-    assert!(matches!(evaluate(Step::Converge, Some(f), true), GateVerdict::Allow));
+    assert!(matches!(
+        evaluate(Step::Converge, Some(f), true),
+        GateVerdict::Allow
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +169,11 @@ fn lock_reviewer_owned_checkboxes_end_to_end() {
     let root = tmp.path();
     let fdir = root.join("specs/001-feat");
     write_artifact(&fdir, "spec.md", "# Spec\n");
-    write_artifact(&fdir, "checklists/requirements.md", "# Checklist\n\n- [ ] requirement one\n- [ ] requirement two\n");
+    write_artifact(
+        &fdir,
+        "checklists/requirements.md",
+        "# Checklist\n\n- [ ] requirement one\n- [ ] requirement two\n",
+    );
 
     // Agent tries to approve items in prose during a checklist-step write — stripped.
     let agent_output = "# Checklist\n\n- [x] requirement one\n- [x] requirement two\n";
@@ -185,7 +235,13 @@ fn lock_prompt_assembly_verbatim() {
 #[test]
 fn lock_analyze_readonly_construction() {
     // any write at all is rejected for analyze — even in-feature paths
-    for rel in ["spec.md", "plan.md", "tasks.md", "checklists/x.md", "anything.md"] {
+    for rel in [
+        "spec.md",
+        "plan.md",
+        "tasks.md",
+        "checklists/x.md",
+        "anything.md",
+    ] {
         let writes = vec![ArtifactWrite {
             rel_path: rel.into(),
             content: "x".into(),
@@ -204,12 +260,27 @@ fn lock_analyze_readonly_construction() {
 // ---------------------------------------------------------------------------
 #[test]
 fn lock_converge_verdict_contract() {
-    assert_eq!(parse_converge_verdict("Converged"), ConvergeVerdict::Converged);
-    assert_eq!(parse_converge_verdict("some output\nConverged\n"), ConvergeVerdict::Converged);
-    assert_eq!(parse_converge_verdict("Remaining: 3"), ConvergeVerdict::Remaining(3));
+    assert_eq!(
+        parse_converge_verdict("Converged"),
+        ConvergeVerdict::Converged
+    );
+    assert_eq!(
+        parse_converge_verdict("some output\nConverged\n"),
+        ConvergeVerdict::Converged
+    );
+    assert_eq!(
+        parse_converge_verdict("Remaining: 3"),
+        ConvergeVerdict::Remaining(3)
+    );
     // vague success language is NOT convergence — loop must continue
-    assert_eq!(parse_converge_verdict("everything looks good!"), ConvergeVerdict::Unknown);
-    assert_eq!(parse_converge_verdict("converged-ish results"), ConvergeVerdict::Unknown);
+    assert_eq!(
+        parse_converge_verdict("everything looks good!"),
+        ConvergeVerdict::Unknown
+    );
+    assert_eq!(
+        parse_converge_verdict("converged-ish results"),
+        ConvergeVerdict::Unknown
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +324,14 @@ async fn lock_implement_loop_executes_scoped_tools() {
     #[async_trait]
     impl ToolExecutor for RealExecutor {
         async fn execute(&self, call: &ToolCall) -> ToolResult {
-            match executor::execute_tool(&self.root, &call.name, &call.input, &executor::default_denylist()).await {
+            match executor::execute_tool(
+                &self.root,
+                &call.name,
+                &call.input,
+                &executor::default_denylist(),
+            )
+            .await
+            {
                 Ok(out) => ToolResult {
                     tool_call_id: call.id.clone(),
                     content: out,
@@ -317,20 +395,44 @@ async fn lock_implement_loop_executes_scoped_tools() {
         max_iterations: 10,
     };
     let ex = RealExecutor { root: root.clone() };
-    let (text, transcript) = run(&provider, &config, "implement".into(), &ex, |_| {}, tokio_util::sync::CancellationToken::new())
-        .await
-        .unwrap();
+    let (text, transcript) = run(
+        &provider,
+        &config,
+        "implement".into(),
+        &ex,
+        |_| {},
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(text, "implementation complete");
     // the legitimate write landed inside the project
-    assert_eq!(std::fs::read_to_string(root.join("src/main.rs")).unwrap(), "fn main() {}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/main.rs")).unwrap(),
+        "fn main() {}"
+    );
     // the escape never happened — and the model was told via tool_result error
     assert!(!root.parent().unwrap().join("escape.rs").exists());
-    let results_msg = transcript.iter().find(|m| !m.tool_results.is_empty()).unwrap();
-    let escape_result = results_msg.tool_results.iter().find(|r| r.tool_call_id == "t2").unwrap();
-    assert!(escape_result.is_error, "escape must report error to the model");
+    let results_msg = transcript
+        .iter()
+        .find(|m| !m.tool_results.is_empty())
+        .unwrap();
+    let escape_result = results_msg
+        .tool_results
+        .iter()
+        .find(|r| r.tool_call_id == "t2")
+        .unwrap();
+    assert!(
+        escape_result.is_error,
+        "escape must report error to the model"
+    );
     // shell executed and output captured
-    let shell_result = results_msg.tool_results.iter().find(|r| r.tool_call_id == "t3").unwrap();
+    let shell_result = results_msg
+        .tool_results
+        .iter()
+        .find(|r| r.tool_call_id == "t3")
+        .unwrap();
     assert!(shell_result.content.contains("loop-ok"));
 }
 

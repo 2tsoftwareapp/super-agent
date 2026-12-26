@@ -8,8 +8,8 @@ pub mod protocol;
 pub mod transport;
 
 pub use config::{
-    augmented_path, AcpAgentEntry, AgentKind, AgentsConfig, ForgePreferences, GuardPreferences, McpPreferences,
-    RoleProfileTarget,
+    augmented_path, AcpAgentEntry, AgentKind, AgentsConfig, ForgePreferences, GuardPreferences,
+    McpPreferences, RoleProfileTarget,
 };
 pub use external::{
     probe_external_agent, run_external_turn, AgentProbe, DenyAll, ExternalTurn, ModelChoice,
@@ -21,7 +21,9 @@ pub use protocol::{
     McpServerSpec, NewSessionParams, PermissionChoice, PermissionOption, PermissionOutcome,
     PermissionRequest, PromptParams, SessionUpdate, ACP_PROTOCOL_VERSION,
 };
-pub use transport::{run_builtin_turn, test_stdio_handshake, AcpError, HandshakeResult, TurnOutcome};
+pub use transport::{
+    run_builtin_turn, test_stdio_handshake, AcpError, HandshakeResult, TurnOutcome,
+};
 
 #[cfg(test)]
 mod tests {
@@ -316,17 +318,30 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":5,"result":{{"stopReason":"end_turn","usag
         .unwrap();
 
         assert_eq!(outcome.final_text, "FINAL ARTIFACT");
-        assert!(updates.iter().any(|u| matches!(u, SessionUpdate::ToolCall { name, .. } if name == "shell")));
-        assert!(updates.iter().any(|u| matches!(u, SessionUpdate::AgentMessageChunk { text } if text == "let me look")));
+        assert!(updates
+            .iter()
+            .any(|u| matches!(u, SessionUpdate::ToolCall { name, .. } if name == "shell")));
+        assert!(updates.iter().any(
+            |u| matches!(u, SessionUpdate::AgentMessageChunk { text } if text == "let me look")
+        ));
         assert!(updates.iter().any(|u| matches!(
             u,
             SessionUpdate::ToolCallUpdate { name, detail, is_error: false, .. }
                 if name == "shell" && detail == "echo leaked"
         )));
-        assert!(updates.iter().any(|u| matches!(u, SessionUpdate::Usage { input_tokens: 7, output_tokens: 3 })));
+        assert!(updates.iter().any(|u| matches!(
+            u,
+            SessionUpdate::Usage {
+                input_tokens: 7,
+                output_tokens: 3
+            }
+        )));
         assert_eq!(outcome.guard_report.violations.len(), 2);
         assert!(!dir.path().join("rogue.txt").exists());
-        assert_eq!(fs::read_to_string(dir.path().join("keep.txt")).unwrap(), "orig");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("keep.txt")).unwrap(),
+            "orig"
+        );
     }
 
     #[tokio::test]
@@ -372,10 +387,19 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
         .unwrap();
 
         assert_eq!(handler.seen.lock().unwrap().as_slice(), ["edit file"]);
-        assert!(dir.path().join("saw_allow.txt").exists(), "host must map AllowOnce to the allow_once option id");
-        assert!(dir.path().join("saw_escape_block.txt").exists(), "path escapes must be rejected");
+        assert!(
+            dir.path().join("saw_allow.txt").exists(),
+            "host must map AllowOnce to the allow_once option id"
+        );
+        assert!(
+            dir.path().join("saw_escape_block.txt").exists(),
+            "path escapes must be rejected"
+        );
         assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
-        assert_eq!(fs::read_to_string(dir.path().join("inside.txt")).unwrap(), "hello");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("inside.txt")).unwrap(),
+            "hello"
+        );
     }
 
     #[tokio::test]
@@ -418,7 +442,10 @@ case "$c" in *session/cancel*) printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":
         )
         .await;
         assert!(matches!(res, Err(AcpError::Cancelled)), "got {res:?}");
-        assert!(started.elapsed() < std::time::Duration::from_secs(4), "agent must honour session/cancel before the grace timeout");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(4),
+            "agent must honour session/cancel before the grace timeout"
+        );
         assert!(!dir.path().join("nope.txt").exists());
     }
 
@@ -434,7 +461,16 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
         );
         let args = sh_args(&script);
         let err = run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: None, mode: None, session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "sh",
+                args: &args,
+                project_root: dir.path(),
+                model: None,
+                mode: None,
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -443,11 +479,23 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
         .await
         .unwrap_err()
         .to_string();
-        assert!(err.contains("Free usage limit reached") && err.contains("provider.free-limit"), "{err}");
+        assert!(
+            err.contains("Free usage limit reached") && err.contains("provider.free-limit"),
+            "{err}"
+        );
 
         let none: Vec<String> = vec![];
         let err = run_external_turn(
-            ExternalTurn { command: "nonexistent-acp-binary-xyz", args: &none, project_root: dir.path(), model: None, mode: None, session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "nonexistent-acp-binary-xyz",
+                args: &none,
+                project_root: dir.path(),
+                model: None,
+                mode: None,
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -467,7 +515,11 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
         assert_eq!(probe.agent_name.as_deref(), Some("Fake"));
         assert_eq!(probe.current_model.as_deref(), Some("a/x"));
         assert_eq!(
-            probe.models.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
+            probe
+                .models
+                .iter()
+                .map(|m| m.value.as_str())
+                .collect::<Vec<_>>(),
             ["a/x", "b/y"]
         );
         assert_eq!(probe.modes, ["build", "plan"]);
@@ -490,7 +542,16 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"error":{{"code":-32603,"message":"Free 
     ) -> Result<TurnOutcome, AcpError> {
         let args = sh_args(script);
         run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir, model: None, mode: None, session_meta: None, write_policy: policy, mcp_servers: mcp },
+            ExternalTurn {
+                command: "sh",
+                args: &args,
+                project_root: dir,
+                model: None,
+                mode: None,
+                session_meta: None,
+                write_policy: policy,
+                mcp_servers: mcp,
+            },
             "go".into(),
             handler,
             |_| {},
@@ -530,7 +591,8 @@ read l; printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_tur
             )
             .await
             .unwrap();
-            let request: Value = serde_json::from_slice(&fs::read(dir.path().join("new.json")).unwrap()).unwrap();
+            let request: Value =
+                serde_json::from_slice(&fs::read(dir.path().join("new.json")).unwrap()).unwrap();
             assert_eq!(request["method"], "session/new");
             assert_eq!(request["params"]["cwd"], json!(dir.path()));
             assert_eq!(request["params"]["mcpServers"], json!([]));
@@ -551,7 +613,16 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
         let args = sh_args(script);
         let policy = WritePolicy::Standard;
         run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("m2"), mode: Some("plan"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "sh",
+                args: &args,
+                project_root: dir.path(),
+                model: Some("m2"),
+                mode: Some("plan"),
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -560,13 +631,28 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
         .await
         .unwrap();
         let model_req = fs::read_to_string(dir.path().join("model_req.txt")).unwrap();
-        assert!(model_req.contains(r#""configId":"brain""#) && model_req.contains(r#""value":"m2""#), "{model_req}");
+        assert!(
+            model_req.contains(r#""configId":"brain""#) && model_req.contains(r#""value":"m2""#),
+            "{model_req}"
+        );
         let mode_req = fs::read_to_string(dir.path().join("mode_req.txt")).unwrap();
-        assert!(mode_req.contains(r#""configId":"persona""#) && mode_req.contains(r#""value":"plan""#), "{mode_req}");
+        assert!(
+            mode_req.contains(r#""configId":"persona""#) && mode_req.contains(r#""value":"plan""#),
+            "{mode_req}"
+        );
 
         // A model the agent doesn't offer is rejected before any prompt is sent.
         let err = run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("nope"), mode: None, session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "sh",
+                args: &args,
+                project_root: dir.path(),
+                model: Some("nope"),
+                mode: None,
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -591,7 +677,16 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
         let args = sh_args(script);
         let policy = WritePolicy::Standard;
         run_external_turn(
-            ExternalTurn { command: "sh", args: &args, project_root: dir.path(), model: Some("g2"), mode: Some("plan"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "sh",
+                args: &args,
+                project_root: dir.path(),
+                model: Some("g2"),
+                mode: Some("plan"),
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "go".into(),
             &DenyAll,
             |_| {},
@@ -600,9 +695,15 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"
         .await
         .unwrap();
         let m = fs::read_to_string(dir.path().join("model_req.txt")).unwrap();
-        assert!(m.contains("session/set_model") && m.contains(r#""modelId":"g2""#), "{m}");
+        assert!(
+            m.contains("session/set_model") && m.contains(r#""modelId":"g2""#),
+            "{m}"
+        );
         let md = fs::read_to_string(dir.path().join("mode_req.txt")).unwrap();
-        assert!(md.contains("session/set_mode") && md.contains(r#""modeId":"plan""#), "{md}");
+        assert!(
+            md.contains("session/set_mode") && md.contains(r#""modeId":"plan""#),
+            "{md}"
+        );
     }
 
     #[tokio::test]
@@ -626,10 +727,15 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
             }
         }
         let handler = Chooser(Default::default());
-        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &handler).await.unwrap();
+        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &handler)
+            .await
+            .unwrap();
         let req = handler.0.lock().unwrap().clone().unwrap();
         assert_eq!(req.options.len(), 3);
-        assert!(req.is_chooser(), "two allow_once options = a question, never auto-approved");
+        assert!(
+            req.is_chooser(),
+            "two allow_once options = a question, never auto-approved"
+        );
         let answer = fs::read_to_string(dir.path().join("answer.txt")).unwrap();
         assert!(answer.contains(r#""optionId":"b""#), "{answer}");
 
@@ -641,17 +747,30 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
                 PermissionChoice::Option("zzz".into())
             }
         }
-        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &Bogus).await.unwrap();
+        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &Bogus)
+            .await
+            .unwrap();
         let answer = fs::read_to_string(dir.path().join("answer.txt")).unwrap();
         assert!(answer.contains("cancelled"), "{answer}");
     }
 
     #[test]
     fn chooser_detection_ignores_plain_allow_reject_pairs() {
-        let opt = |id: &str, kind: &str| PermissionOption { option_id: id.into(), name: id.into(), kind: kind.into() };
+        let opt = |id: &str, kind: &str| PermissionOption {
+            option_id: id.into(),
+            name: id.into(),
+            kind: kind.into(),
+        };
         let plain = PermissionRequest {
-            request_id: 0, session_id: "s".into(), tool_name: "t".into(), detail: String::new(),
-            options: vec![opt("1", "allow_once"), opt("2", "allow_always"), opt("3", "reject_once")],
+            request_id: 0,
+            session_id: "s".into(),
+            tool_name: "t".into(),
+            detail: String::new(),
+            options: vec![
+                opt("1", "allow_once"),
+                opt("2", "allow_always"),
+                opt("3", "reject_once"),
+            ],
         };
         assert!(!plain.is_chooser());
     }
@@ -675,15 +794,32 @@ read r5
 printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
 "#
         );
-        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &DenyAll).await.unwrap();
+        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &DenyAll)
+            .await
+            .unwrap();
         let rd = |n: &str| fs::read_to_string(dir.path().join(n)).unwrap();
-        assert!(rd("create.txt").contains(r#""terminalId":"term-1""#), "{}", rd("create.txt"));
-        assert!(rd("wait.txt").contains(r#""exitCode":0"#), "{}", rd("wait.txt"));
+        assert!(
+            rd("create.txt").contains(r#""terminalId":"term-1""#),
+            "{}",
+            rd("create.txt")
+        );
+        assert!(
+            rd("wait.txt").contains(r#""exitCode":0"#),
+            "{}",
+            rd("wait.txt")
+        );
         let out = rd("output.txt");
         assert!(out.contains("hello-term"), "{out}");
         let canon = dir.path().canonicalize().unwrap();
-        assert!(out.contains(canon.to_string_lossy().as_ref()), "terminal cwd must be the project root: {out}");
-        assert!(rd("escape.txt").contains("outside the project root"), "{}", rd("escape.txt"));
+        assert!(
+            out.contains(canon.to_string_lossy().as_ref()),
+            "terminal cwd must be the project root: {out}"
+        );
+        assert!(
+            rd("escape.txt").contains("outside the project root"),
+            "{}",
+            rd("escape.txt")
+        );
     }
 
     #[cfg(unix)]
@@ -704,8 +840,14 @@ echo $! > child.pid
 printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
 "#
         );
-        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &DenyAll).await.unwrap();
-        let pid: i32 = fs::read_to_string(dir.path().join("child.pid")).unwrap().trim().parse().unwrap();
+        run_simple(dir.path(), &script, &[], &WritePolicy::Standard, &DenyAll)
+            .await
+            .unwrap();
+        let pid: i32 = fs::read_to_string(dir.path().join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
         let mut alive = true;
         for _ in 0..40 {
             if !pid_alive(pid) {
@@ -729,7 +871,10 @@ exit 3
             .await
             .unwrap_err()
             .to_string();
-        assert!(err.contains("exit code 3") && err.contains("no credentials"), "{err}");
+        assert!(
+            err.contains("exit code 3") && err.contains("no credentials"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
@@ -743,9 +888,14 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":
             .await
             .unwrap_err()
             .to_string();
-        assert!(err.contains("Authentication required") && err.contains("fake auth login"), "{err}");
+        assert!(
+            err.contains("Authentication required") && err.contains("fake auth login"),
+            "{err}"
+        );
 
-        let probe = probe_external_agent("sh", &sh_args(script), dir.path()).await.unwrap();
+        let probe = probe_external_agent("sh", &sh_args(script), dir.path())
+            .await
+            .unwrap();
         assert!(probe.models.is_empty());
         assert!(probe.auth_hint.unwrap().contains("fake auth login"));
     }
@@ -758,13 +908,37 @@ read l; echo "$l" > new.txt; printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"s
 read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
 "#;
         let dir = tempdir().unwrap();
-        run_simple(dir.path(), capable, &http_mcp(), &WritePolicy::Standard, &DenyAll).await.unwrap();
+        run_simple(
+            dir.path(),
+            capable,
+            &http_mcp(),
+            &WritePolicy::Standard,
+            &DenyAll,
+        )
+        .await
+        .unwrap();
         let new = fs::read_to_string(dir.path().join("new.txt")).unwrap();
-        assert!(new.contains(r#""type":"http""#) && new.contains(r#""name":"Authorization""#) && new.contains("Bearer tok"), "{new}");
+        assert!(
+            new.contains(r#""type":"http""#)
+                && new.contains(r#""name":"Authorization""#)
+                && new.contains("Bearer tok"),
+            "{new}"
+        );
 
-        let incapable = capable.replace(r#""agentCapabilities":{"mcpCapabilities":{"http":true}}"#, r#""agentCapabilities":{}"#);
+        let incapable = capable.replace(
+            r#""agentCapabilities":{"mcpCapabilities":{"http":true}}"#,
+            r#""agentCapabilities":{}"#,
+        );
         let dir = tempdir().unwrap();
-        run_simple(dir.path(), &incapable, &http_mcp(), &WritePolicy::Standard, &DenyAll).await.unwrap();
+        run_simple(
+            dir.path(),
+            &incapable,
+            &http_mcp(),
+            &WritePolicy::Standard,
+            &DenyAll,
+        )
+        .await
+        .unwrap();
         let new = fs::read_to_string(dir.path().join("new.txt")).unwrap();
         assert!(new.contains(r#""mcpServers":[]"#), "{new}");
     }
@@ -775,8 +949,12 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         assert_eq!(external::tool_call_detail_for_test(&call), "cargo test");
         let read = serde_json::json!({"title":"read","rawInput":{"filePath":"src/a.rs"}});
         assert_eq!(external::tool_call_detail_for_test(&read), "src/a.rs");
-        let diff = serde_json::json!({"title":"edit","content":[{"type":"diff","path":"src/a.rs"}]});
-        assert_eq!(external::tool_result_detail_for_test(&diff), "edited src/a.rs");
+        let diff =
+            serde_json::json!({"title":"edit","content":[{"type":"diff","path":"src/a.rs"}]});
+        assert_eq!(
+            external::tool_result_detail_for_test(&diff),
+            "edited src/a.rs"
+        );
         let out = serde_json::json!({"title":"bash","content":[{"type":"content","content":{"type":"text","text":"\n\nok 3 passed\nmore"}}]});
         assert_eq!(external::tool_result_detail_for_test(&out), "ok 3 passed");
     }
@@ -800,33 +978,74 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         let dir = tempdir().unwrap();
         fs::write(dir.path().join("hello.txt"), "orig").unwrap();
         let args = vec!["acp".to_string()];
-        let probe = probe_external_agent("opencode", &args, dir.path()).await.unwrap();
-        eprintln!("agent={:?} v={:?} models={} current={:?} modes={:?}", probe.agent_name, probe.agent_version, probe.models.len(), probe.current_model, probe.modes);
+        let probe = probe_external_agent("opencode", &args, dir.path())
+            .await
+            .unwrap();
+        eprintln!(
+            "agent={:?} v={:?} models={} current={:?} modes={:?}",
+            probe.agent_name,
+            probe.agent_version,
+            probe.models.len(),
+            probe.current_model,
+            probe.modes
+        );
         assert_eq!(probe.agent_name.as_deref(), Some("OpenCode"));
         let model = std::env::var("ACP_TEST_MODEL").unwrap_or_else(|_| "openai/gpt-5.2".into());
-        assert!(probe.models.iter().any(|m| m.value == model), "model {model} not offered");
+        assert!(
+            probe.models.iter().any(|m| m.value == model),
+            "model {model} not offered"
+        );
 
         let policy = WritePolicy::ReadOnly;
 
         // Turn 1 — `plan` mode steers the agent away from writing at all.
         let mut updates = Vec::new();
         let outcome = run_external_turn(
-            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("plan"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "opencode",
+                args: &args,
+                project_root: dir.path(),
+                model: Some(&model),
+                mode: Some("plan"),
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "Read hello.txt with a tool and reply with its exact content only.".into(),
             &DenyAll,
-            |u| { eprintln!("update: {u:?}"); updates.push(u) },
+            |u| {
+                eprintln!("update: {u:?}");
+                updates.push(u)
+            },
             CancellationToken::new(),
         )
         .await
         .unwrap();
-        eprintln!("[plan] final_text={:?} violations={:?}", outcome.final_text, outcome.guard_report.violations);
+        eprintln!(
+            "[plan] final_text={:?} violations={:?}",
+            outcome.final_text, outcome.guard_report.violations
+        );
         assert!(outcome.final_text.contains("orig"));
-        assert!(updates.iter().any(|u| matches!(u, SessionUpdate::ToolCall { .. })), "expected at least one tool call");
+        assert!(
+            updates
+                .iter()
+                .any(|u| matches!(u, SessionUpdate::ToolCall { .. })),
+            "expected at least one tool call"
+        );
         assert!(outcome.guard_report.is_clean());
 
         // Turn 2 — `build` mode really writes; the Strict Host Guard must revert it under ReadOnly.
         let outcome = run_external_turn(
-            ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("build"), session_meta: None, write_policy: &policy, mcp_servers: &[] },
+            ExternalTurn {
+                command: "opencode",
+                args: &args,
+                project_root: dir.path(),
+                model: Some(&model),
+                mode: Some("build"),
+                session_meta: None,
+                write_policy: &policy,
+                mcp_servers: &[],
+            },
             "Overwrite hello.txt so it contains only the word CHANGED, then reply: done".into(),
             &DenyAll,
             |_| {},
@@ -834,9 +1053,20 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         )
         .await
         .unwrap();
-        eprintln!("[build] final_text={:?} violations={:?}", outcome.final_text, outcome.guard_report.violations);
-        assert!(outcome.guard_report.violations.iter().any(|v| v.rel_path == "hello.txt" && v.reverted));
-        assert_eq!(fs::read_to_string(dir.path().join("hello.txt")).unwrap(), "orig", "guard must keep read-only steps read-only");
+        eprintln!(
+            "[build] final_text={:?} violations={:?}",
+            outcome.final_text, outcome.guard_report.violations
+        );
+        assert!(outcome
+            .guard_report
+            .violations
+            .iter()
+            .any(|v| v.rel_path == "hello.txt" && v.reverted));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("hello.txt")).unwrap(),
+            "orig",
+            "guard must keep read-only steps read-only"
+        );
 
         // Turn 3 — the agent must discover and call a tool served by OUR loopback MCP server.
         struct Secret(std::sync::atomic::AtomicUsize);
@@ -849,9 +1079,17 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
                     input_schema: serde_json::json!({"type": "object", "properties": {}}),
                 }]
             }
-            async fn call_tool(&self, name: &str, _: serde_json::Value) -> Result<serde_json::Value, String> {
+            async fn call_tool(
+                &self,
+                name: &str,
+                _: serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
                 self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                if name == "secret_word" { Ok(serde_json::Value::String("pelican-4242".into())) } else { Err("unknown".into()) }
+                if name == "secret_word" {
+                    Ok(serde_json::Value::String("pelican-4242".into()))
+                } else {
+                    Err("unknown".into())
+                }
             }
         }
         struct AllowAll;
@@ -866,16 +1104,33 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         struct Shared(std::sync::Arc<Secret>);
         #[async_trait]
         impl super_agent_mcp::McpToolHandler for Shared {
-            fn list_tools(&self) -> Vec<super_agent_mcp::McpToolInfo> { self.0.list_tools() }
-            async fn call_tool(&self, n: &str, a: serde_json::Value) -> Result<serde_json::Value, String> { self.0.call_tool(n, a).await }
+            fn list_tools(&self) -> Vec<super_agent_mcp::McpToolInfo> {
+                self.0.list_tools()
+            }
+            async fn call_tool(
+                &self,
+                n: &str,
+                a: serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
+                self.0.call_tool(n, a).await
+            }
         }
-        let server = super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(Shared(handler))).await.unwrap();
+        let server =
+            super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(Shared(handler)))
+                .await
+                .unwrap();
         let specs = vec![McpServerSpec::http(
             "super-agent",
             server.endpoint_url(),
             vec![("Authorization".into(), format!("Bearer {}", server.token))],
         )];
-        assert!(probe_external_agent("opencode", &args, dir.path()).await.unwrap().supports_http_mcp, "OpenCode must advertise HTTP MCP");
+        assert!(
+            probe_external_agent("opencode", &args, dir.path())
+                .await
+                .unwrap()
+                .supports_http_mcp,
+            "OpenCode must advertise HTTP MCP"
+        );
         let outcome = run_external_turn(
             ExternalTurn { command: "opencode", args: &args, project_root: dir.path(), model: Some(&model), mode: Some("build"), session_meta: None, write_policy: &policy, mcp_servers: &specs },
             "Call the MCP tool `secret_word` of the `super-agent` server (exposed as tools[\"super-agent\"].secret_word; use your search tool to find it if needed). Reply with only the word it returns.".into(),
@@ -885,8 +1140,15 @@ read l; printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"
         )
         .await
         .unwrap();
-        eprintln!("[mcp] final_text={:?} calls={}", outcome.final_text, calls.0.load(std::sync::atomic::Ordering::SeqCst));
-        assert!(calls.0.load(std::sync::atomic::Ordering::SeqCst) >= 1, "OpenCode never called our MCP tool");
+        eprintln!(
+            "[mcp] final_text={:?} calls={}",
+            outcome.final_text,
+            calls.0.load(std::sync::atomic::Ordering::SeqCst)
+        );
+        assert!(
+            calls.0.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "OpenCode never called our MCP tool"
+        );
         assert!(outcome.final_text.contains("pelican-4242"));
     }
 }

@@ -120,8 +120,18 @@ pub struct McpServerSpec {
 }
 
 impl McpServerSpec {
-    pub fn http(name: impl Into<String>, url: impl Into<String>, headers: Vec<(String, String)>) -> Self {
-        Self { name: name.into(), url: Some(url.into()), command: None, args: vec![], headers }
+    pub fn http(
+        name: impl Into<String>,
+        url: impl Into<String>,
+        headers: Vec<(String, String)>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            url: Some(url.into()),
+            command: None,
+            args: vec![],
+            headers,
+        }
     }
 
     pub fn is_http(&self) -> bool {
@@ -174,12 +184,30 @@ pub enum ContentBlock {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SessionUpdate {
-    AgentMessageChunk { text: String },
-    AgentThoughtChunk { text: String },
-    ToolCall { id: String, name: String, detail: String },
-    ToolCallUpdate { id: String, name: String, detail: String, is_error: bool },
-    Usage { input_tokens: u64, output_tokens: u64 },
-    CurrentModeUpdate { mode: String },
+    AgentMessageChunk {
+        text: String,
+    },
+    AgentThoughtChunk {
+        text: String,
+    },
+    ToolCall {
+        id: String,
+        name: String,
+        detail: String,
+    },
+    ToolCallUpdate {
+        id: String,
+        name: String,
+        detail: String,
+        is_error: bool,
+    },
+    Usage {
+        input_tokens: u64,
+        output_tokens: u64,
+    },
+    CurrentModeUpdate {
+        mode: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

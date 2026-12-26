@@ -283,7 +283,7 @@ mod tests {
         let cfg = resolve_embedding_config_with(
             Some("anthropic"),
             Some("openai"),
-            Some("custom/embed".into()),
+            Some("custom/embed"),
             |id| (id == "openai").then(|| "key".into()),
         )
         .unwrap();

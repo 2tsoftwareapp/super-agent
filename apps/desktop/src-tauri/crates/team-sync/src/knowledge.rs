@@ -180,7 +180,13 @@ pub fn promote_to_team_memory(
         .collect();
     let safe_slug: String = slug
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     if safe_cat.is_empty() || safe_slug.is_empty() {
         return Err("category and slug must be non-empty".into());
@@ -196,11 +202,7 @@ pub fn promote_to_team_memory(
     Ok(format!(".super-agent/memory/{safe_cat}/{safe_slug}.md"))
 }
 
-fn load_node(
-    root: &Path,
-    path: &Path,
-    node_type: KnowledgeNodeType,
-) -> Option<KnowledgeNode> {
+fn load_node(root: &Path, path: &Path, node_type: KnowledgeNodeType) -> Option<KnowledgeNode> {
     let body = std::fs::read_to_string(path).ok()?;
     let rel_path = path
         .strip_prefix(root)

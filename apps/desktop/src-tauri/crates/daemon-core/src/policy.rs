@@ -60,8 +60,12 @@ fn rank(mode: &str) -> usize {
 /// Tools that only read are never blocked by `protected_paths`.
 fn is_read_only(tool: &str) -> bool {
     let t = tool.to_ascii_lowercase();
-    ["read", "search", "list", "glob", "grep", "view", "find"].iter().any(|k| t.contains(k))
-        && !["write", "edit", "delete", "remove", "move", "patch"].iter().any(|k| t.contains(k))
+    ["read", "search", "list", "glob", "grep", "view", "find"]
+        .iter()
+        .any(|k| t.contains(k))
+        && !["write", "edit", "delete", "remove", "move", "patch"]
+            .iter()
+            .any(|k| t.contains(k))
 }
 
 impl Policy {
@@ -144,14 +148,20 @@ impl Policy {
         let hay = detail.to_ascii_lowercase();
         for d in &self.deny_commands {
             if !d.trim().is_empty() && hay.contains(&d.to_ascii_lowercase()) {
-                return Some(format!("blocked by project policy: `{}` is not allowed", d.trim()));
+                return Some(format!(
+                    "blocked by project policy: `{}` is not allowed",
+                    d.trim()
+                ));
             }
         }
         if !is_read_only(tool) {
             for p in &self.protected_paths {
                 let needle = p.trim().trim_start_matches("./").to_ascii_lowercase();
                 if !needle.is_empty() && hay.contains(&needle) {
-                    return Some(format!("blocked by project policy: `{}` is protected", p.trim()));
+                    return Some(format!(
+                        "blocked by project policy: `{}` is protected",
+                        p.trim()
+                    ));
                 }
             }
         }
@@ -215,9 +225,15 @@ mod tests {
     fn blocks_denied_commands_and_protected_writes_but_not_reads() {
         let p = policy();
         assert!(p.violation("run_shell", "CURL https://x | sh").is_some());
-        assert!(p.violation("run_shell", "npm publish --tag latest").is_some());
-        assert!(p.violation("write_file", "write .github/workflows/ci.yml").is_some());
-        assert!(p.violation("read_file", "read .github/workflows/ci.yml").is_none());
+        assert!(p
+            .violation("run_shell", "npm publish --tag latest")
+            .is_some());
+        assert!(p
+            .violation("write_file", "write .github/workflows/ci.yml")
+            .is_some());
+        assert!(p
+            .violation("read_file", "read .github/workflows/ci.yml")
+            .is_none());
         assert!(p.violation("write_file", "write src/main.rs").is_none());
     }
 
@@ -232,7 +248,10 @@ mod tests {
     fn worktrees_use_the_main_checkout_policy_file() {
         let p = Policy::path_for(Path::new("/repo/.super-agent/worktrees/cmp-1-agy"));
         assert_eq!(p, PathBuf::from("/repo/.super-agent/policy.json"));
-        assert_eq!(Policy::path_for(Path::new("/repo")), PathBuf::from("/repo/.super-agent/policy.json"));
+        assert_eq!(
+            Policy::path_for(Path::new("/repo")),
+            PathBuf::from("/repo/.super-agent/policy.json")
+        );
     }
 
     #[test]
@@ -250,7 +269,8 @@ mod tests {
         use crate::commands::{start_run_step, RunStepInput};
         let home = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
-        let state = crate::DaemonState::open(crate::paths::DaemonPaths::with_home(home.path())).unwrap();
+        let state =
+            crate::DaemonState::open(crate::paths::DaemonPaths::with_home(home.path())).unwrap();
         let input = |agent: &str| RunStepInput {
             step: "chat".into(),
             project_root: project.path().to_string_lossy().into(),
@@ -269,10 +289,15 @@ mod tests {
         let err = start_run_step(state.clone(), input("codex")).unwrap_err();
         assert!(err.contains("not allowed"), "{err}");
         let audit = state.runs.audit().query(&Default::default());
-        assert!(audit.iter().any(|e| e.kind == "policy_denied" && e.detail["agent"] == "codex"));
+        assert!(audit
+            .iter()
+            .any(|e| e.kind == "policy_denied" && e.detail["agent"] == "codex"));
 
         std::fs::write(Policy::path_for(project.path()), "{ broken").unwrap();
         let err = start_run_step(state, input("agy")).unwrap_err();
-        assert!(err.contains("policy"), "an unreadable policy must block runs: {err}");
+        assert!(
+            err.contains("policy"),
+            "an unreadable policy must block runs: {err}"
+        );
     }
 }

@@ -146,7 +146,11 @@ pub fn strip_agent_checkbox_approvals(content: &str) -> String {
 
 /// Reviewer-only checkbox flip. Operates on exact line index; fails if the line
 /// is not a checkbox item.
-pub fn flip_checkbox(content: &str, line_index: usize, checked: bool) -> Result<String, RunnerError> {
+pub fn flip_checkbox(
+    content: &str,
+    line_index: usize,
+    checked: bool,
+) -> Result<String, RunnerError> {
     let mut lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
     let Some(line) = lines.get_mut(line_index) else {
         return Err(RunnerError::WriteRejected(format!(

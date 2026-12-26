@@ -7,24 +7,26 @@ pub mod forge;
 pub mod knowledge;
 pub mod worktree;
 
-pub use codeowners::{is_distinct_reviewer, load_codeowners, owners_for_path, parse_codeowners, CodeownersRule};
+pub use codeowners::{
+    is_distinct_reviewer, load_codeowners, owners_for_path, parse_codeowners, CodeownersRule,
+};
 pub use continuity::{
     check_spec_drift, init_team_config, latest_handoff, parse_claimed_tasks, write_handoff,
     ClaimedTask, HandoffEntry, SpecDriftReport,
 };
 pub use forge::{
-    create_pull_request, detect_forge, format_review_body_with_checklist, get_pull_request_detail, list_pull_requests,
-    parse_github_pr_list_json, parse_gitlab_mr_list_json, parse_remote_url, submit_pr_review,
-    ChecklistSignOffItem, DraftInlineComment, ForgeInfo, ForgeKind, PrCommentThread,
-    PullRequestDetail, PullRequestSummary, ReviewVerdict,
+    create_pull_request, detect_forge, format_review_body_with_checklist, get_pull_request_detail,
+    list_pull_requests, parse_github_pr_list_json, parse_gitlab_mr_list_json, parse_remote_url,
+    submit_pr_review, ChecklistSignOffItem, DraftInlineComment, ForgeInfo, ForgeKind,
+    PrCommentThread, PullRequestDetail, PullRequestSummary, ReviewVerdict,
 };
 pub use knowledge::{
     build_knowledge_graph, promote_to_team_memory, search_graph, KnowledgeEdge, KnowledgeGraph,
     KnowledgeNode, KnowledgeNodeType,
 };
 pub use worktree::{
-    create_worktree, list_worktrees, commit_all, merge_worktree_branch, parse_worktree_porcelain, remove_worktree,
-    shared_cargo_target_dir, WorktreeInfo,
+    commit_all, create_worktree, list_worktrees, merge_worktree_branch, parse_worktree_porcelain,
+    remove_worktree, shared_cargo_target_dir, WorktreeInfo,
 };
 
 #[cfg(test)]
@@ -38,11 +40,21 @@ mod tests {
     fn remote_url_parser_handles_github_gitlab_ssh_and_self_hosted() {
         assert_eq!(
             parse_remote_url("https://github.com/2tsoftwareapp/super-agent.git"),
-            (ForgeKind::Github, "github.com".into(), "2tsoftwareapp".into(), "super-agent".into())
+            (
+                ForgeKind::Github,
+                "github.com".into(),
+                "2tsoftwareapp".into(),
+                "super-agent".into()
+            )
         );
         assert_eq!(
             parse_remote_url("git@github.com:truongnat/aix.git"),
-            (ForgeKind::Github, "github.com".into(), "truongnat".into(), "aix".into())
+            (
+                ForgeKind::Github,
+                "github.com".into(),
+                "truongnat".into(),
+                "aix".into()
+            )
         );
         assert_eq!(
             parse_remote_url("git@gitlab.company.internal:platform/core/super-agent.git"),
@@ -82,8 +94,14 @@ mod tests {
                 body: "Add 5s timeout guard per NFR-2".into(),
             }],
             &[
-                ChecklistSignOffItem { label: "Matches spec.md".into(), checked: true },
-                ChecklistSignOffItem { label: "Audit log on failure".into(), checked: false },
+                ChecklistSignOffItem {
+                    label: "Matches spec.md".into(),
+                    checked: true,
+                },
+                ChecklistSignOffItem {
+                    label: "Audit log on failure".into(),
+                    checked: false,
+                },
             ],
             "linh",
         );
@@ -118,23 +136,58 @@ mod tests {
     fn git_worktree_lifecycle_create_list_and_remove_roundtrip() {
         let dir = tempdir().unwrap();
         let root = dir.path();
-        assert!(Command::new("git").args(["init", "-b", "main"]).current_dir(root).status().unwrap().success());
-        assert!(Command::new("git").args(["config", "user.email", "test@example.com"]).current_dir(root).status().unwrap().success());
-        assert!(Command::new("git").args(["config", "user.name", "Test"]).current_dir(root).status().unwrap().success());
+        assert!(Command::new("git")
+            .args(["init", "-b", "main"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["config", "user.email", "test@example.com"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["config", "user.name", "Test"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success());
         fs::write(root.join("README.md"), "# test\n").unwrap();
-        assert!(Command::new("git").args(["add", "."]).current_dir(root).status().unwrap().success());
-        assert!(Command::new("git").args(["commit", "-m", "init"]).current_dir(root).status().unwrap().success());
+        assert!(Command::new("git")
+            .args(["add", "."])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["commit", "-m", "init"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success());
 
         let wt = create_worktree(root, "pr-42", "review/pr-42", Some("main")).unwrap();
         assert!(wt.join("README.md").is_file());
 
         // The worktree dir must not pollute the main checkout's `git status`.
-        let status = Command::new("git").args(["status", "--porcelain"]).current_dir(root).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&status.stdout).trim(), "", "worktree dir should be excluded");
+        let status = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&status.stdout).trim(),
+            "",
+            "worktree dir should be excluded"
+        );
 
         let listed = list_worktrees(root).unwrap();
         assert_eq!(listed.len(), 2);
-        assert!(listed.iter().any(|w| w.branch.as_deref() == Some("review/pr-42")));
+        assert!(listed
+            .iter()
+            .any(|w| w.branch.as_deref() == Some("review/pr-42")));
 
         remove_worktree(root, &wt).unwrap();
         let listed_after = list_worktrees(root).unwrap();
@@ -147,7 +200,11 @@ mod tests {
         let root = dir.path();
         fs::create_dir_all(root.join(".super-agent/memory/decisions")).unwrap();
         fs::create_dir_all(root.join("specs/001-oauth-login")).unwrap();
-        fs::write(root.join(".super-agent/constitution.md"), "# Team Constitution\nAll auth calls require audit logs.\n").unwrap();
+        fs::write(
+            root.join(".super-agent/constitution.md"),
+            "# Team Constitution\nAll auth calls require audit logs.\n",
+        )
+        .unwrap();
         fs::write(
             root.join(".super-agent/memory/decisions/ADR-003-oauth.md"),
             "# ADR-003 OAuth Audit\nGoverns 001-oauth-login and derives from constitution.\n",
@@ -167,7 +224,14 @@ mod tests {
         assert!(!hits.nodes.is_empty());
         assert_eq!(hits.nodes[0].node_type, KnowledgeNodeType::Adr);
 
-        let promoted = promote_to_team_memory(root, "gotchas", "samesite-cookie", "SameSite Cookie", "Use Lax for Safari.").unwrap();
+        let promoted = promote_to_team_memory(
+            root,
+            "gotchas",
+            "samesite-cookie",
+            "SameSite Cookie",
+            "Use Lax for Safari.",
+        )
+        .unwrap();
         assert_eq!(promoted, ".super-agent/memory/gotchas/samesite-cookie.md");
         assert!(root.join(&promoted).is_file());
     }
@@ -190,13 +254,18 @@ mod tests {
         fs::create_dir_all(&feat).unwrap();
         fs::write(feat.join("spec.md"), "# Spec v1\n").unwrap();
         let v1_hash = check_spec_drift(&feat).spec_sha256.unwrap();
-        fs::write(feat.join("plan.md"), format!("---\nsource_spec_sha256: {v1_hash}\n---\n# Plan\n")).unwrap();
+        fs::write(
+            feat.join("plan.md"),
+            format!("---\nsource_spec_sha256: {v1_hash}\n---\n# Plan\n"),
+        )
+        .unwrap();
         assert!(!check_spec_drift(&feat).drifted);
         fs::write(feat.join("spec.md"), "# Spec v2 changed!\n").unwrap();
         assert!(check_spec_drift(&feat).drifted);
 
         // Handoff write + latest read
-        let h_path = write_handoff(root, "001-oauth", "linh", "Done T001-T003", "Start T004").unwrap();
+        let h_path =
+            write_handoff(root, "001-oauth", "linh", "Done T001-T003", "Start T004").unwrap();
         assert!(root.join(&h_path).is_file());
         let latest = latest_handoff(root, "001-oauth").unwrap();
         assert_eq!(latest.author, "linh");
@@ -220,7 +289,11 @@ mod tests {
                 .current_dir(cwd)
                 .output()
                 .unwrap();
-            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            assert!(
+                o.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
         };
         git(root, &["init", "-q", "-b", "main"]);
         std::fs::write(root.join("a.txt"), "base\n").unwrap();
@@ -240,9 +313,19 @@ mod tests {
         git(root, &["commit", "-qam", "ours"]);
         let err = merge_worktree_branch(root, &wt2, "agent work").unwrap_err();
         assert!(err.contains("aborted"), "{err}");
-        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "ours\n");
-        let st = std::process::Command::new("git").args(["status", "--porcelain"]).current_dir(root).output().unwrap();
-        assert!(String::from_utf8_lossy(&st.stdout).trim().is_empty(), "main left clean");
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "ours\n"
+        );
+        let st = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&st.stdout).trim().is_empty(),
+            "main left clean"
+        );
     }
 
     #[test]
@@ -250,11 +333,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let git = |args: &[&str]| {
-            assert!(std::process::Command::new("git").args(args).current_dir(root).output().unwrap().status.success());
+            assert!(std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .unwrap()
+                .status
+                .success());
         };
         git(&["init", "-q", "-b", "main"]);
-        assert!(create_pull_request(root, " ", "", None).unwrap_err().contains("title"));
-        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i"]);
+        assert!(create_pull_request(root, " ", "", None)
+            .unwrap_err()
+            .contains("title"));
+        git(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "i",
+        ]);
         let err = create_pull_request(root, "t", "", None).unwrap_err();
         assert!(err.contains("No GitHub or GitLab remote"), "{err}");
     }

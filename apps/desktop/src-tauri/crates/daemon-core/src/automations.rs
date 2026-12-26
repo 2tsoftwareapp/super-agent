@@ -37,9 +37,9 @@ pub enum Schedule {
 impl Schedule {
     fn validate(&self) -> Result<(), String> {
         match self {
-            Schedule::Interval { minutes } if *minutes < MIN_INTERVAL_MINUTES => {
-                Err(format!("interval must be at least {MIN_INTERVAL_MINUTES} minutes"))
-            }
+            Schedule::Interval { minutes } if *minutes < MIN_INTERVAL_MINUTES => Err(format!(
+                "interval must be at least {MIN_INTERVAL_MINUTES} minutes"
+            )),
             Schedule::Daily { hour, minute, .. } if *hour > 23 || *minute > 59 => {
                 Err("daily time must be HH:MM within 00:00-23:59".into())
             }
@@ -55,8 +55,14 @@ impl Schedule {
     pub fn next_after(&self, after_ms: u64) -> u64 {
         match self {
             Schedule::OnCommit => 0, // event-driven: never time-due
-            Schedule::Interval { minutes } => after_ms + u64::from((*minutes).max(MIN_INTERVAL_MINUTES)) * 60_000,
-            Schedule::Daily { hour, minute, utc_offset_minutes } => {
+            Schedule::Interval { minutes } => {
+                after_ms + u64::from((*minutes).max(MIN_INTERVAL_MINUTES)) * 60_000
+            }
+            Schedule::Daily {
+                hour,
+                minute,
+                utc_offset_minutes,
+            } => {
                 let off = i64::from(*utc_offset_minutes) * 60_000;
                 let local = after_ms as i64 + off;
                 let day_start = local - local.rem_euclid(DAY_MS);
@@ -159,7 +165,10 @@ impl AutomationStore {
             .ok()
             .and_then(|t| serde_json::from_str::<Vec<Automation>>(&t).ok())
             .unwrap_or_default();
-        Self { path, items: Mutex::new(items) }
+        Self {
+            path,
+            items: Mutex::new(items),
+        }
     }
 
     pub fn list(&self) -> Vec<Automation> {
@@ -192,13 +201,22 @@ impl AutomationStore {
         if !Path::new(&input.project_root).is_dir() {
             return Err(format!("project folder not found: {}", input.project_root));
         }
-        if !matches!(input.approval_mode.as_str(), "ask" | "auto-edit" | "full-auto") {
+        if !matches!(
+            input.approval_mode.as_str(),
+            "ask" | "auto-edit" | "full-auto"
+        ) {
             return Err("approval_mode must be ask, auto-edit or full-auto".into());
         }
         input.schedule.validate()?;
 
-        let mut items = self.items.lock().map_err(|_| "automation store poisoned".to_string())?;
-        let existing = input.id.as_deref().and_then(|id| items.iter().position(|a| a.id == id));
+        let mut items = self
+            .items
+            .lock()
+            .map_err(|_| "automation store poisoned".to_string())?;
+        let existing = input
+            .id
+            .as_deref()
+            .and_then(|id| items.iter().position(|a| a.id == id));
         let (prev_run_at, prev_run_id, prev_err, id, prev_head) = match existing {
             Some(i) => (
                 items[i].last_run_at_ms,
@@ -207,7 +225,13 @@ impl AutomationStore {
                 items[i].id.clone(),
                 items[i].last_head.clone(),
             ),
-            None => (None, None, None, uuid::Uuid::new_v4().simple().to_string(), None),
+            None => (
+                None,
+                None,
+                None,
+                uuid::Uuid::new_v4().simple().to_string(),
+                None,
+            ),
         };
         let automation = Automation {
             id,
@@ -237,7 +261,9 @@ impl AutomationStore {
     }
 
     pub fn delete(&self, id: &str) -> bool {
-        let Ok(mut items) = self.items.lock() else { return false };
+        let Ok(mut items) = self.items.lock() else {
+            return false;
+        };
         let before = items.len();
         items.retain(|a| a.id != id);
         let changed = items.len() != before;
@@ -255,7 +281,9 @@ impl AutomationStore {
     }
 
     fn set_head(&self, id: &str, head: &str) {
-        let Ok(mut items) = self.items.lock() else { return };
+        let Ok(mut items) = self.items.lock() else {
+            return;
+        };
         if let Some(a) = items.iter_mut().find(|a| a.id == id) {
             a.last_head = Some(head.to_string());
             Self::persist(&self.path, &items);
@@ -263,7 +291,9 @@ impl AutomationStore {
     }
 
     fn record_fire(&self, id: &str, now: u64, result: &Result<String, String>, advance: bool) {
-        let Ok(mut items) = self.items.lock() else { return };
+        let Ok(mut items) = self.items.lock() else {
+            return;
+        };
         if let Some(a) = items.iter_mut().find(|a| a.id == id) {
             a.last_run_at_ms = Some(now);
             match result {
@@ -284,14 +314,32 @@ impl AutomationStore {
 fn slugify(name: &str) -> String {
     let s: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect();
-    s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-").chars().take(32).collect()
+    s.split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .chars()
+        .take(32)
+        .collect()
 }
 
 fn git_head(root: &str) -> Option<String> {
-    let out = std::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(root).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 fn is_clean(path: &str) -> bool {
@@ -306,20 +354,27 @@ fn is_clean(path: &str) -> bool {
 /// Remove the oldest clean `auto-<slug>-*` worktrees beyond `keep`. Branches are kept, and
 /// worktrees with uncommitted changes are never touched.
 fn prune_worktrees(project_root: &str, prefix: &str, keep: usize) {
-    let Ok(list) = team_sync::list_worktrees(Path::new(project_root)) else { return };
-    let base = Path::new(project_root).join(".super-agent").join("worktrees");
+    let Ok(list) = team_sync::list_worktrees(Path::new(project_root)) else {
+        return;
+    };
+    let base = Path::new(project_root)
+        .join(".super-agent")
+        .join("worktrees");
     // git reports canonical paths (e.g. /private/var on macOS).
     let base = base.canonicalize().unwrap_or(base);
     let mut mine: Vec<_> = list
         .into_iter()
         .filter(|w| {
             let p = Path::new(&w.path);
-            p.starts_with(&base) && p.file_name()
+            p.starts_with(&base)
+                && p.file_name()
                     .map(|n| {
                         let n = n.to_string_lossy();
                         // `auto-<slug>-<unix seconds>`: the suffix must be all digits so that
                         // `auto-review-` never matches another automation's `auto-review-x-123`.
-                        n.strip_prefix(prefix).map(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit())).unwrap_or(false)
+                        n.strip_prefix(prefix)
+                            .map(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+                            .unwrap_or(false)
                     })
                     .unwrap_or(false)
         })
@@ -337,7 +392,12 @@ fn prune_worktrees(project_root: &str, prefix: &str, keep: usize) {
 /// Start one run for `automation`. Refuses to overlap with its own previous run.
 pub fn fire(state: &Arc<DaemonState>, automation: &Automation) -> Result<String, String> {
     if let Some(prev) = automation.last_run_id.as_deref() {
-        if state.runs.get_run(prev).map(|s| s.meta.status.is_active()).unwrap_or(false) {
+        if state
+            .runs
+            .get_run(prev)
+            .map(|s| s.meta.status.is_active())
+            .unwrap_or(false)
+        {
             return Err("previous run is still active".into());
         }
     }
@@ -345,7 +405,11 @@ pub fn fire(state: &Arc<DaemonState>, automation: &Automation) -> Result<String,
         let prefix = format!("auto-{}-", slugify(&automation.name));
         let slug = format!("{prefix}{}", now_ms() / 1000);
         // Prune before creating so that `keep` includes the one about to be made.
-        prune_worktrees(&automation.project_root, &prefix, (automation.isolate_keep as usize).saturating_sub(1));
+        prune_worktrees(
+            &automation.project_root,
+            &prefix,
+            (automation.isolate_keep as usize).saturating_sub(1),
+        );
         team_sync::create_worktree(
             Path::new(&automation.project_root),
             &slug,
@@ -398,8 +462,15 @@ pub fn spawn_scheduler(state: Arc<DaemonState>) {
         loop {
             tick.tick().await;
             let now = now_ms();
-            for automation in state.automations.list().into_iter().filter(|a| a.enabled && a.schedule.is_event()) {
-                let Some(head) = git_head(&automation.project_root) else { continue };
+            for automation in state
+                .automations
+                .list()
+                .into_iter()
+                .filter(|a| a.enabled && a.schedule.is_event())
+            {
+                let Some(head) = git_head(&automation.project_root) else {
+                    continue;
+                };
                 let Some(seen) = automation.last_head.clone() else {
                     // First observation: remember it, don't fire for history.
                     state.automations.set_head(&automation.id, &head);
@@ -423,14 +494,18 @@ pub fn spawn_scheduler(state: Arc<DaemonState>) {
                 if let Err(e) = &result {
                     tracing::warn!(automation = %automation.name, "commit-triggered run skipped: {e}");
                 }
-                state.automations.record_fire(&automation.id, now, &result, false);
+                state
+                    .automations
+                    .record_fire(&automation.id, now, &result, false);
             }
             for automation in state.automations.due(now) {
                 let result = fire(&state, &automation);
                 if let Err(e) = &result {
                     tracing::warn!(automation = %automation.name, "scheduled run skipped: {e}");
                 }
-                state.automations.record_fire(&automation.id, now, &result, true);
+                state
+                    .automations
+                    .record_fire(&automation.id, now, &result, true);
             }
         }
     });
@@ -453,30 +528,60 @@ mod tests {
 
     #[test]
     fn daily_utc_fires_today_if_still_ahead_else_tomorrow() {
-        let s = Schedule::Daily { hour: 9, minute: 30, utc_offset_minutes: 0 };
+        let s = Schedule::Daily {
+            hour: 9,
+            minute: 30,
+            utc_offset_minutes: 0,
+        };
         let day0 = 100 * DAY;
         assert_eq!(s.next_after(day0 + 8 * HOUR), day0 + 9 * HOUR + 30 * MIN);
-        assert_eq!(s.next_after(day0 + 9 * HOUR + 30 * MIN), day0 + DAY + 9 * HOUR + 30 * MIN);
-        assert_eq!(s.next_after(day0 + 20 * HOUR), day0 + DAY + 9 * HOUR + 30 * MIN);
+        assert_eq!(
+            s.next_after(day0 + 9 * HOUR + 30 * MIN),
+            day0 + DAY + 9 * HOUR + 30 * MIN
+        );
+        assert_eq!(
+            s.next_after(day0 + 20 * HOUR),
+            day0 + DAY + 9 * HOUR + 30 * MIN
+        );
     }
 
     #[test]
     fn daily_respects_local_offset() {
         // 09:00 at UTC+7 is 02:00 UTC.
-        let s = Schedule::Daily { hour: 9, minute: 0, utc_offset_minutes: 420 };
+        let s = Schedule::Daily {
+            hour: 9,
+            minute: 0,
+            utc_offset_minutes: 420,
+        };
         let day0 = 100 * DAY;
         assert_eq!(s.next_after(day0), day0 + 2 * HOUR);
         assert_eq!(s.next_after(day0 + 3 * HOUR), day0 + DAY + 2 * HOUR);
         // Negative offset (UTC-5): 09:00 local is 14:00 UTC.
-        let w = Schedule::Daily { hour: 9, minute: 0, utc_offset_minutes: -300 };
+        let w = Schedule::Daily {
+            hour: 9,
+            minute: 0,
+            utc_offset_minutes: -300,
+        };
         assert_eq!(w.next_after(day0), day0 + 14 * HOUR);
     }
 
     #[test]
     fn validation_rejects_bad_schedules() {
         assert!(Schedule::Interval { minutes: 2 }.validate().is_err());
-        assert!(Schedule::Daily { hour: 24, minute: 0, utc_offset_minutes: 0 }.validate().is_err());
-        assert!(Schedule::Daily { hour: 23, minute: 59, utc_offset_minutes: 0 }.validate().is_ok());
+        assert!(Schedule::Daily {
+            hour: 24,
+            minute: 0,
+            utc_offset_minutes: 0
+        }
+        .validate()
+        .is_err());
+        assert!(Schedule::Daily {
+            hour: 23,
+            minute: 59,
+            utc_offset_minutes: 0
+        }
+        .validate()
+        .is_ok());
     }
 
     fn input(root: &str) -> AutomationInput {
@@ -584,11 +689,14 @@ mod tests {
         let mut paths = vec![];
         for ts in [100, 200, 300] {
             let slug = format!("auto-x-{ts}");
-            paths.push(team_sync::create_worktree(root, &slug, &format!("agent/{slug}"), None).unwrap());
+            paths.push(
+                team_sync::create_worktree(root, &slug, &format!("agent/{slug}"), None).unwrap(),
+            );
         }
         std::fs::write(paths[0].join("dirty.txt"), "wip").unwrap();
         // A different automation whose slug extends this one must be left alone.
-        let other = team_sync::create_worktree(root, "auto-x-y-100", "agent/auto-x-y-100", None).unwrap();
+        let other =
+            team_sync::create_worktree(root, "auto-x-y-100", "agent/auto-x-y-100", None).unwrap();
         prune_worktrees(root.to_str().unwrap(), "auto-x-", 1);
         assert!(other.exists(), "other automation's worktree is not touched");
         assert!(paths[0].exists(), "dirty worktree is kept");

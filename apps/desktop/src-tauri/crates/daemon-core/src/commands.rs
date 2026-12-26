@@ -3,6 +3,9 @@
 //! run_step flow: gate evaluation → context assembly → verbatim template prompt
 //! → provider streaming (relayed as Tauri events) → write sanitization → disk.
 
+use crate::events::{now_ms, ApprovalOption, ApprovalRequestInfo, StepStreamPayload};
+use crate::runs::{RunAuthor, RunManager, RunMeta, RunStatus};
+use crate::DaemonState;
 use providers::live::{AnthropicProvider, OpenAiCompatProvider};
 use providers::{Credential, Provider, ToolResult};
 use serde::{Deserialize, Serialize};
@@ -10,9 +13,6 @@ use speckit_core::gates::{evaluate, GateVerdict};
 use speckit_core::runner::{ArtifactContext, StepRunner};
 use speckit_core::{PipelineState, Step, TemplateStore};
 use std::path::{Path, PathBuf};
-use crate::events::{now_ms, ApprovalOption, ApprovalRequestInfo, StepStreamPayload};
-use crate::runs::{RunAuthor, RunManager, RunMeta, RunStatus};
-use crate::DaemonState;
 use std::sync::Arc;
 
 #[derive(Debug, Serialize)]
@@ -82,7 +82,9 @@ pub fn respond_approval(
     approved: bool,
     option_id: Option<String>,
 ) -> Result<(), String> {
-    state.runs.respond_approval(&approval_id, approved, option_id)
+    state
+        .runs
+        .respond_approval(&approval_id, approved, option_id)
 }
 
 pub fn template_count() -> Result<usize, String> {
@@ -115,8 +117,11 @@ pub struct RunStepInput {
 /// The agent's own permission mode for a Super Agent approval level. Agents run their own tools, so
 /// they, not the host, must enforce it. Some start in a mode that never asks (Claude Code: `auto`).
 /// `None` means we know of no native mapping and fall back to host-side approval only.
-pub(crate) fn native_permission_mode(agent_id: &str, mode: executor::ApprovalMode) -> Option<&'static str> {
-    use executor::ApprovalMode::{AutoEdit, Ask, FullAuto};
+pub(crate) fn native_permission_mode(
+    agent_id: &str,
+    mode: executor::ApprovalMode,
+) -> Option<&'static str> {
+    use executor::ApprovalMode::{Ask, AutoEdit, FullAuto};
     Some(match (agent_id, mode) {
         ("claude-code", Ask) => "default",
         ("claude-code", AutoEdit) => "acceptEdits",
@@ -136,9 +141,11 @@ fn session_meta(agent_id: &str, policy: &crate::policy::Policy) -> Option<serde_
         return None;
     }
     let tools = policy.claude_disallowed_tools();
-    (!tools.is_empty()).then(|| serde_json::json!({
-        "claudeCode": { "options": { "disallowedTools": tools } }
-    }))
+    (!tools.is_empty()).then(|| {
+        serde_json::json!({
+            "claudeCode": { "options": { "disallowedTools": tools } }
+        })
+    })
 }
 
 fn template_root() -> PathBuf {
@@ -195,11 +202,20 @@ fn make_provider(provider_id: &str) -> Result<Box<dyn Provider>, String> {
         return Ok(Box::new(AnthropicProvider::new(key)));
     }
     let cfg = providers::vendor::vendor(provider_id).ok_or_else(|| {
-        let known: Vec<&str> = providers::vendor::vendors().iter().map(|v| v.id.as_str()).collect();
-        format!("unknown provider: {provider_id} (configured vendors: {})", known.join(", "))
+        let known: Vec<&str> = providers::vendor::vendors()
+            .iter()
+            .map(|v| v.id.as_str())
+            .collect();
+        format!(
+            "unknown provider: {provider_id} (configured vendors: {})",
+            known.join(", ")
+        )
     })?;
     if cfg.kind != "openai_compat" {
-        return Err(format!("provider {provider_id} has unsupported kind {}", cfg.kind));
+        return Err(format!(
+            "provider {provider_id} has unsupported kind {}",
+            cfg.kind
+        ));
     }
     Ok(Box::new(OpenAiCompatProvider::from_vendor(key, cfg)))
 }
@@ -224,7 +240,9 @@ fn validate_embedding_settings(
         let vendor = providers::vendor::vendor(id)
             .ok_or_else(|| format!("unknown embedding provider: {id}"))?;
         if !providers::embeddings::embedding_capable(vendor) {
-            return Err(format!("provider {id} does not support OpenAI-compatible embeddings"));
+            return Err(format!(
+                "provider {id} does not support OpenAI-compatible embeddings"
+            ));
         }
     }
     Ok(EmbeddingSettings { provider_id, model })
@@ -238,10 +256,18 @@ fn load_embedding_settings_from(data_dir: &Path) -> Result<EmbeddingSettings, St
     let path = embedding_settings_path(data_dir);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(EmbeddingSettings::default()),
-        Err(e) => return Err(format!("cannot read embedding settings {}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(EmbeddingSettings::default())
+        }
+        Err(e) => {
+            return Err(format!(
+                "cannot read embedding settings {}: {e}",
+                path.display()
+            ))
+        }
     };
-    serde_json::from_str(&text).map_err(|e| format!("invalid embedding settings {}: {e}", path.display()))
+    serde_json::from_str(&text)
+        .map_err(|e| format!("invalid embedding settings {}: {e}", path.display()))
 }
 
 fn save_embedding_settings_to(data_dir: &Path, settings: &EmbeddingSettings) -> Result<(), String> {
@@ -321,7 +347,6 @@ fn next_feature_dir(project_root: &Path, user_input: &str) -> PathBuf {
     }
     specs.join(format!("{:03}-{}", max_n + 1, slugify(user_input)))
 }
-
 
 #[cfg(test)]
 fn payload_with_run_id<T: Serialize>(payload: T, run_id: &Option<String>) -> serde_json::Value {
@@ -419,8 +444,17 @@ async fn execute_code_search_tool(
     call: &providers::ToolCall,
     embedding: Option<&providers::embeddings::EmbeddingConfig>,
 ) -> ToolResult {
-    let query = call.input.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let limit = call.input.get("limit").and_then(|v| v.as_u64()).unwrap_or(8) as usize;
+    let query = call
+        .input
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let limit = call
+        .input
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(8) as usize;
     if query.trim().is_empty() {
         return ToolResult {
             tool_call_id: call.id.clone(),
@@ -434,8 +468,8 @@ async fn execute_code_search_tool(
     let embedding_model = embedding.map(|cfg| cfg.model.clone());
     // tantivy/sqlite are synchronous; keep indexing off the async runtime threads.
     let prepared = tokio::task::spawn_blocking(move || {
-        let mut idx = search::ProjectIndex::open_or_create(&data, &root)
-            .map_err(|e| e.to_string())?;
+        let mut idx =
+            search::ProjectIndex::open_or_create(&data, &root).map_err(|e| e.to_string())?;
         idx.index_project().map_err(|e| e.to_string())?;
         match embedding_model {
             Some(model) => idx.pending_embeddings(&model).map_err(|e| e.to_string()),
@@ -495,11 +529,14 @@ async fn execute_code_search_tool(
     let model = embedding.map(|cfg| cfg.model.clone());
     let query_for_search = query.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let mut idx = search::ProjectIndex::open_or_create(&data, &root)
+        let mut idx =
+            search::ProjectIndex::open_or_create(&data, &root).map_err(|e| e.to_string())?;
+        let lexical = idx
+            .search(&query_for_search, limit)
             .map_err(|e| e.to_string())?;
-        let lexical = idx.search(&query_for_search, limit).map_err(|e| e.to_string())?;
         if let (Some(model), Some((pairs, query_vector))) = (model, embedded) {
-            idx.store_embeddings(&model, &pairs).map_err(|e| e.to_string())?;
+            idx.store_embeddings(&model, &pairs)
+                .map_err(|e| e.to_string())?;
             let vector = idx
                 .vector_search(&model, &query_vector, limit)
                 .map_err(|e| e.to_string())?;
@@ -568,20 +605,46 @@ fn relative_or_full_path(root: &Path, path: &Path) -> String {
 fn format_lsp_locations(root: &Path, locations: &[lsp::LspLocation]) -> String {
     locations
         .iter()
-        .map(|loc| format!("{}:{}:{}", relative_or_full_path(root, &loc.path), loc.line, loc.character))
+        .map(|loc| {
+            format!(
+                "{}:{}:{}",
+                relative_or_full_path(root, &loc.path),
+                loc.line,
+                loc.character
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 fn symbol_kind_name(kind: u32) -> &'static str {
     match kind {
-        1 => "file", 2 => "module", 3 => "namespace", 4 => "package",
-        5 => "class", 6 => "method", 7 => "property", 8 => "field",
-        9 => "constructor", 10 => "enum", 11 => "interface", 12 => "function",
-        13 => "variable", 14 => "constant", 15 => "string", 16 => "number",
-        17 => "boolean", 18 => "array", 19 => "object", 20 => "key",
-        21 => "null", 22 => "enum-member", 23 => "struct", 24 => "event",
-        25 => "operator", 26 => "type-parameter",
+        1 => "file",
+        2 => "module",
+        3 => "namespace",
+        4 => "package",
+        5 => "class",
+        6 => "method",
+        7 => "property",
+        8 => "field",
+        9 => "constructor",
+        10 => "enum",
+        11 => "interface",
+        12 => "function",
+        13 => "variable",
+        14 => "constant",
+        15 => "string",
+        16 => "number",
+        17 => "boolean",
+        18 => "array",
+        19 => "object",
+        20 => "key",
+        21 => "null",
+        22 => "enum-member",
+        23 => "struct",
+        24 => "event",
+        25 => "operator",
+        26 => "type-parameter",
         _ => "symbol",
     }
 }
@@ -613,7 +676,11 @@ async fn execute_lsp_tool(
     project_root: &Path,
     call: &providers::ToolCall,
 ) -> ToolResult {
-    let rel = call.input.get("path").and_then(|v| v.as_str()).unwrap_or("");
+    let rel = call
+        .input
+        .get("path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     if rel.trim().is_empty() {
         return lsp_tool_error(call, format!("{} requires a file path", call.name));
     }
@@ -625,7 +692,11 @@ async fn execute_lsp_tool(
         Ok(client) => client,
         Err(e) => return lsp_tool_error(call, format!("lsp error: {e}")),
     };
-    let line = call.input.get("line").and_then(|v| v.as_u64()).map(|v| v as u32);
+    let line = call
+        .input
+        .get("line")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
     let character = call
         .input
         .get("character")
@@ -666,7 +737,11 @@ async fn execute_lsp_tool(
     match result {
         Ok(text) => ToolResult {
             tool_call_id: call.id.clone(),
-            content: if text.is_empty() { "(no results)".into() } else { text },
+            content: if text.is_empty() {
+                "(no results)".into()
+            } else {
+                text
+            },
             is_error: false,
         },
         Err(e) => lsp_tool_error(call, format!("lsp error: {e}")),
@@ -679,7 +754,11 @@ async fn execute_memory_tool(
     call: &providers::ToolCall,
 ) -> ToolResult {
     if call.name == "memory_search" {
-        let query = call.input.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let query = call
+            .input
+            .get("query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         let limit = call
             .input
             .get("limit")
@@ -709,7 +788,12 @@ async fn execute_memory_tool(
             },
         };
     }
-    let get_str = |key: &str| call.input.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    let get_str = |key: &str| {
+        call.input
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
     match (get_str("path"), get_str("title"), get_str("body")) {
         (Some(path), Some(title), Some(body)) => {
             match memory.write_page(project_key, &path, &title, &body).await {
@@ -744,7 +828,10 @@ struct DaemonPermissions<'a> {
 
 #[async_trait::async_trait]
 impl acp_client::PermissionHandler for DaemonPermissions<'_> {
-    async fn decide(&self, request: &acp_client::PermissionRequest) -> acp_client::PermissionChoice {
+    async fn decide(
+        &self,
+        request: &acp_client::PermissionRequest,
+    ) -> acp_client::PermissionChoice {
         use acp_client::PermissionChoice::{Behavior, Option as Picked};
         use acp_client::PermissionOutcome::{AllowOnce, Cancelled, RejectOnce};
         if let Some(reason) = self.policy.violation(&request.tool_name, &request.detail) {
@@ -755,7 +842,12 @@ impl acp_client::PermissionHandler for DaemonPermissions<'_> {
                 &self.run_id,
                 serde_json::json!({ "tool": request.tool_name, "detail": request.detail, "reason": reason }),
             );
-            executor::audit_append(self.project_root, &request.tool_name, &request.detail, false);
+            executor::audit_append(
+                self.project_root,
+                &request.tool_name,
+                &request.detail,
+                false,
+            );
             return Behavior(RejectOnce);
         }
         let chooser = request.is_chooser();
@@ -797,9 +889,17 @@ impl acp_client::PermissionHandler for DaemonPermissions<'_> {
         };
         let approved = match &choice {
             Behavior(o) => matches!(o, AllowOnce | acp_client::PermissionOutcome::AllowAlways),
-            Picked(id) => request.options.iter().any(|o| &o.option_id == id && o.is_allow()),
+            Picked(id) => request
+                .options
+                .iter()
+                .any(|o| &o.option_id == id && o.is_allow()),
         };
-        executor::audit_append(self.project_root, &request.tool_name, &request.detail, approved);
+        executor::audit_append(
+            self.project_root,
+            &request.tool_name,
+            &request.detail,
+            approved,
+        );
         choice
     }
 }
@@ -828,7 +928,11 @@ impl super_agent_mcp::McpToolHandler for RunMcpTools {
             .collect()
     }
 
-    async fn call_tool(&self, name: &str, arguments: serde_json::Value) -> Result<serde_json::Value, String> {
+    async fn call_tool(
+        &self,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
         let call = providers::ToolCall {
             id: "mcp".into(),
             name: name.to_string(),
@@ -842,7 +946,13 @@ impl super_agent_mcp::McpToolHandler for RunMcpTools {
                 execute_lsp_tool(&self.lsp, &self.project_root, &call).await
             }
             "code_search" => {
-                execute_code_search_tool(&self.data_dir, &self.project_root, &call, self.embedding.as_ref()).await
+                execute_code_search_tool(
+                    &self.data_dir,
+                    &self.project_root,
+                    &call,
+                    self.embedding.as_ref(),
+                )
+                .await
             }
             other => return Err(format!("unknown tool `{other}`")),
         };
@@ -853,7 +963,6 @@ impl super_agent_mcp::McpToolHandler for RunMcpTools {
         }
     }
 }
-
 
 /// Spawn an ACP agent just long enough to read which models/modes it offers.
 pub async fn probe_acp_agent(
@@ -874,7 +983,11 @@ pub async fn probe_acp_agent(
         return Err(format!("`{command}` was not found on this machine"));
     }
     let cwd = PathBuf::from(&project_root);
-    let cwd = if cwd.is_dir() { cwd } else { std::env::temp_dir() };
+    let cwd = if cwd.is_dir() {
+        cwd
+    } else {
+        std::env::temp_dir()
+    };
     acp_client::probe_external_agent(&command, &agent.args, &cwd)
         .await
         .map_err(|e| e.to_string())
@@ -917,7 +1030,8 @@ impl agent_loop::ToolExecutor for NoTools {
 async fn claude_print(project_root: &Path, model: &str, prompt: &str) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
     let mut cmd = tokio::process::Command::new("claude");
-    cmd.arg("-p").args(["--permission-mode", "plan", "--tools", ""]);
+    cmd.arg("-p")
+        .args(["--permission-mode", "plan", "--tools", ""]);
     // Empty model = the CLI's own default (the UI only sends a model the user picked for this agent).
     if !model.trim().is_empty() {
         cmd.args(["--model", model]);
@@ -928,20 +1042,33 @@ async fn claude_print(project_root: &Path, model: &str, prompt: &str) -> Result<
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    let mut child = cmd.spawn().map_err(|e| format!("could not start `claude`: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("could not start `claude`: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(prompt.as_bytes()).await.map_err(|e| e.to_string())?;
+        stdin
+            .write_all(prompt.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
     }
-    let out = tokio::time::timeout(std::time::Duration::from_secs(120), child.wait_with_output())
-        .await
-        .map_err(|_| "suggestion timed out".to_string())?
-        .map_err(|e| e.to_string())?;
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        child.wait_with_output(),
+    )
+    .await
+    .map_err(|_| "suggestion timed out".to_string())?
+    .map_err(|e| e.to_string())?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let out_text = String::from_utf8_lossy(&out.stdout);
-        return Err(format!("claude -p failed: {}", if err.trim().is_empty() { out_text } else { err }.trim()));
+        return Err(format!(
+            "claude -p failed: {}",
+            if err.trim().is_empty() { out_text } else { err }.trim()
+        ));
     }
-    let text = strip_code_fence(&String::from_utf8_lossy(&out.stdout)).trim().to_string();
+    let text = strip_code_fence(&String::from_utf8_lossy(&out.stdout))
+        .trim()
+        .to_string();
     if text.is_empty() {
         return Err("agent returned no suggestion".into());
     }
@@ -963,7 +1090,10 @@ pub async fn suggest_text(input: SuggestTextInput) -> Result<String, String> {
     if input.current.trim().is_empty() {
         user_msg.push_str("\nThe field is empty. Draft it from the context.");
     } else {
-        user_msg.push_str(&format!("\nCurrent text:\n{}\n\nImprove it.", input.current));
+        user_msg.push_str(&format!(
+            "\nCurrent text:\n{}\n\nImprove it.",
+            input.current
+        ));
     }
 
     let agents_cfg = acp_client::AgentsConfig::load();
@@ -989,10 +1119,17 @@ pub async fn suggest_text(input: SuggestTextInput) -> Result<String, String> {
         .ok_or_else(|| format!("unknown ACP agent `{agent_id}` — check Settings → Agents"))?;
     // Claude Code: a one-shot `claude -p` is simpler and faster than spinning up an ACP session.
     if agent.id == "claude-code" {
-        return claude_print(&project_root, &input.model, &format!("{system}\n\n---\n\n{user_msg}")).await;
+        return claude_print(
+            &project_root,
+            &input.model,
+            &format!("{system}\n\n---\n\n{user_msg}"),
+        )
+        .await;
     }
     let cancel = tokio_util::sync::CancellationToken::new();
-    let write_policy = acp_client::WritePolicy::ScopedWrite { allowed_globs: vec![] };
+    let write_policy = acp_client::WritePolicy::ScopedWrite {
+        allowed_globs: vec![],
+    };
     let turn = tokio::time::timeout(std::time::Duration::from_secs(120), async {
         match agent.kind {
             acp_client::AgentKind::Builtin => {
@@ -1066,7 +1203,11 @@ pub fn start_run_step(state: Arc<DaemonState>, mut input: RunStepInput) -> Resul
     }
     // Project policy: fail closed on an unreadable file, then apply agent and mode limits.
     let policy = crate::policy::Policy::load(Path::new(&input.project_root))?;
-    let agent = input.agent_id.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "builtin".into());
+    let agent = input
+        .agent_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "builtin".into());
     if !policy.agent_allowed(&agent) {
         state.runs.audit().record(
             "policy_denied",
@@ -1075,7 +1216,9 @@ pub fn start_run_step(state: Arc<DaemonState>, mut input: RunStepInput) -> Resul
             "",
             serde_json::json!({ "reason": "agent not allowed", "agent": agent }),
         );
-        return Err(format!("blocked by project policy: agent `{agent}` is not allowed in this project"));
+        return Err(format!(
+            "blocked by project policy: agent `{agent}` is not allowed in this project"
+        ));
     }
     let (mode, clamped) = policy.clamp_mode(input.approval_mode.as_deref());
     if clamped {
@@ -1120,7 +1263,14 @@ pub fn start_run_step(state: Arc<DaemonState>, mut input: RunStepInput) -> Resul
     let cancel_token = state.runs.register_run(meta);
     let spawned_run_id = run_id.clone();
     tokio::spawn(async move {
-        match run_step_inner(Arc::clone(&state), spawned_run_id.clone(), input, cancel_token).await {
+        match run_step_inner(
+            Arc::clone(&state),
+            spawned_run_id.clone(),
+            input,
+            cancel_token,
+        )
+        .await
+        {
             Ok(status) => state.runs.finish_run(&spawned_run_id, status),
             Err(message) => {
                 state
@@ -1306,7 +1456,11 @@ async fn run_step_inner(
     // make models want to inspect the repository first, and without real tools
     // tool-trained models hallucinate tool-call markup as plain text.
     let is_implement = speckit_step.is_none() || speckit_step == Some(Step::Implement);
-    let mut tools = if is_implement { executor::tool_defs() } else { executor::read_only_tool_defs() };
+    let mut tools = if is_implement {
+        executor::tool_defs()
+    } else {
+        executor::read_only_tool_defs()
+    };
     tools.extend(memory_tool_defs());
 
     struct DaemonExecutor<'a> {
@@ -1329,11 +1483,20 @@ async fn run_step_inner(
             if call.name == "memory_search" || call.name == "memory_write_page" {
                 return execute_memory_tool(self.memory, self.project_key, call).await;
             }
-            if matches!(call.name.as_str(), "goto_definition" | "find_references" | "document_symbols") {
+            if matches!(
+                call.name.as_str(),
+                "goto_definition" | "find_references" | "document_symbols"
+            ) {
                 return execute_lsp_tool(self.lsp, self.project_root, call).await;
             }
             if call.name == "code_search" {
-                return execute_code_search_tool(self.data_dir, self.project_root, call, self.embedding_config).await;
+                return execute_code_search_tool(
+                    self.data_dir,
+                    self.project_root,
+                    call,
+                    self.embedding_config,
+                )
+                .await;
             }
             let detail = summarize_tool_call(call);
             if let Some(reason) = self.policy.violation(&call.name, &detail) {
@@ -1345,15 +1508,33 @@ async fn run_step_inner(
                     serde_json::json!({ "tool": call.name, "detail": detail, "reason": reason }),
                 );
                 executor::audit_append(self.project_root, &call.name, &detail, false);
-                return ToolResult { tool_call_id: call.id.clone(), content: reason, is_error: true };
+                return ToolResult {
+                    tool_call_id: call.id.clone(),
+                    content: reason,
+                    is_error: true,
+                };
             }
-            let approved = if executor::tool_call_requires_approval(self.project_root, &call.name, &call.input, self.mode) {
+            let approved = if executor::tool_call_requires_approval(
+                self.project_root,
+                &call.name,
+                &call.input,
+                self.mode,
+            ) {
                 let approval_id = uuid_simple();
                 let preview = if call.name == "write_file" {
                     call.input
                         .get("content")
                         .and_then(serde_json::Value::as_str)
-                        .map(|c| write_preview(self.project_root, call.input.get("path").and_then(serde_json::Value::as_str).unwrap_or(""), c))
+                        .map(|c| {
+                            write_preview(
+                                self.project_root,
+                                call.input
+                                    .get("path")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or(""),
+                                c,
+                            )
+                        })
                 } else {
                     None
                 };
@@ -1394,7 +1575,9 @@ async fn run_step_inner(
                     is_error: true,
                 };
             }
-            match executor::execute_tool(self.project_root, &call.name, &call.input, self.denylist).await {
+            match executor::execute_tool(self.project_root, &call.name, &call.input, self.denylist)
+                .await
+            {
                 Ok(out) => {
                     self.runs.emit_stream(
                         &self.run_id,
@@ -1516,9 +1699,16 @@ async fn run_step_inner(
             emit_ref(StepStreamPayload::ToolUse { name })
         }
         // The built-in executor already reports tool results itself; external agents only report via ACP.
-        acp_client::SessionUpdate::ToolCallUpdate { name, detail, is_error, .. } if relay_tool_results => {
-            emit_ref(StepStreamPayload::ToolResult { name, ok: !is_error, detail })
-        }
+        acp_client::SessionUpdate::ToolCallUpdate {
+            name,
+            detail,
+            is_error,
+            ..
+        } if relay_tool_results => emit_ref(StepStreamPayload::ToolResult {
+            name,
+            ok: !is_error,
+            detail,
+        }),
         _ => {}
     };
 
@@ -1546,7 +1736,10 @@ async fn run_step_inner(
             };
             if !agent.detected {
                 emit(StepStreamPayload::Error {
-                    message: format!("ACP agent `{}` is not installed (`{command}` not found)", agent.display),
+                    message: format!(
+                        "ACP agent `{}` is not installed (`{command}` not found)",
+                        agent.display
+                    ),
                 });
                 return Ok(RunStatus::Error);
             }
@@ -1569,16 +1762,17 @@ async fn run_step_inner(
                 mode,
                 policy: policy.clone(),
             };
-            let mcp_server = super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(RunMcpTools {
-                memory: Arc::clone(&memory),
-                lsp: Arc::clone(&lsp_manager),
-                project_root: project_root.clone(),
-                project_key: project_key.clone(),
-                data_dir: search_data_dir.clone(),
-                embedding: embedding_config.clone(),
-            }))
-            .await
-            .ok();
+            let mcp_server =
+                super_agent_mcp::LoopbackMcpServer::start(std::sync::Arc::new(RunMcpTools {
+                    memory: Arc::clone(&memory),
+                    lsp: Arc::clone(&lsp_manager),
+                    project_root: project_root.clone(),
+                    project_key: project_key.clone(),
+                    data_dir: search_data_dir.clone(),
+                    embedding: embedding_config.clone(),
+                }))
+                .await
+                .ok();
             let mcp_specs: Vec<acp_client::McpServerSpec> = mcp_server
                 .iter()
                 .map(|srv| {
@@ -1642,7 +1836,11 @@ async fn run_step_inner(
                     ok: false,
                     detail: format!(
                         "{} `{}` — {}",
-                        if v.reverted { "reverted" } else { "could not revert" },
+                        if v.reverted {
+                            "reverted"
+                        } else {
+                            "could not revert"
+                        },
                         v.rel_path,
                         v.reason
                     ),
@@ -1724,16 +1922,18 @@ async fn run_step_inner(
         emit(StepStreamPayload::ArtifactWritten {
             path: report_path.to_string_lossy().into_owned(),
         });
-        let converged = final_text
-            .split_whitespace()
-            .any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("converged"));
+        let converged = final_text.split_whitespace().any(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .eq_ignore_ascii_case("converged")
+        });
         emit(StepStreamPayload::ToolResult {
             name: "verdict".into(),
             ok: converged,
             detail: if converged {
                 "CONVERGED — implementation matches artifacts".into()
             } else {
-                "not yet converged — see converge.md for remaining work, then re-run implement".into()
+                "not yet converged — see converge.md for remaining work, then re-run implement"
+                    .into()
             },
         });
     }
@@ -1856,7 +2056,12 @@ pub fn flip_checklist_item(
     let flipped = speckit_core::runner::flip_checkbox(&content, line_index, checked)
         .map_err(|e| e.to_string())?;
     std::fs::write(&path, flipped).map_err(|e| e.to_string())?;
-    executor::audit_append(&root, "reviewer_checkbox_flip", &format!("{rel_path}:{line_index} → {checked}"), true);
+    executor::audit_append(
+        &root,
+        "reviewer_checkbox_flip",
+        &format!("{rel_path}:{line_index} → {checked}"),
+        true,
+    );
     Ok(())
 }
 
@@ -1889,7 +2094,11 @@ fn write_preview(root: &Path, rel: &str, content: &str) -> String {
         None => {
             if content.len() > 2000 {
                 let head = executor::truncate_utf8(content, 2000);
-                format!("new file:\n{}\n… [{} more bytes]", head, content.len() - head.len())
+                format!(
+                    "new file:\n{}\n… [{} more bytes]",
+                    head,
+                    content.len() - head.len()
+                )
             } else {
                 format!("new file:\n{content}")
             }
@@ -1901,12 +2110,22 @@ fn summarize_tool_call(call: &providers::ToolCall) -> String {
     match call.name.as_str() {
         "write_file" => format!(
             "write {} ({} bytes)",
-            call.input.get("path").and_then(serde_json::Value::as_str).unwrap_or("?"),
-            call.input.get("content").and_then(serde_json::Value::as_str).map(|c| c.len()).unwrap_or(0),
+            call.input
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("?"),
+            call.input
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .map(|c| c.len())
+                .unwrap_or(0),
         ),
         "run_shell" => format!(
             "run `{}`",
-            call.input.get("command").and_then(serde_json::Value::as_str).unwrap_or("?")
+            call.input
+                .get("command")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("?")
         ),
         other => format!("{} {}", other, call.input),
     }
@@ -1914,14 +2133,14 @@ fn summarize_tool_call(call: &providers::ToolCall) -> String {
 
 fn uuid_simple() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     format!("appr-{:x}-{:x}", nanos, std::process::id())
 }
 
-pub async fn close_project_lsp(
-    state: &DaemonState,
-    project_root: String,
-) -> Result<(), String> {
+pub async fn close_project_lsp(state: &DaemonState, project_root: String) -> Result<(), String> {
     state.lsp.shutdown_project(Path::new(&project_root)).await;
     Ok(())
 }
@@ -1977,7 +2196,10 @@ async fn read_memory_page_detail(
     project_key: &str,
     path: &str,
 ) -> Result<Option<MemoryPageDetailDto>, String> {
-    let scope = memory.scope_for(project_key).await.map_err(|e| e.to_string())?;
+    let scope = memory
+        .scope_for(project_key)
+        .await
+        .map_err(|e| e.to_string())?;
     memory
         .read_page(scope, path)
         .map(|page| {
@@ -1996,7 +2218,13 @@ pub async fn search_memory_pages(
     query: String,
     limit: Option<usize>,
 ) -> Result<Vec<MemoryPageHitDto>, String> {
-    search_memory_page_hits(state.memory.as_ref(), &project_root, &query, limit.unwrap_or(20)).await
+    search_memory_page_hits(
+        state.memory.as_ref(),
+        &project_root,
+        &query,
+        limit.unwrap_or(20),
+    )
+    .await
 }
 
 pub async fn read_memory_page(
@@ -2091,11 +2319,7 @@ pub fn get_mcp_status(state: &DaemonState) -> super_agent_mcp::BuiltinMcpStatus 
         running: false,
         endpoint: "starts with each external ACP agent run".into(),
         transport: "Loopback Streamable HTTP (bearer token, per run)".into(),
-        tool_groups: vec![
-            "memory".into(),
-            "code_search".into(),
-            "lsp".into(),
-        ],
+        tool_groups: vec!["memory".into(), "code_search".into(), "lsp".into()],
     }
 }
 
@@ -2105,7 +2329,10 @@ pub fn list_external_mcp(project_root: Option<String>) -> Vec<super_agent_mcp::E
     };
     let entries = super_agent_mcp::load_external_mcp_configs(Path::new(&root));
     super_agent_mcp::evaluate_external_mcp_status(&entries, |k| {
-        std::env::var(k).ok().filter(|v| !v.trim().is_empty()).is_some()
+        std::env::var(k)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .is_some()
     })
 }
 
@@ -2113,7 +2340,9 @@ pub fn detect_forge(project_root: String) -> team_sync::ForgeInfo {
     team_sync::detect_forge(Path::new(&project_root))
 }
 
-pub fn list_pull_requests(project_root: String) -> Result<Vec<team_sync::PullRequestSummary>, String> {
+pub fn list_pull_requests(
+    project_root: String,
+) -> Result<Vec<team_sync::PullRequestSummary>, String> {
     team_sync::list_pull_requests(Path::new(&project_root))
 }
 
@@ -2181,7 +2410,8 @@ pub fn merge_agent_worktree(project_root: String, worktree_path: String) -> Resu
     if !wt.starts_with(&base) || wt == base {
         return Err("refusing to merge a path outside .super-agent/worktrees".into());
     }
-    let (branch, target) = team_sync::merge_worktree_branch(root, wt, "Agent changes (Super Agent)")?;
+    let (branch, target) =
+        team_sync::merge_worktree_branch(root, wt, "Agent changes (Super Agent)")?;
     Ok(format!("{branch} -> {target}"))
 }
 
@@ -2196,7 +2426,9 @@ pub fn open_agent_pull_request(
     let wt = Path::new(&worktree_path);
     let base = root.join(".super-agent").join("worktrees");
     if !wt.starts_with(&base) || wt == base {
-        return Err("refusing to open a pull request from a path outside .super-agent/worktrees".into());
+        return Err(
+            "refusing to open a pull request from a path outside .super-agent/worktrees".into(),
+        );
     }
     team_sync::create_pull_request(wt, &title, &body, None)
 }
@@ -2232,7 +2464,13 @@ pub fn write_team_handoff(
     summary: String,
     next_step: String,
 ) -> Result<String, String> {
-    team_sync::write_handoff(Path::new(&project_root), &feature, &author, &summary, &next_step)
+    team_sync::write_handoff(
+        Path::new(&project_root),
+        &feature,
+        &author,
+        &summary,
+        &next_step,
+    )
 }
 
 pub fn get_latest_handoff(
@@ -2292,10 +2530,15 @@ fn compute_working_diff(project_root: &str) -> Result<String, String> {
     }
 
     // A fresh `git init` has no HEAD, so `git diff HEAD` fails: there every non-ignored file is new.
-    let has_head = run_git(project_root, &["rev-parse", "--verify", "-q", "HEAD"])?.status.success();
+    let has_head = run_git(project_root, &["rev-parse", "--verify", "-q", "HEAD"])?
+        .status
+        .success();
     let mut diff = String::new();
     if has_head {
-        let tracked = run_git(project_root, &["diff", "--no-color", "--no-ext-diff", "HEAD"])?;
+        let tracked = run_git(
+            project_root,
+            &["diff", "--no-color", "--no-ext-diff", "HEAD"],
+        )?;
         if !tracked.status.success() {
             return Err(format!("git diff failed: {}", git_error_line(&tracked)));
         }
@@ -2306,7 +2549,13 @@ fn compute_working_diff(project_root: &str) -> Result<String, String> {
     let list_args: &[&str] = if has_head {
         &["ls-files", "--others", "--exclude-standard", "-z"]
     } else {
-        &["ls-files", "--cached", "--others", "--exclude-standard", "-z"]
+        &[
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ]
     };
     let listed = run_git(project_root, list_args)?;
     if listed.status.success() {
@@ -2326,7 +2575,15 @@ fn compute_working_diff(project_root: &str) -> Result<String, String> {
             }
             let out = run_git(
                 project_root,
-                &["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", &rel],
+                &[
+                    "diff",
+                    "--no-color",
+                    "--no-ext-diff",
+                    "--no-index",
+                    "--",
+                    "/dev/null",
+                    &rel,
+                ],
             )?;
             // `--no-index` exits 1 when the files differ, which is the expected case here.
             if matches!(out.status.code(), Some(0) | Some(1)) {
@@ -2352,7 +2609,11 @@ pub fn get_git_branch(project_root: String) -> Option<String> {
         }
         String::from_utf8_lossy(&sym.stdout).trim().to_string()
     };
-    if branch.is_empty() { None } else { Some(branch) }
+    if branch.is_empty() {
+        None
+    } else {
+        Some(branch)
+    }
 }
 
 pub fn get_working_diff(project_root: String) -> Result<String, String> {
@@ -2360,7 +2621,10 @@ pub fn get_working_diff(project_root: String) -> Result<String, String> {
 }
 
 fn local_branches(project_root: &str) -> Result<Vec<String>, String> {
-    let out = run_git(project_root, &["for-each-ref", "--format=%(refname:short)", "refs/heads"])?;
+    let out = run_git(
+        project_root,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    )?;
     if !out.status.success() {
         return Err(git_error_line(&out));
     }
@@ -2401,7 +2665,10 @@ mod tests {
 
     fn memory_bridge_in_tempdir() -> memory_bridge::MemoryBridge {
         let nonce = unique_nonce();
-        let dir = std::env::temp_dir().join(format!("super-agent-cmd-mem-{}-{nonce}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "super-agent-cmd-mem-{}-{nonce}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         memory_bridge::MemoryBridge::open(&dir).unwrap()
@@ -2420,7 +2687,10 @@ mod tests {
 
     fn temp_repo(tag: &str) -> std::path::PathBuf {
         let nonce = unique_nonce();
-        let dir = std::env::temp_dir().join(format!("super-agent-diff-{tag}-{}-{nonce}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "super-agent-diff-{tag}-{}-{nonce}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -2432,10 +2702,17 @@ mod tests {
         std::fs::write(dir.join("staged.ts"), "const a = 1;\n").unwrap();
         git_in(&dir, &["add", "staged.ts"]);
         std::fs::write(dir.join("loose.ts"), "const b = 2;\n").unwrap();
-        let diff = super::compute_working_diff(dir.to_str().unwrap()).expect("no-commit repo must not error");
+        let diff = super::compute_working_diff(dir.to_str().unwrap())
+            .expect("no-commit repo must not error");
         assert!(diff.contains("b/staged.ts"), "staged file missing: {diff}");
-        assert!(diff.contains("b/loose.ts"), "untracked file missing: {diff}");
-        assert!(super::get_git_branch(dir.to_str().unwrap().into()).is_some(), "unborn branch name expected");
+        assert!(
+            diff.contains("b/loose.ts"),
+            "untracked file missing: {diff}"
+        );
+        assert!(
+            super::get_git_branch(dir.to_str().unwrap().into()).is_some(),
+            "unborn branch name expected"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2450,7 +2727,10 @@ mod tests {
         std::fs::write(dir.join("new.ts"), "fresh\n").unwrap();
         let diff = super::compute_working_diff(dir.to_str().unwrap()).unwrap();
         assert!(diff.contains("+two"), "modification missing: {diff}");
-        assert!(diff.contains("b/new.ts") && diff.contains("+fresh"), "untracked file missing: {diff}");
+        assert!(
+            diff.contains("b/new.ts") && diff.contains("+fresh"),
+            "untracked file missing: {diff}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2475,8 +2755,14 @@ mod tests {
         let mut names = super::list_git_branches(root.clone()).unwrap();
         names.sort();
         assert_eq!(names, vec!["feature/x".to_string(), "main".to_string()]);
-        assert_eq!(super::checkout_git_branch(root.clone(), "feature/x".into()).unwrap(), "feature/x");
-        assert_eq!(super::get_git_branch(root.clone()).as_deref(), Some("feature/x"));
+        assert_eq!(
+            super::checkout_git_branch(root.clone(), "feature/x".into()).unwrap(),
+            "feature/x"
+        );
+        assert_eq!(
+            super::get_git_branch(root.clone()).as_deref(),
+            Some("feature/x")
+        );
         assert!(super::checkout_git_branch(root.clone(), "--orphan".into()).is_err());
         assert!(super::checkout_git_branch(root.clone(), "nope".into()).is_err());
         assert!(super::list_git_branches("/definitely/not/here".into()).is_err());
@@ -2512,7 +2798,8 @@ mod tests {
 
     #[test]
     fn embedding_settings_normalize_blank_values_to_automatic() {
-        let settings = super::validate_embedding_settings(Some("  ".into()), Some("".into())).unwrap();
+        let settings =
+            super::validate_embedding_settings(Some("  ".into()), Some("".into())).unwrap();
         assert_eq!(settings, super::EmbeddingSettings::default());
     }
 
@@ -2520,13 +2807,23 @@ mod tests {
     async fn memory_page_commands_search_and_read_written_page() {
         let bridge = memory_bridge_in_tempdir();
         bridge
-            .write_page("/proj/x", "decisions/search", "Search design", "hybrid retrieval uses RRF memory-token")
+            .write_page(
+                "/proj/x",
+                "decisions/search",
+                "Search design",
+                "hybrid retrieval uses RRF memory-token",
+            )
             .await
             .unwrap();
-        let hits = super::search_memory_page_hits(&bridge, "/proj/x", "memory-token", 10).await.unwrap();
+        let hits = super::search_memory_page_hits(&bridge, "/proj/x", "memory-token", 10)
+            .await
+            .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].title, "Search design");
-        let page = super::read_memory_page_detail(&bridge, "/proj/x", "decisions/search").await.unwrap().unwrap();
+        let page = super::read_memory_page_detail(&bridge, "/proj/x", "decisions/search")
+            .await
+            .unwrap()
+            .unwrap();
         assert!(page.body.contains("hybrid retrieval"));
         assert_eq!(page.path, "decisions/search");
     }
@@ -2534,7 +2831,9 @@ mod tests {
     #[tokio::test]
     async fn memory_page_search_with_blank_query_returns_empty() {
         let bridge = memory_bridge_in_tempdir();
-        let hits = super::search_memory_page_hits(&bridge, "/proj/x", "   ", 10).await.unwrap();
+        let hits = super::search_memory_page_hits(&bridge, "/proj/x", "   ", 10)
+            .await
+            .unwrap();
         assert!(hits.is_empty());
     }
 
@@ -2567,7 +2866,11 @@ mod tests {
         )
         .await;
         assert!(!search.is_error);
-        assert!(search.content.contains("Gate policy"), "search must return the written page: {}", search.content);
+        assert!(
+            search.content.contains("Gate policy"),
+            "search must return the written page: {}",
+            search.content
+        );
     }
 
     #[tokio::test]
@@ -2600,7 +2903,9 @@ mod tests {
                     loop {
                         let mut line = String::new();
                         reader.read_line(&mut line).await.unwrap();
-                        if line == "\r\n" || line.is_empty() { break; }
+                        if line == "\r\n" || line.is_empty() {
+                            break;
+                        }
                         if line.to_ascii_lowercase().starts_with("content-length:") {
                             content_len = line.split(':').nth(1).unwrap().trim().parse().unwrap();
                         }
@@ -2608,15 +2913,21 @@ mod tests {
                     let mut body = vec![0u8; content_len];
                     reader.read_exact(&mut body).await.unwrap();
                     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                    let data = json["input"].as_array().unwrap().iter().enumerate().map(|(i, input)| {
-                        let text = input.as_str().unwrap_or("");
-                        let vector = if text.contains("adding") || text.contains("addition") {
-                            vec![1.0, 0.0]
-                        } else {
-                            vec![0.0, 1.0]
-                        };
-                        serde_json::json!({"index": i, "embedding": vector})
-                    }).collect::<Vec<_>>();
+                    let data = json["input"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, input)| {
+                            let text = input.as_str().unwrap_or("");
+                            let vector = if text.contains("adding") || text.contains("addition") {
+                                vec![1.0, 0.0]
+                            } else {
+                                vec![0.0, 1.0]
+                            };
+                            serde_json::json!({"index": i, "embedding": vector})
+                        })
+                        .collect::<Vec<_>>();
                     let response = serde_json::json!({"data": data}).to_string();
                     write_half.write_all(format!(
                         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
@@ -2632,10 +2943,18 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("proj");
         std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("src/main.rs"), "fn main() { println!(\"hello\"); }
-").unwrap();
-        std::fs::write(root.join("src/math.rs"), "pub fn addition(a: i32, b: i32) -> i32 { a + b }
-").unwrap();
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() { println!(\"hello\"); }
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/math.rs"),
+            "pub fn addition(a: i32, b: i32) -> i32 { a + b }
+",
+        )
+        .unwrap();
         tmp
     }
 
@@ -2653,7 +2972,8 @@ mod tests {
                 input: serde_json::json!({"query": "println"}),
             },
             None,
-        ).await;
+        )
+        .await;
         assert!(!result.is_error, "{}", result.content);
         assert!(result.content.contains("src/main.rs"));
     }
@@ -2680,10 +3000,15 @@ mod tests {
                 input: serde_json::json!({"query": "adding numbers"}),
             },
             Some(&cfg),
-        ).await;
+        )
+        .await;
         server.abort();
         assert!(!result.is_error, "{}", result.content);
-        assert!(result.content.contains("src/math.rs"), "semantic hit must be present: {}", result.content);
+        assert!(
+            result.content.contains("src/math.rs"),
+            "semantic hit must be present: {}",
+            result.content
+        );
     }
 
     #[test]
@@ -2698,8 +3023,12 @@ mod tests {
     #[tokio::test]
     async fn lsp_tool_rejects_files_without_a_supported_language() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("README.md"), "# docs
-").unwrap();
+        std::fs::write(
+            tmp.path().join("README.md"),
+            "# docs
+",
+        )
+        .unwrap();
         let manager = lsp::LspManager::default();
         let result = super::execute_lsp_tool(
             &manager,
@@ -2709,7 +3038,8 @@ mod tests {
                 name: "document_symbols".into(),
                 input: serde_json::json!({"path": "README.md"}),
             },
-        ).await;
+        )
+        .await;
         assert!(result.is_error);
         assert!(result.content.contains("unsupported"), "{}", result.content);
     }
@@ -2722,7 +3052,10 @@ mod tests {
             line: 12,
             character: 4,
         }];
-        assert_eq!(super::format_lsp_locations(root, &locations), "src/main.rs:12:4");
+        assert_eq!(
+            super::format_lsp_locations(root, &locations),
+            "src/main.rs:12:4"
+        );
     }
 
     #[test]
@@ -2752,7 +3085,9 @@ mod tests {
     #[test]
     fn stream_payload_carries_run_id() {
         let value = super::payload_with_run_id(
-            super::StepStreamPayload::Delta { text: "hello".into() },
+            super::StepStreamPayload::Delta {
+                text: "hello".into(),
+            },
             &Some("run-1".into()),
         );
         assert_eq!(value["kind"], "delta");
@@ -2836,8 +3171,8 @@ fn snapshot_artifacts(project_root: &std::path::Path, feature_slug: Option<&str>
     );
     // Retention: keep the newest 20 backups per project.
     let backups_root = project_root.join(".speckit-desktop").join("backups");
-    if let Ok(mut entries) = std::fs::read_dir(&backups_root)
-        .map(|rd| rd.flatten().collect::<Vec<_>>())
+    if let Ok(mut entries) =
+        std::fs::read_dir(&backups_root).map(|rd| rd.flatten().collect::<Vec<_>>())
     {
         entries.sort_by_key(|e| e.file_name());
         if entries.len() > 20 {
@@ -2875,9 +3210,18 @@ mod native_mode_tests {
     #[test]
     fn maps_known_agents_and_leaves_others_alone() {
         assert_eq!(native_permission_mode("claude-code", Ask), Some("default"));
-        assert_eq!(native_permission_mode("claude-code", AutoEdit), Some("acceptEdits"));
-        assert_eq!(native_permission_mode("claude-code", FullAuto), Some("bypassPermissions"));
-        assert_eq!(native_permission_mode("agy", AutoEdit), Some("accept-edits"));
+        assert_eq!(
+            native_permission_mode("claude-code", AutoEdit),
+            Some("acceptEdits")
+        );
+        assert_eq!(
+            native_permission_mode("claude-code", FullAuto),
+            Some("bypassPermissions")
+        );
+        assert_eq!(
+            native_permission_mode("agy", AutoEdit),
+            Some("accept-edits")
+        );
         assert_eq!(native_permission_mode("opencode", Ask), None);
     }
 }

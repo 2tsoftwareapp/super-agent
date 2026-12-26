@@ -282,7 +282,10 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             detected: false,
             // `--sandbox` was tried for ask/auto-edit but did not restrict anything on macOS, so it is
             // not offered as protection. Those levels rely on agy's own session modes.
-            mode_args: BTreeMap::from([("full-auto".to_string(), vec!["--dangerously-skip-permissions".to_string()])]),
+            mode_args: BTreeMap::from([(
+                "full-auto".to_string(),
+                vec!["--dangerously-skip-permissions".to_string()],
+            )]),
         },
         AcpAgentEntry {
             id: "opencode".into(),
@@ -312,7 +315,14 @@ pub fn config_path() -> PathBuf {
 fn extra_bin_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for rel in [".opencode/bin", ".local/bin", ".cargo/bin", ".bun/bin", ".volta/bin", ".npm-global/bin"] {
+        for rel in [
+            ".opencode/bin",
+            ".local/bin",
+            ".cargo/bin",
+            ".bun/bin",
+            ".volta/bin",
+            ".npm-global/bin",
+        ] {
             dirs.push(home.join(rel));
         }
     }
@@ -373,7 +383,10 @@ impl AgentsConfig {
                 Some(existing) => {
                     if def.id == "codex"
                         && (existing.command.as_deref() == Some("codex")
-                            || existing.args.iter().any(|a| a == "@zed-industries/codex-acp"))
+                            || existing
+                                .args
+                                .iter()
+                                .any(|a| a == "@zed-industries/codex-acp"))
                     {
                         existing.command = def.command;
                         existing.args = def.args;
@@ -423,10 +436,22 @@ mod mode_args_tests {
 
     #[test]
     fn codex_uses_acp_adapter_and_old_entries_migrate() {
-        let codex = default_agents().into_iter().find(|a| a.id == "codex").unwrap();
-        assert_eq!(codex.args_for("full-auto"), vec!["-y", "@agentclientprotocol/codex-acp"]);
+        let codex = default_agents()
+            .into_iter()
+            .find(|a| a.id == "codex")
+            .unwrap();
+        assert_eq!(
+            codex.args_for("full-auto"),
+            vec!["-y", "@agentclientprotocol/codex-acp"]
+        );
 
-        for (command, args) in [("codex", vec![]), ("npx", vec!["-y".to_string(), "@zed-industries/codex-acp".to_string()])] {
+        for (command, args) in [
+            ("codex", vec![]),
+            (
+                "npx",
+                vec!["-y".to_string(), "@zed-industries/codex-acp".to_string()],
+            ),
+        ] {
             let mut old = AgentsConfig::default();
             let saved = old.agents.iter_mut().find(|a| a.id == "codex").unwrap();
             saved.command = Some(command.into());
@@ -440,13 +465,27 @@ mod mode_args_tests {
 
     #[test]
     fn mode_args_are_appended_and_migrated_into_old_configs() {
-        let agy = default_agents().into_iter().find(|a| a.id == "agy").unwrap();
+        let agy = default_agents()
+            .into_iter()
+            .find(|a| a.id == "agy")
+            .unwrap();
         assert_eq!(agy.args_for("ask"), vec!["acp"]);
-        assert_eq!(agy.args_for("full-auto"), vec!["acp", "--dangerously-skip-permissions"]);
+        assert_eq!(
+            agy.args_for("full-auto"),
+            vec!["acp", "--dangerously-skip-permissions"]
+        );
 
-        let mut old = AgentsConfig { agents: vec![AcpAgentEntry { mode_args: BTreeMap::new(), ..agy }], ..AgentsConfig::default() };
+        let mut old = AgentsConfig {
+            agents: vec![AcpAgentEntry {
+                mode_args: BTreeMap::new(),
+                ..agy
+            }],
+            ..AgentsConfig::default()
+        };
         old.migrate_defaults();
         let migrated = old.agents.iter().find(|a| a.id == "agy").unwrap();
-        assert!(migrated.args_for("full-auto").contains(&"--dangerously-skip-permissions".to_string()));
+        assert!(migrated
+            .args_for("full-auto")
+            .contains(&"--dangerously-skip-permissions".to_string()));
     }
 }

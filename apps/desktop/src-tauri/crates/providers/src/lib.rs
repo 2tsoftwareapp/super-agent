@@ -8,8 +8,8 @@ pub mod http;
 pub mod live;
 pub mod models;
 pub mod openai_compat;
-pub mod vendor;
 pub mod sse;
+pub mod vendor;
 
 use async_trait::async_trait;
 use futures_core::Stream;
@@ -78,11 +78,20 @@ pub struct ToolCall {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
-    TextDelta { text: String },
-    ToolUse { call: ToolCall },
-    Usage { input_tokens: u64, output_tokens: u64 },
+    TextDelta {
+        text: String,
+    },
+    ToolUse {
+        call: ToolCall,
+    },
+    Usage {
+        input_tokens: u64,
+        output_tokens: u64,
+    },
     Done,
-    Error { message: String },
+    Error {
+        message: String,
+    },
 }
 
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, ProviderError>> + Send>>;
@@ -152,7 +161,9 @@ mod tests {
 
     #[test]
     fn credential_serializes_without_key_material_leak_in_kind() {
-        let c = Credential::ApiKey { key_ref: "keychain:anthropic".into() };
+        let c = Credential::ApiKey {
+            key_ref: "keychain:anthropic".into(),
+        };
         let json = serde_json::to_string(&c).unwrap();
         assert!(json.contains("api_key"));
         assert!(!json.contains("sk-"));

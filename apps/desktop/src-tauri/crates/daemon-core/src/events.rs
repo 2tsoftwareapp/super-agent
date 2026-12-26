@@ -10,14 +10,32 @@ use tokio::sync::broadcast;
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StepStreamPayload {
-    RunContext { feature_slug: Option<String> },
-    Delta { text: String },
-    ToolUse { name: String },
-    ToolResult { name: String, ok: bool, detail: String },
-    ArtifactWritten { path: String },
-    GateBlocked { reason: String },
-    Done { feature_slug: Option<String> },
-    Error { message: String },
+    RunContext {
+        feature_slug: Option<String>,
+    },
+    Delta {
+        text: String,
+    },
+    ToolUse {
+        name: String,
+    },
+    ToolResult {
+        name: String,
+        ok: bool,
+        detail: String,
+    },
+    ArtifactWritten {
+        path: String,
+    },
+    GateBlocked {
+        reason: String,
+    },
+    Done {
+        feature_slug: Option<String>,
+    },
+    Error {
+        message: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -123,7 +141,8 @@ impl EventBus {
     /// keep their old sequence numbers, and clients subscribe `after_seq` = the max they hydrated,
     /// so a bus restarting at 1 would have every live event silently dropped as already seen.
     pub fn advance_to(&self, seq: u64) {
-        self.next_seq.fetch_max(seq.saturating_add(1), Ordering::Relaxed);
+        self.next_seq
+            .fetch_max(seq.saturating_add(1), Ordering::Relaxed);
     }
 
     pub fn latest_seq(&self) -> u64 {
@@ -147,7 +166,12 @@ mod advance_tests {
         let bus = EventBus::default();
         bus.advance_to(4694);
         assert_eq!(bus.latest_seq(), 4694);
-        let ev = bus.publish("r", DaemonEventKind::StepStream { payload: crate::events::StepStreamPayload::Delta { text: "x".into() } });
+        let ev = bus.publish(
+            "r",
+            DaemonEventKind::StepStream {
+                payload: crate::events::StepStreamPayload::Delta { text: "x".into() },
+            },
+        );
         assert_eq!(ev.seq, 4695);
         bus.advance_to(10); // never moves backwards
         assert_eq!(bus.latest_seq(), 4695);

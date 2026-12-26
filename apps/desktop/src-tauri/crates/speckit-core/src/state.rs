@@ -223,7 +223,10 @@ mod tests {
 
         fs::write(feat.join("tasks.md"), "# Tasks, no items").unwrap();
         let state = PipelineState::scan(tmp.path());
-        assert_eq!(state.features[0].implement_allowed(), Err(GateBlock::EmptyTasks));
+        assert_eq!(
+            state.features[0].implement_allowed(),
+            Err(GateBlock::EmptyTasks)
+        );
 
         fs::write(feat.join("tasks.md"), "- [ ] T001 do thing\n").unwrap();
         let state = PipelineState::scan(tmp.path());

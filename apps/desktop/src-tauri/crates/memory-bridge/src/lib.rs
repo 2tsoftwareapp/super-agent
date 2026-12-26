@@ -151,7 +151,11 @@ impl MemoryBridge {
     }
 
     /// Read one page's full body back from the wiki tree.
-    pub fn read_page(&self, project_key_scope: (WorkspaceId, ProjectId), path: &str) -> Result<Option<MemoryPage>, BridgeError> {
+    pub fn read_page(
+        &self,
+        project_key_scope: (WorkspaceId, ProjectId),
+        path: &str,
+    ) -> Result<Option<MemoryPage>, BridgeError> {
         let (ws, proj) = project_key_scope;
         let page_path = PagePath::new(path)?;
         match self.wiki.read_page(ws, proj, &page_path) {
@@ -187,7 +191,10 @@ impl MemoryBridge {
     }
 
     /// Expose the scope resolution for callers that need repeated reads.
-    pub async fn scope_for(&self, project_key: &str) -> Result<(WorkspaceId, ProjectId), BridgeError> {
+    pub async fn scope_for(
+        &self,
+        project_key: &str,
+    ) -> Result<(WorkspaceId, ProjectId), BridgeError> {
         self.scope(project_key).await
     }
 }
@@ -197,7 +204,10 @@ mod tests {
     use super::*;
 
     fn tempdir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("super-agent-membridge-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "super-agent-membridge-{tag}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -208,14 +218,22 @@ mod tests {
         let dir = tempdir("roundtrip");
         let bridge = MemoryBridge::open(&dir).expect("open");
         bridge
-            .write_page("/proj/a", "decisions/db", "Database choice", "Use SQLite for local state")
+            .write_page(
+                "/proj/a",
+                "decisions/db",
+                "Database choice",
+                "Use SQLite for local state",
+            )
             .await
             .expect("write");
         let hits = bridge.search("/proj/a", "SQLite", 5).await.expect("search");
         assert_eq!(hits.len(), 1, "search must find the written page: {hits:?}");
         assert_eq!(hits[0].title, "Database choice");
         let scope = bridge.scope_for("/proj/a").await.unwrap();
-        let page = bridge.read_page(scope, "decisions/db").unwrap().expect("page");
+        let page = bridge
+            .read_page(scope, "decisions/db")
+            .unwrap()
+            .expect("page");
         assert!(page.body.contains("SQLite"));
     }
 
@@ -224,7 +242,12 @@ mod tests {
         let dir = tempdir("recall");
         let bridge = MemoryBridge::open(&dir).expect("open");
         bridge
-            .write_page("/proj/a", "lessons/gates", "Gate lesson", "always evaluate gates before runs")
+            .write_page(
+                "/proj/a",
+                "lessons/gates",
+                "Gate lesson",
+                "always evaluate gates before runs",
+            )
             .await
             .unwrap();
         let pages = bridge.recall("/proj/a", "gates", 3).await.unwrap();
@@ -240,48 +263,134 @@ mod tests {
             .write_page("/proj/a", "p", "T", "shared-token-zzz")
             .await
             .unwrap();
-        assert!(bridge.search("/proj/b", "shared-token-zzz", 5).await.unwrap().is_empty());
-        assert_eq!(bridge.search("/proj/a", "shared-token-zzz", 5).await.unwrap().len(), 1);
+        assert!(bridge
+            .search("/proj/b", "shared-token-zzz", 5)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            bridge
+                .search("/proj/a", "shared-token-zzz", 5)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[tokio::test]
     async fn same_basename_projects_are_isolated_across_restarts() {
         let dir = tempfile::tempdir().unwrap();
         let bridge = MemoryBridge::open(dir.path()).unwrap();
-        bridge.write_page("/team-a/app", "p", "A", "alpha-canary").await.unwrap();
-        assert!(bridge.search("/team-b/app", "alpha-canary", 5).await.unwrap().is_empty());
-        assert!(bridge.recall("/team-b/app", "alpha-canary", 5).await.unwrap().is_empty());
-        bridge.write_page("/team-b/app", "p", "B", "beta-canary").await.unwrap();
-        assert_eq!(bridge.search("/team-a/app", "alpha-canary", 5).await.unwrap().len(), 1);
-        assert!(bridge.search("/team-a/app", "beta-canary", 5).await.unwrap().is_empty());
+        bridge
+            .write_page("/team-a/app", "p", "A", "alpha-canary")
+            .await
+            .unwrap();
+        assert!(bridge
+            .search("/team-b/app", "alpha-canary", 5)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(bridge
+            .recall("/team-b/app", "alpha-canary", 5)
+            .await
+            .unwrap()
+            .is_empty());
+        bridge
+            .write_page("/team-b/app", "p", "B", "beta-canary")
+            .await
+            .unwrap();
+        assert_eq!(
+            bridge
+                .search("/team-a/app", "alpha-canary", 5)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(bridge
+            .search("/team-a/app", "beta-canary", 5)
+            .await
+            .unwrap()
+            .is_empty());
         drop(bridge);
         let bridge = MemoryBridge::open(dir.path()).unwrap();
-        assert_eq!(bridge.search("/team-a/app", "alpha-canary", 5).await.unwrap().len(), 1);
-        assert_eq!(bridge.search("/team-b/app", "beta-canary", 5).await.unwrap().len(), 1);
-        assert!(bridge.recall("/team-b/app", "alpha-canary", 5).await.unwrap().is_empty());
+        assert_eq!(
+            bridge
+                .search("/team-a/app", "alpha-canary", 5)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            bridge
+                .search("/team-b/app", "beta-canary", 5)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(bridge
+            .recall("/team-b/app", "alpha-canary", 5)
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
     async fn ambiguous_legacy_memory_is_preserved_but_not_adopted() {
         let dir = tempfile::tempdir().unwrap();
         let bridge = MemoryBridge::open(dir.path()).unwrap();
-        let ws = bridge.store.writer.get_or_create_workspace(WORKSPACE_NAME).await.unwrap();
-        let legacy = bridge.store.writer.get_or_create_project(ws, "app", Some("/team-a/app".into())).await.unwrap();
-        bridge.scopes.lock().unwrap().insert("/team-a/app".into(), (ws, legacy));
-        bridge.write_page("/team-a/app", "p", "Legacy", "legacy-canary").await.unwrap();
+        let ws = bridge
+            .store
+            .writer
+            .get_or_create_workspace(WORKSPACE_NAME)
+            .await
+            .unwrap();
+        let legacy = bridge
+            .store
+            .writer
+            .get_or_create_project(ws, "app", Some("/team-a/app".into()))
+            .await
+            .unwrap();
+        bridge
+            .scopes
+            .lock()
+            .unwrap()
+            .insert("/team-a/app".into(), (ws, legacy));
+        bridge
+            .write_page("/team-a/app", "p", "Legacy", "legacy-canary")
+            .await
+            .unwrap();
         bridge.scopes.lock().unwrap().clear();
         for key in ["/team-a/app", "/team-b/app"] {
-            assert!(bridge.search(key, "legacy-canary", 5).await.unwrap().is_empty());
+            assert!(bridge
+                .search(key, "legacy-canary", 5)
+                .await
+                .unwrap()
+                .is_empty());
         }
-        assert!(bridge.read_page((ws, legacy), "p").unwrap().unwrap().body.contains("legacy-canary"));
+        assert!(bridge
+            .read_page((ws, legacy), "p")
+            .unwrap()
+            .unwrap()
+            .body
+            .contains("legacy-canary"));
     }
 
     #[tokio::test]
     async fn rewrite_replaces_not_duplicates() {
         let dir = tempdir("rewrite");
         let bridge = MemoryBridge::open(&dir).expect("open");
-        bridge.write_page("/proj/a", "p", "v1", "alpha").await.unwrap();
-        bridge.write_page("/proj/a", "p", "v2", "beta").await.unwrap();
+        bridge
+            .write_page("/proj/a", "p", "v1", "alpha")
+            .await
+            .unwrap();
+        bridge
+            .write_page("/proj/a", "p", "v2", "beta")
+            .await
+            .unwrap();
         let hits = bridge.search("/proj/a", "beta", 5).await.unwrap();
         assert_eq!(hits.len(), 1);
     }

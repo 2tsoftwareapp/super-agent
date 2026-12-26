@@ -26,10 +26,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            get_daemon_connection,
-            stop_daemon,
-        ])
+        .invoke_handler(tauri::generate_handler![get_daemon_connection, stop_daemon,])
         .run(tauri::generate_context!())
         .expect("error while running super-agent desktop");
 }

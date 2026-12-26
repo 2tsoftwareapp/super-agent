@@ -217,9 +217,18 @@ async fn remote_approver_is_scoped_policy_checked_throttled_and_audited() {
     // The approver token is useless for everything but approvals.
     for path in ["/api/rpc/list_automations", "/api/runs"] {
         let r = if path.starts_with("/api/rpc") {
-            c.post(format!("{base}{path}")).bearer_auth(&token).json(&json!({})).send().await.unwrap()
+            c.post(format!("{base}{path}"))
+                .bearer_auth(&token)
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap()
         } else {
-            c.get(format!("{base}{path}")).bearer_auth(&token).send().await.unwrap()
+            c.get(format!("{base}{path}"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap()
         };
         assert_eq!(r.status(), reqwest::StatusCode::UNAUTHORIZED, "{path}");
     }
@@ -249,10 +258,21 @@ async fn remote_approver_is_scoped_policy_checked_throttled_and_audited() {
     };
     let rx = state.runs.request_approval(&run_id, ask("a1")).unwrap();
 
-    let list: Value = c.get(format!("{base}/api/approvals")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
+    let list: Value = c
+        .get(format!("{base}/api/approvals"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let item = &list["data"][0];
     assert_eq!(item["approval_id"], "a1");
-    assert_eq!(item["project_root"], "proj", "remote devices never see absolute paths");
+    assert_eq!(
+        item["project_root"], "proj",
+        "remote devices never see absolute paths"
+    );
 
     let ok = c
         .post(format!("{base}/api/approvals/a1"))
@@ -265,10 +285,26 @@ async fn remote_approver_is_scoped_policy_checked_throttled_and_audited() {
     assert!(rx.await.unwrap().approved);
 
     // Project policy can forbid remote answers.
-    std::fs::write(project.join(".super-agent/policy.json"), r#"{"allow_remote_approval":false}"#).unwrap();
+    std::fs::write(
+        project.join(".super-agent/policy.json"),
+        r#"{"allow_remote_approval":false}"#,
+    )
+    .unwrap();
     let _rx2 = state.runs.request_approval(&run_id, ask("a2")).unwrap();
-    let list: Value = c.get(format!("{base}/api/approvals")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
-    assert_eq!(list["data"].as_array().unwrap().len(), 0, "hidden from remote devices");
+    let list: Value = c
+        .get(format!("{base}/api/approvals"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        list["data"].as_array().unwrap().len(),
+        0,
+        "hidden from remote devices"
+    );
     let denied = c
         .post(format!("{base}/api/approvals/a2"))
         .bearer_auth(&token)
@@ -289,22 +325,45 @@ async fn remote_approver_is_scoped_policy_checked_throttled_and_audited() {
 
     // Revocation is immediate.
     let id = created["data"]["approver"]["id"].as_str().unwrap();
-    c.post(format!("{base}/api/rpc/revoke_approver")).bearer_auth("owner-token").json(&json!({ "id": id })).send().await.unwrap();
-    let after = c.get(format!("{base}/api/approvals")).bearer_auth(&token).send().await.unwrap();
+    c.post(format!("{base}/api/rpc/revoke_approver"))
+        .bearer_auth("owner-token")
+        .json(&json!({ "id": id }))
+        .send()
+        .await
+        .unwrap();
+    let after = c
+        .get(format!("{base}/api/approvals"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(after.status(), reqwest::StatusCode::UNAUTHORIZED);
 
     // The audit log names who decided, and its chain is intact.
     let audit = state.runs.audit().query(&Default::default());
-    assert!(audit.iter().any(|e| e.kind == "approval_resolved" && e.actor == "remote:phone"));
-    assert!(audit.iter().any(|e| e.kind == "approval_resolved" && e.actor == "user"));
+    assert!(audit
+        .iter()
+        .any(|e| e.kind == "approval_resolved" && e.actor == "remote:phone"));
+    assert!(audit
+        .iter()
+        .any(|e| e.kind == "approval_resolved" && e.actor == "user"));
     assert!(audit.iter().any(|e| e.kind == "approver_revoked"));
     assert!(state.runs.audit().verify().ok);
 
     // Guessing tokens gets throttled.
     for _ in 0..10 {
-        c.get(format!("{base}/api/approvals")).bearer_auth("sa_appr_guess").send().await.unwrap();
+        c.get(format!("{base}/api/approvals"))
+            .bearer_auth("sa_appr_guess")
+            .send()
+            .await
+            .unwrap();
     }
-    let blocked = c.get(format!("{base}/api/approvals")).bearer_auth("owner-token").send().await.unwrap();
+    let blocked = c
+        .get(format!("{base}/api/approvals"))
+        .bearer_auth("owner-token")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(blocked.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
 
     let _ = server.shutdown_tx.send(true);

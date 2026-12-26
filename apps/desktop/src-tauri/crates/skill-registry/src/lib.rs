@@ -78,9 +78,7 @@ pub fn parse_skill_markdown(raw: &str, source: SkillSource) -> Result<SkillDef, 
     let rest = trimmed
         .strip_prefix("---")
         .ok_or(SkillError::MissingFrontmatter)?;
-    let end = rest
-        .find("\n---")
-        .ok_or(SkillError::MissingFrontmatter)?;
+    let end = rest.find("\n---").ok_or(SkillError::MissingFrontmatter)?;
     let yaml_block = &rest[..end];
     let body = rest[end + 4..].trim().to_string();
     let fm: SkillFrontmatter = serde_yaml::from_str(yaml_block)?;
@@ -114,7 +112,11 @@ impl SkillRegistry {
         }
 
         if let Some(root) = project_root {
-            load_dir(&root.join(".super-agent").join("skills"), SkillSource::Repo, &mut skills);
+            load_dir(
+                &root.join(".super-agent").join("skills"),
+                SkillSource::Repo,
+                &mut skills,
+            );
         }
 
         if let Some(user_dir) = user_skills_dir {
@@ -176,12 +178,20 @@ mod tests {
             reg.get("spec-author").unwrap().permission_profile,
             PermissionProfile::ScopedWrite
         );
-        assert!(!reg.get("spec-author").unwrap().allowed_write_globs.is_empty());
+        assert!(!reg
+            .get("spec-author")
+            .unwrap()
+            .allowed_write_globs
+            .is_empty());
         assert_eq!(
             reg.get("team-handoff").unwrap().permission_profile,
             PermissionProfile::ScopedWrite
         );
-        assert!(!reg.get("team-handoff").unwrap().allowed_write_globs.is_empty());
+        assert!(!reg
+            .get("team-handoff")
+            .unwrap()
+            .allowed_write_globs
+            .is_empty());
         assert_eq!(
             reg.get("task-implementer").unwrap().permission_profile,
             PermissionProfile::Standard
@@ -219,12 +229,24 @@ mod tests {
 
         let reg_repo_only = SkillRegistry::load(Some(repo.path()), None);
         assert_eq!(reg_repo_only.list().len(), 6);
-        assert_eq!(reg_repo_only.get("team-reviewer").unwrap().source, SkillSource::Repo);
-        assert_eq!(reg_repo_only.get("team-reviewer").unwrap().name, "Repo Reviewer");
+        assert_eq!(
+            reg_repo_only.get("team-reviewer").unwrap().source,
+            SkillSource::Repo
+        );
+        assert_eq!(
+            reg_repo_only.get("team-reviewer").unwrap().name,
+            "Repo Reviewer"
+        );
 
         let reg_with_user = SkillRegistry::load(Some(repo.path()), Some(user.path()));
-        assert_eq!(reg_with_user.get("team-reviewer").unwrap().source, SkillSource::UserOverride);
-        assert_eq!(reg_with_user.get("team-reviewer").unwrap().name, "User Reviewer");
+        assert_eq!(
+            reg_with_user.get("team-reviewer").unwrap().source,
+            SkillSource::UserOverride
+        );
+        assert_eq!(
+            reg_with_user.get("team-reviewer").unwrap().name,
+            "User Reviewer"
+        );
     }
 
     #[test]

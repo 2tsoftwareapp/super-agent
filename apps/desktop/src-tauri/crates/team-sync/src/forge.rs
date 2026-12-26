@@ -95,7 +95,12 @@ pub fn parse_remote_url(url: &str) -> (ForgeKind, String, String, String) {
     {
         rest.split_once('/').unwrap_or(("", ""))
     } else {
-        return (ForgeKind::Unknown, String::new(), String::new(), String::new());
+        return (
+            ForgeKind::Unknown,
+            String::new(),
+            String::new(),
+            String::new(),
+        );
     };
 
     let host_lower = host.to_ascii_lowercase();
@@ -154,7 +159,11 @@ pub fn detect_forge(project_root: &Path) -> ForgeInfo {
             .ok()
             .filter(|o| o.status.success())
             .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
-            .and_then(|v| v.get("username").and_then(Value::as_str).map(ToString::to_string)),
+            .and_then(|v| {
+                v.get("username")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string)
+            }),
         _ => None,
     };
 
@@ -180,7 +189,11 @@ pub fn parse_github_pr_list_json(raw: &str) -> Result<Vec<PullRequestSummary>, S
                 .and_then(Value::as_str)
                 .unwrap_or("unknown")
                 .into(),
-            state: v.get("state").and_then(Value::as_str).unwrap_or("OPEN").into(),
+            state: v
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("OPEN")
+                .into(),
             is_draft: v.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
             head_ref: v
                 .get("headRefName")
@@ -232,7 +245,11 @@ pub fn parse_gitlab_mr_list_json(raw: &str) -> Result<Vec<PullRequestSummary>, S
                 .and_then(Value::as_str)
                 .unwrap_or("main")
                 .into(),
-            url: v.get("web_url").and_then(Value::as_str).unwrap_or("").into(),
+            url: v
+                .get("web_url")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
             ci_status: "unknown".into(),
             review_decision: "PENDING".into(),
             forge: ForgeKind::Gitlab,
@@ -268,7 +285,10 @@ pub fn format_review_body_with_checklist(
             checked,
             checklist.len()
         ));
-        out.push_str(&format!("### Reviewer Checklist Sign-off ({checked}/{})\n", checklist.len()));
+        out.push_str(&format!(
+            "### Reviewer Checklist Sign-off ({checked}/{})\n",
+            checklist.len()
+        ));
         for item in checklist {
             let mark = if item.checked { "x" } else { " " };
             out.push_str(&format!("- [{mark}] {}\n", item.label));
@@ -336,8 +356,7 @@ pub fn get_pull_request_detail(
             if !view_out.status.success() {
                 return Err(String::from_utf8_lossy(&view_out.stderr).trim().to_string());
             }
-            let v: Value =
-                serde_json::from_slice(&view_out.stdout).map_err(|e| e.to_string())?;
+            let v: Value = serde_json::from_slice(&view_out.stdout).map_err(|e| e.to_string())?;
 
             let diff_out = Command::new("gh")
                 .args(["pr", "diff", &number.to_string()])
@@ -353,7 +372,11 @@ pub fn get_pull_request_detail(
                 .and_then(Value::as_array)
                 .map(|arr| {
                     arr.iter()
-                        .filter_map(|f| f.get("path").and_then(Value::as_str).map(ToString::to_string))
+                        .filter_map(|f| {
+                            f.get("path")
+                                .and_then(Value::as_str)
+                                .map(ToString::to_string)
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -402,10 +425,22 @@ pub fn get_pull_request_detail(
                     .and_then(Value::as_str)
                     .unwrap_or("unknown")
                     .into(),
-                state: v.get("state").and_then(Value::as_str).unwrap_or("OPEN").into(),
+                state: v
+                    .get("state")
+                    .and_then(Value::as_str)
+                    .unwrap_or("OPEN")
+                    .into(),
                 is_draft: v.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
-                head_ref: v.get("headRefName").and_then(Value::as_str).unwrap_or("").into(),
-                base_ref: v.get("baseRefName").and_then(Value::as_str).unwrap_or("main").into(),
+                head_ref: v
+                    .get("headRefName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .into(),
+                base_ref: v
+                    .get("baseRefName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("main")
+                    .into(),
                 url: v.get("url").and_then(Value::as_str).unwrap_or("").into(),
                 ci_status: "unknown".into(),
                 review_decision: v
@@ -500,7 +535,11 @@ pub fn create_pull_request(
     if !info.cli_available {
         return Err(format!(
             "the `{}` CLI is required to open pull requests",
-            if info.kind == ForgeKind::Github { "gh" } else { "glab" }
+            if info.kind == ForgeKind::Github {
+                "gh"
+            } else {
+                "glab"
+            }
         ));
     }
     commit_all(worktree, title)?;
@@ -519,10 +558,12 @@ pub fn create_pull_request(
     };
     match info.kind {
         ForgeKind::Github => {
-            let mut args = vec!["pr", "create", "--head", &branch, "--title", title, "--body", body]
-                .into_iter()
-                .map(String::from)
-                .collect::<Vec<_>>();
+            let mut args = vec![
+                "pr", "create", "--head", &branch, "--title", title, "--body", body,
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>();
             if let Some(b) = base {
                 args.extend(["--base".to_string(), b.to_string()]);
             }
@@ -530,7 +571,15 @@ pub fn create_pull_request(
         }
         _ => {
             let mut args = vec![
-                "mr", "create", "--source-branch", &branch, "--title", title, "--description", body, "--yes",
+                "mr",
+                "create",
+                "--source-branch",
+                &branch,
+                "--title",
+                title,
+                "--description",
+                body,
+                "--yes",
             ]
             .into_iter()
             .map(String::from)

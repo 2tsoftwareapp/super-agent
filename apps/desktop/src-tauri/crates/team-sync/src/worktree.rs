@@ -50,11 +50,7 @@ pub fn parse_worktree_porcelain(raw: &str) -> Vec<WorktreeInfo> {
         } else if let Some(rest) = trimmed.strip_prefix("HEAD ") {
             head = rest.to_string();
         } else if let Some(rest) = trimmed.strip_prefix("branch ") {
-            branch = Some(
-                rest.strip_prefix("refs/heads/")
-                    .unwrap_or(rest)
-                    .to_string(),
-            );
+            branch = Some(rest.strip_prefix("refs/heads/").unwrap_or(rest).to_string());
         }
     }
     result
@@ -68,7 +64,13 @@ pub fn create_worktree(
 ) -> Result<PathBuf, String> {
     let safe_slug: String = slug
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let wt_dir = project_root
         .join(".super-agent")
@@ -115,7 +117,11 @@ fn exclude_worktree_dir(project_root: &Path) {
         return;
     }
     let rel = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let path = if Path::new(&rel).is_absolute() { PathBuf::from(rel) } else { project_root.join(rel) };
+    let path = if Path::new(&rel).is_absolute() {
+        PathBuf::from(rel)
+    } else {
+        project_root.join(rel)
+    };
     let entry = ".super-agent/worktrees/";
     let existing = std::fs::read_to_string(&path).unwrap_or_default();
     if existing.lines().any(|l| l.trim() == entry) {
@@ -124,7 +130,11 @@ fn exclude_worktree_dir(project_root: &Path) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let sep = if existing.is_empty() || existing.ends_with('\n') { "" } else { "\n" };
+    let sep = if existing.is_empty() || existing.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
     let _ = std::fs::write(&path, format!("{existing}{sep}{entry}\n"));
 }
 
@@ -155,7 +165,11 @@ pub(crate) fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let msg = if err.is_empty() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { err };
+        let msg = if err.is_empty() {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        } else {
+            err
+        };
         Err(format!("git {}: {msg}", args.join(" ")))
     }
 }
@@ -186,11 +200,27 @@ pub fn merge_worktree_branch(
     if target == branch {
         return Err("the project checkout is already on that branch".into());
     }
-    if !git_in(project_root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
-        return Err(format!("`{target}` has uncommitted changes; commit or stash them before merging"));
+    if !git_in(
+        project_root,
+        &["status", "--porcelain", "--untracked-files=no"],
+    )?
+    .is_empty()
+    {
+        return Err(format!(
+            "`{target}` has uncommitted changes; commit or stash them before merging"
+        ));
     }
     commit_all(worktree_path, message)?;
-    if let Err(e) = git_in(project_root, &["merge", "--no-ff", "-m", &format!("Merge {branch}"), &branch]) {
+    if let Err(e) = git_in(
+        project_root,
+        &[
+            "merge",
+            "--no-ff",
+            "-m",
+            &format!("Merge {branch}"),
+            &branch,
+        ],
+    ) {
         let _ = git_in(project_root, &["merge", "--abort"]);
         return Err(format!("merge into `{target}` failed and was aborted: {e}"));
     }
@@ -199,5 +229,7 @@ pub fn merge_worktree_branch(
 
 /// Shared Cargo target directory for worktrees of the same repo when `share_build_cache` is on.
 pub fn shared_cargo_target_dir(project_root: &Path) -> PathBuf {
-    project_root.join(".super-agent").join("shared-cargo-target")
+    project_root
+        .join(".super-agent")
+        .join("shared-cargo-target")
 }
