@@ -1949,8 +1949,6 @@ async fn run_step_inner(
     Ok(RunStatus::Done)
 }
 
-/// Strip a single outer markdown code fence if the model wrapped the artifact.
-
 /// Some tool-trained models (qwen/llama fine-tunes) emit tool calls as literal
 /// text markup even when real tools are provided. Never let that noise reach
 /// an artifact on disk.
