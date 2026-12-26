@@ -226,6 +226,30 @@ pub async fn dispatch_rpc(
             crate::DAEMON_VERSION,
         )),
         "get_startup_warnings" => ok_json(crate::persist::warnings()),
+        "preflight" => ok_json(crate::health::preflight(&state.paths)),
+        "get_storage_usage" => ok_json(crate::health::storage_usage(&state.paths)),
+        "purge_storage" => {
+            #[derive(Deserialize)]
+            struct A {
+                categories: Vec<String>,
+                #[serde(default)]
+                runs_older_than_days: Option<u64>,
+            }
+            let a: A = decode(params)?;
+            let active: Vec<String> = state
+                .runs
+                .list_runs(None)
+                .into_iter()
+                .filter(|r| r.meta.status.is_active())
+                .map(|r| r.meta.run_id)
+                .collect();
+            ok_json(crate::health::purge(
+                &state.paths,
+                &a.categories,
+                &active,
+                a.runs_older_than_days.unwrap_or(30),
+            ))
+        }
         "verify_audit_log" => ok_json(state.runs.audit().verify()),
         "cancel_run" => {
             #[derive(Deserialize, Default)]
