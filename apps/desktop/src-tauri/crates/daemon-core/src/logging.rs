@@ -47,16 +47,46 @@ pub fn redact(input: &str) -> String {
 }
 
 /// `io::Write` adapter that redacts each write (tracing's fmt layer emits one event per write).
-pub struct RedactingWriter<W: Write>(pub W);
+pub struct RedactingWriter<W: Write> {
+    inner: W,
+    /// Bytes of an unfinished line. Redaction runs on whole lines so a secret split
+    /// across two `write` calls is still caught.
+    pending: Vec<u8>,
+}
+
+impl<W: Write> RedactingWriter<W> {
+    pub fn new(inner: W) -> Self {
+        Self { inner, pending: Vec::new() }
+    }
+
+    fn emit(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        let text = String::from_utf8_lossy(bytes);
+        self.inner.write_all(redact(&text).as_bytes())
+    }
+}
 
 impl<W: Write> Write for RedactingWriter<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let text = String::from_utf8_lossy(buf);
-        self.0.write_all(redact(&text).as_bytes())?;
+        self.pending.extend_from_slice(buf);
+        if let Some(pos) = self.pending.iter().rposition(|b| *b == b'\n') {
+            let rest = self.pending.split_off(pos + 1);
+            let lines = std::mem::replace(&mut self.pending, rest);
+            self.emit(&lines)?;
+        }
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
-        self.0.flush()
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Drop for RedactingWriter<W> {
+    fn drop(&mut self) {
+        if !self.pending.is_empty() {
+            let rest = std::mem::take(&mut self.pending);
+            let _ = self.emit(&rest);
+        }
+        let _ = self.inner.flush();
     }
 }
 
@@ -89,6 +119,12 @@ pub fn prune_logs(dir: &Path, max_files: usize, max_bytes: u64) {
 pub fn init(dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     std::fs::create_dir_all(dir).ok()?;
     prune_logs(dir, MAX_LOG_FILES, MAX_LOG_BYTES);
+    // Long-lived daemons: re-enforce the budget periodically, not just at startup.
+    let prune_dir = dir.to_path_buf();
+    let _ = std::thread::Builder::new().name("log-prune".into()).spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+        prune_logs(&prune_dir, MAX_LOG_FILES, MAX_LOG_BYTES);
+    });
     let appender = tracing_appender::rolling::RollingFileAppender::builder()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix("daemon")
@@ -96,7 +132,7 @@ pub fn init(dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
         .max_log_files(MAX_LOG_FILES)
         .build(dir)
         .ok()?;
-    let (writer, guard) = tracing_appender::non_blocking(RedactingWriter(appender));
+    let (writer, guard) = tracing_appender::non_blocking(RedactingWriter::new(appender));
     let filter = tracing_subscriber::EnvFilter::try_from_env("SUPER_AGENT_LOG")
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt()
@@ -183,10 +219,20 @@ mod tests {
 
     #[test]
     fn writer_redacts_output() {
-        let mut w = RedactingWriter(Vec::new());
-        write!(w, "calling with Bearer topsecrettoken123").unwrap();
-        let out = String::from_utf8(w.0).unwrap();
+        let mut w = RedactingWriter::new(Vec::new());
+        write!(w, "calling with Bearer topsecrettoken123\n").unwrap();
+        let out = String::from_utf8(w.inner.clone()).unwrap();
         assert!(!out.contains("topsecrettoken123"));
+        assert!(out.ends_with('\n'));
+    }
+
+    #[test]
+    fn writer_redacts_secret_split_across_writes() {
+        let mut w = RedactingWriter::new(Vec::new());
+        write!(w, "token=Bearer topsecret").unwrap();
+        write!(w, "token123 end\n").unwrap();
+        let out = String::from_utf8(w.inner.clone()).unwrap();
+        assert!(!out.contains("topsecrettoken123"), "{out}");
     }
 
     #[test]
