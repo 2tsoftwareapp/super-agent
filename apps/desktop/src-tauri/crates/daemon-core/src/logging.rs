@@ -56,7 +56,10 @@ pub struct RedactingWriter<W: Write> {
 
 impl<W: Write> RedactingWriter<W> {
     pub fn new(inner: W) -> Self {
-        Self { inner, pending: Vec::new() }
+        Self {
+            inner,
+            pending: Vec::new(),
+        }
     }
 
     fn emit(&mut self, bytes: &[u8]) -> std::io::Result<()> {
@@ -100,7 +103,13 @@ pub fn prune_logs(dir: &Path, max_files: usize, max_bytes: u64) {
         .filter(|e| e.file_name().to_string_lossy().contains(".log"))
         .filter_map(|e| {
             let m = e.metadata().ok()?;
-            m.is_file().then(|| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()))
+            m.is_file().then(|| {
+                (
+                    m.modified().unwrap_or(std::time::UNIX_EPOCH),
+                    m.len(),
+                    e.path(),
+                )
+            })
         })
         .collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0)); // newest first
@@ -121,10 +130,12 @@ pub fn init(dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     prune_logs(dir, MAX_LOG_FILES, MAX_LOG_BYTES);
     // Long-lived daemons: re-enforce the budget periodically, not just at startup.
     let prune_dir = dir.to_path_buf();
-    let _ = std::thread::Builder::new().name("log-prune".into()).spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(3600));
-        prune_logs(&prune_dir, MAX_LOG_FILES, MAX_LOG_BYTES);
-    });
+    let _ = std::thread::Builder::new()
+        .name("log-prune".into())
+        .spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            prune_logs(&prune_dir, MAX_LOG_FILES, MAX_LOG_BYTES);
+        });
     let appender = tracing_appender::rolling::RollingFileAppender::builder()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix("daemon")
@@ -146,7 +157,9 @@ pub fn init(dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
 
 fn tail_of(path: &Path, max_bytes: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return String::new();
+    };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(max_bytes)));
     let mut buf = Vec::new();
@@ -157,16 +170,24 @@ fn tail_of(path: &Path, max_bytes: u64) -> String {
 /// Build a shareable diagnostics bundle (pretty JSON): version, OS, redacted recent logs and
 /// provider setup. Contains no credentials and no project source files.
 pub fn export_diagnostics(paths: &DaemonPaths, version: &str) -> String {
-    let mut logs: Vec<(std::time::SystemTime, String, String)> = std::fs::read_dir(paths.logs_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains(".log"))
-        .map(|e| {
-            let modified = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-            (modified, e.file_name().to_string_lossy().into_owned(), tail_of(&e.path(), 200 * 1024))
-        })
-        .collect();
+    let mut logs: Vec<(std::time::SystemTime, String, String)> =
+        std::fs::read_dir(paths.logs_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".log"))
+            .map(|e| {
+                let modified = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                (
+                    modified,
+                    e.file_name().to_string_lossy().into_owned(),
+                    tail_of(&e.path(), 200 * 1024),
+                )
+            })
+            .collect();
     logs.sort_by_key(|l| std::cmp::Reverse(l.0));
     logs.truncate(MAX_LOG_FILES);
 
@@ -204,7 +225,15 @@ mod tests {
         ];
         for c in cases {
             let r = redact(c);
-            for secret in ["abcDEF123456xyz", "AAAAAAAAAAAAAAAA", "supersecretvalue", "1234567890abcdef", "abcdefghijklmnopqrstuvwxyz0123456789", "hunter2", "1234567890abcdefghijklmnop"] {
+            for secret in [
+                "abcDEF123456xyz",
+                "AAAAAAAAAAAAAAAA",
+                "supersecretvalue",
+                "1234567890abcdef",
+                "abcdefghijklmnopqrstuvwxyz0123456789",
+                "hunter2",
+                "1234567890abcdefghijklmnop",
+            ] {
                 assert!(!r.contains(secret), "{c} -> {r}");
             }
             assert!(r.contains(REDACTED), "{c} -> {r}");
@@ -242,7 +271,12 @@ mod tests {
             let p = tmp.path().join(format!("daemon.2026-01-{:02}.log", i + 1));
             std::fs::write(&p, "x").unwrap();
             let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + i * 100);
-            std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
         }
         prune_logs(tmp.path(), 7, u64::MAX);
         let left: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().flatten().collect();
@@ -258,7 +292,12 @@ mod tests {
             let p = tmp.path().join(format!("daemon.{i}.log"));
             std::fs::write(&p, vec![b'x'; 100]).unwrap();
             let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + i * 100);
-            std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
         }
         prune_logs(tmp.path(), 7, 150);
         assert!(tmp.path().join("daemon.2.log").exists());
