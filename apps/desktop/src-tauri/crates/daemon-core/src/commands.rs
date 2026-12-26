@@ -1888,7 +1888,10 @@ fn write_preview(root: &Path, rel: &str, content: &str) -> String {
         Some(_) => format!("{rel}: content unchanged"),
         None => {
             if content.len() > 2000 {
-                format!("new file:\n{}\n… [{} more bytes]", &content[..2000], content.len() - 2000)
+                {
+                let head = executor::truncate_utf8(content, 2000);
+                format!("new file:\n{}\n… [{} more bytes]", head, content.len() - head.len())
+            }
             } else {
                 format!("new file:\n{content}")
             }

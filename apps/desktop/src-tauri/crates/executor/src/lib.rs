@@ -116,6 +116,44 @@ pub fn default_denylist() -> Vec<String> {
     .collect()
 }
 
+/// Longest prefix of `s` that is at most `max_bytes` long and ends on a char boundary.
+pub fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+#[cfg(unix)]
+fn shell_command(cmd: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("sh");
+    c.arg("-c").arg(cmd);
+    c
+}
+
+#[cfg(windows)]
+fn shell_command(cmd: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("cmd");
+    c.arg("/C").arg(cmd);
+    c
+}
+
+/// Kill the whole process group led by `pid` (the shell and anything it spawned).
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    // SAFETY: plain syscall; a negative pid targets the process group.
+    unsafe {
+        libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_process_group(_pid: u32) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +195,44 @@ mod tests {
             .await
             .unwrap();
         assert!(!out.contains("sekret-value"));
+    }
+
+    #[test]
+    fn truncate_utf8_respects_char_boundary() {
+        let s = "ệ".repeat(50_000); // 3 bytes each, 150_000 bytes
+        let t = truncate_utf8(&s, 100_000);
+        assert!(t.len() <= 100_000);
+        assert!(t.chars().all(|c| c == 'ệ'));
+        assert_eq!(truncate_utf8("abc", 10), "abc");
+    }
+
+    #[tokio::test]
+    async fn read_file_large_multibyte_does_not_panic() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "ệ".repeat(50_000)).unwrap();
+        let out = execute_tool(tmp.path(), "read_file", &serde_json::json!({"path": "a.md"}), &[])
+            .await
+            .unwrap();
+        assert!(out.contains("truncated"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_shell_timeout_kills_process_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = format!("sleep {}", 7000 + std::process::id() % 1000);
+        let cmd = format!("{marker} & {marker}; true");
+        let res = execute_tool(
+            tmp.path(),
+            "run_shell",
+            &serde_json::json!({"command": cmd, "timeout_secs": 1}),
+            &[],
+        )
+        .await;
+        assert!(res.is_err());
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let ps = std::process::Command::new("pgrep").args(["-f", &marker]).output().unwrap();
+        assert!(ps.stdout.is_empty(), "orphan processes left: {:?}", String::from_utf8_lossy(&ps.stdout));
     }
 
     #[test]
@@ -380,7 +456,7 @@ pub async fn execute_tool(
             let path = resolve_scoped(root, rel)?;
             let content = std::fs::read_to_string(&path)?;
             Ok(if content.len() > 100_000 {
-                format!("{}…\n[truncated at 100k chars]", &content[..100_000])
+                format!("{}…\n[truncated at 100k bytes]", truncate_utf8(&content, 100_000))
             } else {
                 content
             })
@@ -447,8 +523,15 @@ pub async fn execute_tool(
             let cmd = input.get("command").and_then(Value::as_str).unwrap_or("");
             check_command(cmd, denylist, &[])?;
             let timeout = input.get("timeout_secs").and_then(Value::as_u64).unwrap_or(120);
-            let mut command = tokio::process::Command::new("sh");
-            command.arg("-c").arg(cmd);
+            let mut command = shell_command(cmd);
+            command
+                .current_dir(root)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .kill_on_drop(true);
+            #[cfg(unix)]
+            command.process_group(0);
             // Never hand provider keys / tokens to agent-run commands.
             for (k, _) in std::env::vars_os() {
                 let up = k.to_string_lossy().to_uppercase();
@@ -459,11 +542,23 @@ pub async fn execute_tool(
                     command.env_remove(&k);
                 }
             }
-            let child = command.current_dir(root).output();
-            let out = tokio::time::timeout(std::time::Duration::from_secs(timeout), child)
-                .await
-                .map_err(|_| ExecutorError::Denied(format!("timeout after {timeout}s: {cmd}")))?
-                .map_err(ExecutorError::Io)?;
+            let child = command.spawn().map_err(ExecutorError::Io)?;
+            let pid = child.id();
+            let out = match tokio::time::timeout(
+                std::time::Duration::from_secs(timeout),
+                child.wait_with_output(),
+            )
+            .await
+            {
+                Ok(res) => res.map_err(ExecutorError::Io)?,
+                Err(_) => {
+                    // The future (and its direct child) is dropped; also reap grandchildren.
+                    if let Some(pid) = pid {
+                        kill_process_group(pid);
+                    }
+                    return Err(ExecutorError::Denied(format!("timeout after {timeout}s: {cmd}")));
+                }
+            };
             let stdout = String::from_utf8_lossy(&out.stdout);
             let stderr = String::from_utf8_lossy(&out.stderr);
             let mut text = String::new();
@@ -478,7 +573,7 @@ pub async fn execute_tool(
                 text.push_str(&stderr);
             }
             if text.len() > 50_000 {
-                text = format!("{}…\n[truncated]", &text[..50_000]);
+                text = format!("{}…\n[truncated]", truncate_utf8(&text, 50_000));
             }
             Ok(format!("exit {}: {}", out.status.code().unwrap_or(-1), if text.is_empty() { "(no output)".into() } else { text }))
         }
