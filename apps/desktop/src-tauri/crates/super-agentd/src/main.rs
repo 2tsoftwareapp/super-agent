@@ -57,6 +57,9 @@ async fn run_serve(args: &[String]) -> i32 {
         return 1;
     }
 
+    // Rolling, redacted file logs; guard must live until exit so buffered lines are flushed.
+    let _log_guard = daemon_core::logging::init(&paths.logs_dir());
+
     let _lock_guard = match acquire_lock(&paths.daemon_lock_path()) {
         Ok(g) => g,
         Err(e) => {

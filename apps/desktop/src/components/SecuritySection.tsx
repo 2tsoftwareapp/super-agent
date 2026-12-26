@@ -115,6 +115,15 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
     }
   };
 
+  const exportDiagnostics = async () => {
+    try {
+      const text = await rpc<string>("export_diagnostics");
+      download("super-agent-diagnostics.json", text, "application/json");
+    } catch (e) {
+      toast.error("Couldn't export diagnostics", String(e));
+    }
+  };
+
   const verify = async () => {
     try {
       setReport(await rpc<VerifyReport>("verify_audit_log"));
@@ -256,6 +265,21 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
                 : `Broken at entry ${report.broken_at}: the log was modified.`}
             </p>
           )}
+        </div>
+      </section>
+
+      <section className="sa-settings-group">
+        <h2 className="sa-doc-h2">Diagnostics</h2>
+        <div className="sa-settings-surface">
+          <p className="sa-setting-desc">
+            Logs rotate daily (7 files, 20 MB max). API keys and tokens are redacted. The export bundles recent logs, the
+            app version, your OS and which providers are configured. It never includes keys or project files.
+          </p>
+          <div className="sa-setting-row">
+            <button type="button" className="sa-btn-ghost sa-btn-sm" onClick={() => void exportDiagnostics()}>
+              Export diagnostics
+            </button>
+          </div>
         </div>
       </section>
 
