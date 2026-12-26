@@ -411,7 +411,10 @@ pub async fn execute_tool(
             // Never hand provider keys / tokens to agent-run commands.
             for (k, _) in std::env::vars_os() {
                 let up = k.to_string_lossy().to_uppercase();
-                if ["_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"].iter().any(|suf| up.ends_with(suf)) {
+                if up == "API_KEY"
+                    || up.contains("SECRET_ACCESS_KEY")
+                    || ["_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"].iter().any(|suf| up.ends_with(suf))
+                {
                     command.env_remove(&k);
                 }
             }

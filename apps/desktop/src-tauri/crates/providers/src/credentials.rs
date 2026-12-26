@@ -37,6 +37,8 @@ fn write_store(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), C
     // Create with owner-only permissions from the first byte (no umask window), then
     // atomically replace so a crash never leaves a truncated key file.
     let tmp = path.with_extension("json.tmp");
+    // A stale tmp from a crash would keep its old (possibly looser) mode.
+    let _ = std::fs::remove_file(&tmp);
     {
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
