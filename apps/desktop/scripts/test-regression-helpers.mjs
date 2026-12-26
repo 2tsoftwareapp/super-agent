@@ -128,10 +128,10 @@ const commandsSource =
   assert.match(appSource, /if \(selectNewest\) return state\.features\[state\.features\.length - 1\]/, "specify completion selects the newest created feature");
   assert.match(appSource, /setActiveStep\("specify"\)/, "specify completion returns to the workspace whose spec is opened");
   assert.match(appSource, /completedFeatureSlug != null/, "failed specify runs do not trigger created-feature navigation");
-  assert.match(commandsSource, /RunContext \{ feature_slug: Option<String> \}/, "backend streams the feature target pinned to each run");
+  assert.match(commandsSource, /RunContext \{\s*feature_slug: Option<String>,?\s*\}/, "backend streams the feature target pinned to each run");
   assert.match(commandsSource, /emit\(StepStreamPayload::RunContext/, "backend emits run context before streaming output");
   assert.match(commandsSource, /specify_context_pending/, "specify migration waits until the new feature artifact exists so failed runs keep their prompt in the originating workspace");
-  assert.match(commandsSource, /Done \{ feature_slug: Option<String> \}/, "done events report whether a feature artifact was actually committed");
+  assert.match(commandsSource, /Done \{\s*feature_slug: Option<String>,?\s*\}/, "done events report whether a feature artifact was actually committed");
   assert.match(appSource, /close_project_lsp/, "switching projects shuts down language servers for the previous project");
   assert.match(commandsSource, /shutdown_project/, "backend exposes project-scoped LSP shutdown");
 }
