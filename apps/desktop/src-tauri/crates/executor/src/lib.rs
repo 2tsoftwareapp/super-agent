@@ -151,7 +151,15 @@ fn kill_process_group(pid: u32) {
     }
 }
 
-#[cfg(not(unix))]
+/// Windows: `taskkill /T /F` ends the shell and its whole process tree.
+#[cfg(windows)]
+fn kill_process_group(pid: u32) {
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .output();
+}
+
+#[cfg(not(any(unix, windows)))]
 fn kill_process_group(_pid: u32) {}
 
 #[cfg(test)]
