@@ -24,7 +24,6 @@ speckit-core = { path = "../speckit-core" }
 providers = { path = "../providers" }
 executor = { path = "../executor" }
 agent-loop = { path = "../agent-loop" }
-app-state = { path = "../app-state" }
 memory-bridge = { path = "../memory-bridge" }
 search = { path = "../search" }
 lsp = { path = "../lsp" }

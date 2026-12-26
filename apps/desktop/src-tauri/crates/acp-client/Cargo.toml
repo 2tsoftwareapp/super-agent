@@ -16,7 +16,6 @@ async-trait = "0.1"
 tokio-util = { version = "0.7", features = ["rt"] }
 agent-loop = { path = "../agent-loop" }
 providers = { path = "../providers" }
-executor = { path = "../executor" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

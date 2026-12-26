@@ -8,7 +8,6 @@ version = "0.3.0"
 dependencies = [
  "agent-loop",
  "async-trait",
- "executor",
  "futures-util",
  "libc",
  "providers",
@@ -1042,7 +1041,6 @@ dependencies = [
  "acp-client",
  "agent-loop",
  "anyhow",
- "app-state",
  "async-trait",
  "dirs 5.0.1",
  "executor",
