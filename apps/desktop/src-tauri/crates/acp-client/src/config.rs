@@ -263,25 +263,14 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             id: "codex".into(),
             display: "Codex CLI".into(),
             kind: AgentKind::ExternalStdio,
-            // The codex CLI has no ACP mode; Zed's adapter wraps it.
+            // The codex CLI has no ACP mode; the ACP project's adapter wraps it (replaces
+            // `@zed-industries/codex-acp`, which cannot decode current model catalogs). Its start
+            // mode is chosen with `session/set_mode`, not argv.
             command: Some("npx".into()),
-            args: vec!["-y".into(), "@zed-industries/codex-acp".into()],
+            args: vec!["-y".into(), "@agentclientprotocol/codex-acp".into()],
             default_model: Some("gpt-5.4".into()),
             detected: false,
-            mode_args: {
-                let workspace = vec![
-                    "-c".into(), r#"sandbox_mode="workspace-write""#.into(),
-                    "-c".into(), r#"approval_policy="on-request""#.into(),
-                ];
-                BTreeMap::from([
-                    ("ask".into(), workspace.clone()),
-                    ("auto-edit".into(), workspace),
-                    ("full-auto".into(), vec![
-                        "-c".into(), r#"sandbox_mode="danger-full-access""#.into(),
-                        "-c".into(), r#"approval_policy="never""#.into(),
-                    ]),
-                ])
-            },
+            mode_args: BTreeMap::new(),
         },
         AcpAgentEntry {
             id: "agy".into(),
@@ -382,9 +371,13 @@ impl AgentsConfig {
             match self.agents.iter_mut().find(|a| a.id == def.id) {
                 None => self.agents.push(def),
                 Some(existing) => {
-                    if def.id == "codex" && existing.command.as_deref() == Some("codex") {
+                    if def.id == "codex"
+                        && (existing.command.as_deref() == Some("codex")
+                            || existing.args.iter().any(|a| a == "@zed-industries/codex-acp"))
+                    {
                         existing.command = def.command;
                         existing.args = def.args;
+                        existing.mode_args.clear();
                     }
                     if existing.mode_args.is_empty() && !def.mode_args.is_empty() {
                         existing.mode_args = def.mode_args;
@@ -429,30 +422,19 @@ mod mode_args_tests {
     use super::*;
 
     #[test]
-    fn codex_mode_args_are_appended_and_migrated() {
+    fn codex_uses_acp_adapter_and_old_entries_migrate() {
         let codex = default_agents().into_iter().find(|a| a.id == "codex").unwrap();
-        for mode in ["ask", "auto-edit"] {
-            assert_eq!(codex.args_for(mode), vec![
-                "-y", "@zed-industries/codex-acp",
-                "-c", r#"sandbox_mode="workspace-write""#,
-                "-c", r#"approval_policy="on-request""#,
-            ]);
-        }
-        assert_eq!(codex.args_for("full-auto"), vec![
-            "-y", "@zed-industries/codex-acp",
-            "-c", r#"sandbox_mode="danger-full-access""#,
-            "-c", r#"approval_policy="never""#,
-        ]);
+        assert_eq!(codex.args_for("full-auto"), vec!["-y", "@agentclientprotocol/codex-acp"]);
 
-        for command in ["npx", "codex"] {
+        for (command, args) in [("codex", vec![]), ("npx", vec!["-y".to_string(), "@zed-industries/codex-acp".to_string()])] {
             let mut old = AgentsConfig::default();
             let saved = old.agents.iter_mut().find(|a| a.id == "codex").unwrap();
             saved.command = Some(command.into());
-            saved.mode_args.clear();
+            saved.args = args;
             old.migrate_defaults();
             let migrated = old.agents.iter().find(|a| a.id == "codex").unwrap();
             assert_eq!(migrated.command, codex.command);
-            assert_eq!(migrated.mode_args, codex.mode_args);
+            assert_eq!(migrated.args, codex.args);
         }
     }
 

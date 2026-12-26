@@ -48,7 +48,7 @@ A phone can only answer prompts the agent actually raises. Before a run, the dae
 |---|---|
 | Built-in (`builtin`) | The host enforces the approval level and all project rules, including `deny_commands` and `protected_paths`. |
 | Claude Code | The adapter sets the session mode to `default`, `acceptEdits` or `bypassPermissions`. `deny_commands` and `protected_paths` are passed as `disallowedTools` in `session/new`, so they are enforced even in `bypassPermissions` (tested). |
-| Codex | Uses `sandbox_mode` and `approval_policy` flags with session modes `read-only`, `auto` or `full-access`. |
+| Codex | Uses session modes `read-only` (ask), `workspace-write` (auto-edit) or `agent-full-access` (full-auto) via the `@agentclientprotocol/codex-acp` adapter. |
 | agy | **Do not rely on `ask`.** In local tests, `default` ran shell commands without prompting, `--sandbox` imposed no restrictions, and a `permissions.ask` rule in agy's `settings.json` did not make it prompt. A `permissions.deny` rule in that file does block commands, but it is a global user setting, not per project. The other modes are `accept-edits` and `auto`. Full auto also adds `--dangerously-skip-permissions`. |
 | opencode | Only the two pre-run checks apply. It offers no permission modes or flags to enforce the selected level. |
 

@@ -216,7 +216,7 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
           {[
             ["Built-in", "Super Agent enforces all project rules, including blocked commands and protected paths."],
             ["Claude Code", "The adapter sets default, acceptEdits or bypassPermissions. Blocked commands and protected paths are enforced through disallowedTools, even in full auto."],
-            ["Codex", "Uses sandbox_mode and approval_policy flags with read-only, auto or full-access session modes."],
+            ["Codex", "Uses read-only, workspace-write or agent-full-access session modes via the codex-acp adapter."],
             ["agy", "Ask first is unreliable. In local tests, default ran shell commands without prompting; --sandbox and an ask rule in agy's settings had no effect (a deny rule in settings.json does block, but it is global). Auto-edit uses accept-edits. Full auto uses auto with --dangerously-skip-permissions."],
             ["opencode", "Only the mode cap and allowed agents list apply. No permission mode or flag enforces the selected level."],
           ].map(([agent, detail]) => (

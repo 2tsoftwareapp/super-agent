@@ -124,8 +124,9 @@ pub(crate) fn native_permission_mode(agent_id: &str, mode: executor::ApprovalMod
         ("agy", Ask) => "default",
         ("agy", AutoEdit) => "accept-edits",
         ("agy", FullAuto) => "auto",
-        ("codex", Ask | AutoEdit) => "auto",
-        ("codex", FullAuto) => "full-access",
+        ("codex", Ask) => "read-only",
+        ("codex", AutoEdit) => "workspace-write",
+        ("codex", FullAuto) => "agent-full-access",
         _ => return None,
     })
 }
