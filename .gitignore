@@ -29,3 +29,5 @@ Thumbs.db
 
 # legacy source repos — kept locally as reference, not tracked
 imports/
+# turbo build cache
+.turbo/
