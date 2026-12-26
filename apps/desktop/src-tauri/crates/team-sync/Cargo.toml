@@ -7,8 +7,6 @@ description = "GitHub & GitLab Forge adapter (gh/glab CLI), CODEOWNERS, PR Check
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
-tokio = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]

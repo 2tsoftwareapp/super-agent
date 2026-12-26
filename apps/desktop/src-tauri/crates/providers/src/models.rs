@@ -40,28 +40,6 @@ pub async fn fetch_openrouter_models(
     Ok(parsed.data)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_models_response_shape() {
-        let json = r#"{"data":[{"id":"anthropic/claude-sonnet-4.5","name":"Claude Sonnet 4.5","context_length":200000},{"id":"openai/gpt-5.1","name":"GPT-5.1"}]}"#;
-        let parsed: ModelsResponse = serde_json::from_str(json).unwrap();
-        assert_eq!(parsed.data.len(), 2);
-        assert_eq!(parsed.data[0].id, "anthropic/claude-sonnet-4.5");
-        assert_eq!(parsed.data[0].context_length, Some(200000));
-        assert_eq!(parsed.data[1].context_length, None);
-    }
-
-    #[test]
-    fn parses_anthropic_models_shape() {
-        let json = r#"{"data":[{"id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5","type":"model"}],"has_more":false}"#;
-        let parsed: AnthropicModelsResponse = serde_json::from_str(json).unwrap();
-        assert_eq!(parsed.data[0].id, "claude-sonnet-4-5");
-    }
-}
-
 #[derive(Debug, Deserialize)]
 struct AnthropicModelsResponse {
     data: Vec<AnthropicModel>,
@@ -150,4 +128,26 @@ pub async fn fetch_models(
         .collect();
     models.sort_by(|a, b| b.id.cmp(&a.id));
     Ok(models)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_models_response_shape() {
+        let json = r#"{"data":[{"id":"anthropic/claude-sonnet-4.5","name":"Claude Sonnet 4.5","context_length":200000},{"id":"openai/gpt-5.1","name":"GPT-5.1"}]}"#;
+        let parsed: ModelsResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.data.len(), 2);
+        assert_eq!(parsed.data[0].id, "anthropic/claude-sonnet-4.5");
+        assert_eq!(parsed.data[0].context_length, Some(200000));
+        assert_eq!(parsed.data[1].context_length, None);
+    }
+
+    #[test]
+    fn parses_anthropic_models_shape() {
+        let json = r#"{"data":[{"id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5","type":"model"}],"has_more":false}"#;
+        let parsed: AnthropicModelsResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.data[0].id, "claude-sonnet-4-5");
+    }
 }
