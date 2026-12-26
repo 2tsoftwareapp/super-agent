@@ -121,6 +121,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn protected_paths_always_need_approval() {
+        for p in [".git/hooks/pre-commit", "package.json", "web/package.json", ".env.local",
+                  ".vscode/tasks.json", ".cargo/config.toml", "Makefile", "scripts/run.sh",
+                  ".speckit-desktop/audit.jsonl", ".aix/static/policy.toml", "./.GIT/config"] {
+            assert!(is_protected_path(p), "{p} should be protected");
+            assert!(tool_call_requires_approval(
+                "write_file", &serde_json::json!({"path": p}), ApprovalMode::FullAuto), "{p}");
+        }
+        for p in ["src/main.rs", "README.md", "docs/git-notes.md", ""] {
+            assert!(!is_protected_path(p), "{p} should not be protected");
+        }
+        assert!(!tool_call_requires_approval(
+            "write_file", &serde_json::json!({"path": "src/a.rs"}), ApprovalMode::AutoEdit));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_shell_does_not_leak_api_keys() {
+        std::env::set_var("AIXTEST_API_KEY", "sekret-value");
+        let tmp = tempfile::tempdir().unwrap();
+        let out = execute_tool(tmp.path(), "run_shell", &serde_json::json!({"command": "env"}), &[])
+            .await
+            .unwrap();
+        assert!(!out.contains("sekret-value"));
+    }
+
+    #[test]
     fn normal_paths_resolve() {
         let tmp = tempfile::tempdir().unwrap();
         let p = resolve_scoped(tmp.path(), "src/main.rs").unwrap();
@@ -255,6 +282,37 @@ pub fn read_only_tool_defs() -> Vec<providers::ToolDef> {
         .collect()
 }
 
+/// Paths whose modification can change what later commands do (git hooks, build/task
+/// scripts, env loaders, the audit log). Writes here are never auto-approved.
+pub fn is_protected_path(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/").to_lowercase();
+    let parts: Vec<&str> = norm.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
+    let Some(file) = parts.last() else { return false };
+    const DIRS: [&str; 6] = [".git", ".aix", ".speckit-desktop", ".vscode", ".cargo", ".husky"];
+    const FILES: [&str; 10] = [
+        "package.json", ".envrc", "makefile", "justfile", "build.rs",
+        ".gitmodules", ".npmrc", ".pre-commit-config.yaml",
+        "dockerfile", "docker-compose.yml",
+    ];
+    parts.iter().any(|c| DIRS.contains(c))
+        || FILES.contains(file)
+        || file.starts_with(".env")
+        || file.ends_with(".sh")
+}
+
+/// Per-call approval decision: like [`tool_requires_approval`], but mutations of
+/// protected paths always require approval, even in auto-edit / full-auto.
+pub fn tool_call_requires_approval(name: &str, input: &Value, mode: ApprovalMode) -> bool {
+    if tool_requires_approval(name, mode) {
+        return true;
+    }
+    matches!(name, "write_file" | "edit_file")
+        && input
+            .get("path")
+            .and_then(Value::as_str)
+            .is_some_and(is_protected_path)
+}
+
 pub fn tool_requires_approval(name: &str, mode: ApprovalMode) -> bool {
     if name == "run_shell" {
         return true;
@@ -348,11 +406,16 @@ pub async fn execute_tool(
             let cmd = input.get("command").and_then(Value::as_str).unwrap_or("");
             check_command(cmd, denylist, &[])?;
             let timeout = input.get("timeout_secs").and_then(Value::as_u64).unwrap_or(120);
-            let child = tokio::process::Command::new("sh")
-                .arg("-c")
-                .arg(cmd)
-                .current_dir(root)
-                .output();
+            let mut command = tokio::process::Command::new("sh");
+            command.arg("-c").arg(cmd);
+            // Never hand provider keys / tokens to agent-run commands.
+            for (k, _) in std::env::vars_os() {
+                let up = k.to_string_lossy().to_uppercase();
+                if ["_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"].iter().any(|suf| up.ends_with(suf)) {
+                    command.env_remove(&k);
+                }
+            }
+            let child = command.current_dir(root).output();
             let out = tokio::time::timeout(std::time::Duration::from_secs(timeout), child)
                 .await
                 .map_err(|_| ExecutorError::Denied(format!("timeout after {timeout}s: {cmd}")))?
