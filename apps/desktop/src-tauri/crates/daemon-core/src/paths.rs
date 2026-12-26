@@ -56,10 +56,15 @@ impl DaemonPaths {
         self.home.join("daemon.log")
     }
 
+    pub fn logs_dir(&self) -> PathBuf {
+        self.home.join("logs")
+    }
+
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.home)?;
         std::fs::create_dir_all(self.memory_dir())?;
         std::fs::create_dir_all(self.runs_dir())?;
+        std::fs::create_dir_all(self.logs_dir())?;
         Ok(())
     }
 

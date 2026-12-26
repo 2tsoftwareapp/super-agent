@@ -8,6 +8,7 @@ pub mod audit;
 pub mod automations;
 pub mod commands;
 pub mod events;
+pub mod logging;
 pub mod paths;
 pub mod policy;
 pub mod rpc;

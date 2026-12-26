@@ -221,6 +221,7 @@ pub async fn dispatch_rpc(
                     .export(&a.filter, a.format.as_deref().unwrap_or("json"))?,
             )
         }
+        "export_diagnostics" => ok_json(crate::logging::export_diagnostics(&state.paths, crate::DAEMON_VERSION)),
         "verify_audit_log" => ok_json(state.runs.audit().verify()),
         "cancel_run" => {
             #[derive(Deserialize, Default)]
