@@ -3,6 +3,7 @@ import { rpc as invoke } from "../lib/daemon";
 import { useAppToast } from "../lib/toast";
 import { CustomSelect } from "./CustomSelect";
 import type { ParallelPlan, ParallelStatus, ParallelTask, ParallelTaskState } from "../types";
+import { DEFAULT_MODEL } from "../lib/modelIds";
 
 const COLUMNS: { label: string; dot: string; states: ParallelTaskState[] }[] = [
   { label: "Running", dot: "accent pulse", states: ["running"] },
@@ -16,7 +17,7 @@ const COLUMNS: { label: string; dot: string; states: ParallelTaskState[] }[] = [
 /** The composer's provider, agent and approval level, as Compare uses them. */
 function composerSettings() {
   const agentId = localStorage.getItem("super-agent-acp-agent") ?? "builtin";
-  let model = localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5";
+  let model = localStorage.getItem("super-agent-model") ?? DEFAULT_MODEL;
   if (agentId !== "builtin") {
     try {
       model = JSON.parse(localStorage.getItem("super-agent-acp-models") ?? "{}")[agentId] ?? "";

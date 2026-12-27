@@ -358,11 +358,11 @@ let agentsConfig = {
   agents: [
     { id: "builtin", display: "Super Agent (built-in)", kind: "builtin", command: null, args: [], default_model: null, detected: true },
     { id: "opencode", display: "OpenCode", kind: "external-stdio", command: "opencode", args: ["acp"], default_model: "openai/chat-latest", detected: true },
-    { id: "claude-code", display: "Claude Code", kind: "external-stdio", command: "claude", args: ["acp"], default_model: "claude-sonnet-4-5", detected: true },
+    { id: "claude-code", display: "Claude Code", kind: "external-stdio", command: "claude", args: ["acp"], default_model: "claude-sonnet-5-6", detected: true },
   ],
   profiles: {
     coder: { agent_id: "opencode", model: "openai/chat-latest", mode: "build" },
-    reasoning: { agent_id: "claude-code", model: "claude-sonnet-4-5", mode: "plan" },
+    reasoning: { agent_id: "claude-code", model: "claude-sonnet-5-6", mode: "plan" },
   },
   guards: {
     acp_permission_intercept: true,
@@ -442,8 +442,8 @@ async function handleRpc(method, params) {
       return null;
     case "list_models":
       return [
-        { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
-        { id: "claude-opus-4-5", name: "Claude Opus 4.5" },
+        { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+        { id: "claude-opus-5-6", name: "Claude Opus 5.6" },
       ];
     case "get_agents_config":
       return agentsConfig;
@@ -456,7 +456,7 @@ async function handleRpc(method, params) {
         agent_version: "1.4.0",
         models: [
           { value: "openai/chat-latest", name: "GPT-5 Chat Latest" },
-          { value: "anthropic/claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+          { value: "anthropic/claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
         ],
         current_model: "openai/chat-latest",
         modes: ["build", "plan"],

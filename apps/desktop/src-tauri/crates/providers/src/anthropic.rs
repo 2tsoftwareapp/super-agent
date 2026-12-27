@@ -121,11 +121,36 @@ impl AnthropicMapper {
     }
 }
 
+/// Current models always think, and thinking counts toward `max_tokens`. Callers size their
+/// limit for the answer alone, so this is added on top.
+const THINKING_HEADROOM: u32 = 16_000;
+
+/// Ids the Claude API no longer serves, mapped to their replacement. Saved automations and
+/// role profiles can still hold one. Mirrored in `apps/desktop/src/lib/modelIds.ts`.
+pub fn replace_retired_model(model: &str) -> &str {
+    match model {
+        "claude-sonnet-4-5"
+        | "claude-sonnet-4-5-20250929"
+        | "claude-sonnet-4-0"
+        | "claude-sonnet-4-20250514"
+        | "claude-3-7-sonnet-latest"
+        | "claude-3-7-sonnet-20250219" => "claude-sonnet-5-6",
+        "claude-opus-4-1"
+        | "claude-opus-4-1-20250805"
+        | "claude-opus-4-0"
+        | "claude-opus-4-20250514" => "claude-opus-5-6",
+        "claude-3-5-haiku-latest" | "claude-3-5-haiku-20241022" | "claude-3-haiku-20240307" => {
+            "claude-haiku-5-5"
+        }
+        other => other,
+    }
+}
+
 /// Build the Anthropic request body from a CompletionRequest.
 pub fn build_request_body(req: &crate::CompletionRequest) -> Value {
     let mut body = serde_json::json!({
-        "model": req.model,
-        "max_tokens": req.max_tokens,
+        "model": replace_retired_model(&req.model),
+        "max_tokens": req.max_tokens + THINKING_HEADROOM,
         "stream": true,
         "messages": req.messages.iter().filter(|m| m.role != crate::Role::System).map(|m| {
             let role = match m.role {
@@ -281,6 +306,11 @@ mod tests {
         };
         let body = build_request_body(&req);
         assert_eq!(body["system"], "be helpful");
+        assert_eq!(
+            body["model"], "claude-sonnet-5-6",
+            "retired ids are replaced"
+        );
+        assert_eq!(body["max_tokens"], 1024 + super::THINKING_HEADROOM);
         let msgs = body["messages"].as_array().unwrap();
         assert_eq!(msgs.len(), 1, "system role messages must not be inlined");
         assert_eq!(msgs[0]["role"], "user");

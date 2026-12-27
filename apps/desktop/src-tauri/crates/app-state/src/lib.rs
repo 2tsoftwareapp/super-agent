@@ -35,7 +35,7 @@ mod tests {
         let acc = ProviderAccount {
             provider_id: "anthropic".into(),
             credential_ref: "keychain:super-agent/anthropic".into(),
-            default_model: Some("claude-sonnet-4-5".into()),
+            default_model: Some("claude-sonnet-5-6".into()),
         };
         let json = serde_json::to_string(&acc).unwrap();
         assert!(json.contains("keychain:"));
