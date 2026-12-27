@@ -1161,6 +1161,15 @@ pub(super) async fn run_step_inner(
             ok: !is_error,
             detail,
         }),
+        // Only the built-in loop reports usage, and it runs `loop_config.model`.
+        acp_client::SessionUpdate::Usage {
+            input_tokens,
+            output_tokens,
+        } if input_tokens + output_tokens > 0 => emit_ref(StepStreamPayload::Usage {
+            model: loop_config.model.clone(),
+            input_tokens,
+            output_tokens,
+        }),
         _ => {}
     };
 

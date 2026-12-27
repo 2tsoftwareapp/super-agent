@@ -11,6 +11,9 @@ pub struct ModelInfo {
     pub name: String,
     #[serde(default)]
     pub context_length: Option<u64>,
+    /// Passed through untouched: OpenRouter sends USD-per-token strings, other vendors differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pricing: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,6 +95,7 @@ pub async fn fetch_models(
                 id: m.id,
                 name: m.display_name,
                 context_length: None,
+                pricing: None,
             })
             .collect());
     }

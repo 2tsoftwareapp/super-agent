@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import {
   appendMessage,
   hydrateWorkspacesFromRuns,
+  mergeUsage,
   sessionKey,
   upsertWorkspace,
   workspaceKey,
@@ -96,6 +97,7 @@ export function rekeyRunWorkspace(runId: string | null | undefined, featureSlug:
         draft: existing.draft || next.draft,
         messages: [...existing.messages, ...next.messages],
         approvals: [...existing.approvals, ...next.approvals],
+        usage: mergeUsage(existing.usage, next.usage),
       }
     : next;
   runContexts.set(runId, newKey);

@@ -34,6 +34,43 @@ export interface ApprovalReq {
   runId?: string;
 }
 
+export interface TokenTotals {
+  input: number;
+  output: number;
+}
+
+export interface SessionUsage {
+  /** Billed totals per model, so each is priced at its own rate. */
+  byModel: Record<string, TokenTotals>;
+  /** The most recent request: what currently fills the context window. */
+  lastModel: string;
+  contextTokens: number;
+}
+
+export function addUsage(
+  usage: SessionUsage | undefined,
+  model: string,
+  input: number,
+  output: number,
+): SessionUsage {
+  const total = usage?.byModel[model] ?? { input: 0, output: 0 };
+  return {
+    byModel: { ...usage?.byModel, [model]: { input: total.input + input, output: total.output + output } },
+    lastModel: model,
+    contextTokens: input + output,
+  };
+}
+
+/** Totals of both sessions; the context window is the later one's. */
+export function mergeUsage(earlier?: SessionUsage, later?: SessionUsage): SessionUsage | undefined {
+  if (!earlier || !later) return later ?? earlier;
+  const byModel = { ...earlier.byModel };
+  for (const [model, t] of Object.entries(later.byModel)) {
+    byModel[model] = { input: t.input + (byModel[model]?.input ?? 0), output: t.output + (byModel[model]?.output ?? 0) };
+  }
+  return { ...later, byModel };
+}
+
 export interface WorkspaceContext {
   projectRoot: string;
   featureSlug: string | null;
@@ -53,6 +90,7 @@ export interface WorkspaceState extends WorkspaceContext {
   lastPrompt: string | null;
   /** Author stamped onto assistant messages streamed by the current run. */
   authorTag?: MsgAuthor;
+  usage?: SessionUsage;
 }
 
 export type WorkspaceMap = Record<string, WorkspaceState>;
@@ -141,6 +179,9 @@ export function applyStepStreamToWorkspace(
 ): WorkspaceState {
   if (p.kind === "delta") {
     return appendStreamDelta(workspace, p.text);
+  }
+  if (p.kind === "usage") {
+    return { ...workspace, usage: addUsage(workspace.usage, p.model, p.input_tokens, p.output_tokens) };
   }
   if (p.kind === "tool_use") {
     return appendMessage(workspace, { role: "system", variant: "tool", text: `${p.name}: ` });

@@ -27,6 +27,13 @@ pub enum StepStreamPayload {
     ArtifactWritten {
         path: String,
     },
+    /// Tokens of one provider request. `input_tokens + output_tokens` is what the context
+    /// window held after it; summed over requests they are the billed totals.
+    Usage {
+        model: String,
+        input_tokens: u64,
+        output_tokens: u64,
+    },
     GateBlocked {
         reason: String,
     },

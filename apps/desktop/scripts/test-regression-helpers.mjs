@@ -444,4 +444,24 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.match(chatPanelSource, /await captureArtifactSnapshots[\s\S]*?invoke\("run_step"/, "snapshots are taken before a run starts");
 }
 
+{
+  const { applyStepStreamToWorkspace, mergeUsage } = loadTsModule(workspaceModulePath);
+  const { modelMeta, estimateCost, CONTEXT_WARN_RATIO } = loadTsModule(new URL("../src/lib/models.ts", import.meta.url));
+  let ws = emptyWorkspace({ projectRoot: "/repo", featureSlug: null, step: "plan" });
+  const use = (model, input_tokens, output_tokens) => {
+    ws = applyStepStreamToWorkspace(ws, { kind: "usage", model, input_tokens, output_tokens });
+  };
+  use("claude-sonnet-4-5", 1000, 200);
+  use("claude-sonnet-4-5", 3000, 100);
+  assert.deepEqual(ws.usage.byModel["claude-sonnet-4-5"], { input: 4000, output: 300 }, "requests add up to billed totals");
+  assert.equal(ws.usage.contextTokens, 3100, "context fill is the latest request, not the sum");
+  assert.equal(estimateCost(ws.usage.byModel), (4000 * 3 + 300 * 15) / 1e6);
+  assert.equal(modelMeta("claude-haiku-4-5-20251001").contextLength, 200000, "dated ids share the alias entry");
+  const catalog = [{ id: "v/m", context_length: 1000, pricing: { prompt: "0.000001", completion: "0.000002" } }];
+  assert.equal(estimateCost({ "v/m": { input: 10, output: 10 } }, catalog), (10 * 1 + 10 * 2) / 1e6);
+  assert.equal(estimateCost({ "v/unpriced": { input: 1, output: 1 } }, catalog), null, "no guessed prices");
+  assert.equal(mergeUsage(ws.usage, ws.usage).byModel["claude-sonnet-4-5"].input, 8000);
+  assert.ok(CONTEXT_WARN_RATIO < 0.85, "the warning comes before 85%");
+}
+
 console.log("regression helper tests passed");

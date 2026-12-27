@@ -48,6 +48,7 @@ export type DaemonStepStreamPayload =
   | { kind: "tool_use"; name: string }
   | { kind: "tool_result"; name: string; ok: boolean; detail: string }
   | { kind: "artifact_written"; path: string }
+  | { kind: "usage"; model: string; input_tokens: number; output_tokens: number }
   | { kind: "gate_blocked"; reason: string }
   | { kind: "done"; feature_slug: string | null }
   | { kind: "error"; message: string };
