@@ -465,3 +465,55 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
 }
 
 console.log("regression helper tests passed");
+
+{
+  // session forks: linked branch up to the chosen turn, parent untouched
+  const { forkSession, forkWorkspaceState, listSessions, parseSessionKey } = loadTsModule(workspaceModulePath);
+  const parentKey = sessionKey("/repo", "001-alpha");
+  const parent = {
+    ...emptyWorkspace({ projectRoot: "/repo", featureSlug: "001-alpha", step: "plan" }),
+    messages: [
+      { role: "user", text: "use postgres" },
+      { role: "assistant", text: "ok" },
+      { role: "user", text: "add a cache" },
+    ],
+  };
+  const before = structuredClone(parent);
+  const fork = forkSession(parentKey, parent, 1, "abc");
+  assert.deepEqual(fork.base, parent.messages.slice(0, 2), "history is copied up to the selected turn");
+  assert.equal(fork.parentKey, parentKey, "fork links back to its parent");
+  assert.notEqual(fork.key, parentKey, "fork is a separate session even within a feature");
+  assert.deepEqual(parseSessionKey(fork.key), { projectRoot: "/repo", featureSlug: "001-alpha", chatId: "fork-abc" });
+  fork.base[0].text = "changed";
+  assert.deepEqual(parent, before, "parent transcript is not mutated");
+  assert.equal(sessionKey("/repo", "001-alpha", "chat-1"), parentKey, "plain chat ids still defer to the feature");
+
+  const listed = listSessions({
+    [parentKey]: parent,
+    [fork.key]: forkWorkspaceState(fork),
+    [sessionKey("/repo", null, "parallel-1")]: parent,
+    [sessionKey("/repo", null, "empty")]: emptyWorkspace({ projectRoot: "/repo", featureSlug: null, step: "plan" }),
+  });
+  assert.deepEqual(listed.map((s) => s.title), ["001-alpha", "changed"], "parallel lanes and empty chats are hidden");
+}
+
+{
+  // quick search: all terms must match, title hits rank first, fast on a large history
+  const { searchDocs } = loadTsModule(new URL("../src/lib/quickSearch.ts", import.meta.url));
+  const doc = (id, kind, title, body) => ({ id, kind, title, body, target: id });
+  const docs = [
+    doc("a", "message", "notes", "we picked the Axum server"),
+    doc("b", "message", "axum server", "unrelated"),
+    doc("c", "artifact", "plan.md", "axum only"),
+  ];
+  const hits = searchDocs(docs, "AXUM server");
+  assert.deepEqual(hits.map((h) => h.id), ["b", "a"], "title matches come first and every term is required");
+  assert.match(hits[1].snippet, /Axum server/, "snippet shows the match");
+  assert.deepEqual(searchDocs(docs, "  "), [], "empty query returns nothing");
+
+  const many = Array.from({ length: 20_000 }, (_, i) => doc(String(i), "message", `chat ${i}`, "lorem ipsum ".repeat(100)));
+  const started = performance.now();
+  assert.equal(searchDocs(many, "ipsum missing-term").length, 0);
+  assert.equal(searchDocs(many, "lorem").length, 5, "results are capped per kind");
+  assert.ok(performance.now() - started < 150, "searching 24 MB of history stays under 150 ms");
+}

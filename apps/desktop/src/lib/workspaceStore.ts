@@ -1,20 +1,52 @@
 import { useSyncExternalStore } from "react";
 import {
   appendMessage,
+  forkSession,
+  forkWorkspaceState,
   hydrateWorkspacesFromRuns,
+  isForkChatId,
+  parseSessionKey,
   mergeUsage,
   sessionKey,
   upsertWorkspace,
   workspaceKey,
   type ApprovalReq,
   type Msg,
+  type SessionFork,
   type WorkspaceContext,
   type WorkspaceMap,
   type WorkspaceState,
 } from "./workspaceSessions";
 import type { RunSnapshot } from "./daemon";
 
-let workspaces: WorkspaceMap = {};
+const FORKS_KEY = "super-agent.sessionForks";
+const PINS_KEY = "super-agent.pinnedSessions";
+
+function readStored<T>(key: string, fallback: T): T {
+  try {
+    return (JSON.parse(localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** False when storage is full or unavailable, so the caller can say so. */
+function writeStored(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The daemon journals runs, not forks or pins, so those are kept in the webview.
+let forks = readStored<Record<string, SessionFork>>(FORKS_KEY, {});
+/** Session key -> title at the time of pinning. */
+let pins = readStored<Record<string, string>>(PINS_KEY, {});
+let workspaces: WorkspaceMap = Object.fromEntries(
+  Object.values(forks).map((fork) => [fork.key, forkWorkspaceState(fork)]),
+);
 const runContexts = new Map<string, string>();
 const listeners = new Set<() => void>();
 
@@ -33,6 +65,31 @@ function getSnapshot() {
 
 export function useWorkspaces(): WorkspaceMap {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+const getPins = () => pins;
+
+export function usePins(): Record<string, string> {
+  return useSyncExternalStore(subscribe, getPins, getPins);
+}
+
+export function togglePin(key: string, title: string) {
+  const { [key]: pinned, ...rest } = pins;
+  pins = pinned === undefined ? { ...pins, [key]: title } : rest;
+  writeStored(PINS_KEY, pins);
+  emit();
+}
+
+/** Creates a linked branch of a session. `persisted` is false if it will not survive a restart. */
+export function createFork(sourceKey: string, index: number): { fork: SessionFork; persisted: boolean } | null {
+  const source = workspaces[sourceKey];
+  if (!source) return null;
+  const fork = forkSession(sourceKey, source, index, crypto.randomUUID());
+  forks = { ...forks, [fork.key]: fork };
+  workspaces = { ...workspaces, [fork.key]: forkWorkspaceState(fork) };
+  const persisted = writeStored(FORKS_KEY, forks);
+  emit();
+  return { fork, persisted };
 }
 
 export function updateWorkspace(
@@ -80,6 +137,8 @@ export function rekeyRunWorkspace(runId: string | null | undefined, featureSlug:
   if (!runId || !oldKey) return false;
   const current = workspaces[oldKey];
   if (!current) return false;
+  // A fork is its own session and stays under its own key.
+  if (isForkChatId(parseSessionKey(oldKey).chatId)) return true;
   const context: WorkspaceContext = {
     projectRoot: current.projectRoot,
     featureSlug,
@@ -131,6 +190,7 @@ export function hydrateFromRuns(runs: RunSnapshot[]): number {
     const existing = next[k];
     next[k] = {
       ...ws,
+      messages: forks[k] ? [...forks[k].base, ...ws.messages] : ws.messages,
       draft: existing?.draft ?? ws.draft,
     };
   }
