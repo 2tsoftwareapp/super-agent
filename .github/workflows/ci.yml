@@ -39,6 +39,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+      - name: Install bubblewrap for the sandbox tests
+        working-directory: .
+        run: |
+          sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 blocks the unprivileged user namespaces bwrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Sidecar placeholders (tauri-build requires externalBin files to exist)
         run: |
           triple=$(rustc -vV | sed -n 's/^host: //p')
@@ -48,6 +54,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
         env:
+          SUPER_AGENT_REQUIRE_SANDBOX: "1"
           # Tests that run `git commit` need an identity; runners have none.
           GIT_AUTHOR_NAME: ci
           GIT_AUTHOR_EMAIL: ci@example.invalid

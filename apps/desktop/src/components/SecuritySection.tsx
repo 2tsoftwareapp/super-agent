@@ -10,6 +10,7 @@ interface Policy {
   deny_commands: string[];
   protected_paths: string[];
   allow_remote_approval: boolean;
+  sandbox: { enabled: boolean; network: "off" | "on" };
 }
 interface PolicyView {
   path: string;
@@ -33,6 +34,11 @@ const MODE_OPTIONS = [
   { value: "ask", label: "Ask first", sub: "Only Ask first can be selected" },
   { value: "auto-edit", label: "Auto-edit", sub: "Allows Ask first and Auto-edit" },
   { value: "full-auto", label: "Full auto", sub: "Highest allowed" },
+];
+
+const NETWORK_OPTIONS = [
+  { value: "off", label: "Off", sub: "Commands cannot reach the network" },
+  { value: "on", label: "On", sub: "Unprompted commands can send project files out" },
 ];
 
 const lines = (s: string) =>
@@ -195,6 +201,44 @@ export function SecuritySection({ projectRoot }: { projectRoot: string | null })
                   <textarea className="sa-input" rows={3} value={value} onChange={(e) => set(e.target.value)} />
                 </label>
               ))}
+              <div className="sa-setting-row">
+                <div className="sa-setting-meta">
+                  <span className="sa-setting-name">Sandbox shell commands (built-in agent)</span>
+                  <span className="sa-setting-desc">
+                    Full auto runs them without asking. They can write only inside the project and cannot read the rest
+                    of your home folder. Needs bubblewrap on Linux; not available on Windows.
+                  </span>
+                </div>
+                <label className="sa-switch">
+                  <input
+                    type="checkbox"
+                    checked={policy.policy.sandbox.enabled}
+                    onChange={(e) =>
+                      setPolicy({
+                        ...policy,
+                        policy: { ...policy.policy, sandbox: { ...policy.policy.sandbox, enabled: e.target.checked } },
+                      })
+                    }
+                  />
+                  <span className="sa-slider" />
+                </label>
+              </div>
+              <div className="sa-setting-row">
+                <div className="sa-setting-meta">
+                  <span className="sa-setting-name">Network inside the sandbox</span>
+                </div>
+                <CustomSelect
+                  ariaLabel="Network inside the sandbox"
+                  value={policy.policy.sandbox.network}
+                  options={NETWORK_OPTIONS}
+                  onChange={(v) =>
+                    setPolicy({
+                      ...policy,
+                      policy: { ...policy.policy, sandbox: { ...policy.policy.sandbox, network: v as "off" | "on" } },
+                    })
+                  }
+                />
+              </div>
               <div className="sa-setting-row">
                 <div className="sa-setting-meta">
                   <span className="sa-setting-name">Allow answering approvals from a paired phone</span>
