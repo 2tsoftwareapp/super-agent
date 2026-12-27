@@ -817,6 +817,15 @@ export function ChatPanel({
                   Restore prompt
                 </button>
               )}
+              {failedPrompt && !running && (
+                <button
+                  type="button"
+                  className="sa-btn-secondary sa-btn-sm"
+                  onClick={() => void run(failedPrompt)}
+                >
+                  Retry
+                </button>
+              )}
             </div>
           )}
 

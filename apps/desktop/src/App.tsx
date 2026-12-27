@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc as invoke } from "./lib/daemon";
+import { StartupBanner } from "./components/StartupBanner";
 import { WorkspaceHeader } from "./components/WorkspaceHeader";
 import { CommandPalette } from "./components/CommandPalette";
 import { Sidebar } from "./components/Sidebar";
@@ -281,6 +282,7 @@ export function App({
 
   return (
     <>
+      <StartupBanner />
       <div className="sa-app-frame">
         <Sidebar
           projectRoot={projectRoot}

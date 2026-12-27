@@ -973,3 +973,15 @@ body.sa-resizing * { cursor: col-resize !important; }
 .sa-auto { padding: 24px 28px; overflow: auto; height: 100%; display: flex; flex-direction: column; gap: 16px; }
 .sa-auto-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
 .sa-auto-list { display: grid; gap: 12px; max-width: 860px; }
+
+.sa-startup-banner {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60;
+  width: min(640px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 10px;
+  background: var(--sa-surface-raised); border: 1px solid var(--sa-line-subtle);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); font-size: 14px; color: var(--sa-ink-secondary);
+}
+.sa-startup-head { display: flex; align-items: center; gap: 9px; }
+.sa-startup-head strong { flex: 1; color: var(--sa-ink-primary); }
+.sa-startup-banner ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.sa-startup-banner li strong { color: var(--sa-ink-primary); }
+.sa-startup-fix { margin-top: 2px; color: var(--sa-ink-muted); font-size: 13px; }
