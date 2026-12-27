@@ -20,7 +20,7 @@ pub struct AuditEntry {
     pub seq: u64,
     pub ts_ms: u64,
     /// `run_started`, `run_finished`, `approval_requested`, `approval_resolved`, `policy_denied`,
-    /// `automation_fired`, `worktree_merged`, `worktree_removed`, `pull_request_opened`, ...
+    /// `automation_fired`, `tool_call`, `worktree_merged`, `worktree_removed`, `pull_request_opened`, ...
     pub kind: String,
     /// Who or what caused it: `user`, `agent:<id>`, `automation:<name>`, `remote:<approver>`, `policy`.
     pub actor: String,
@@ -132,6 +132,25 @@ impl AuditLog {
             tail.seq = entry.seq;
             tail.hash = entry.hash;
         }
+    }
+
+    /// One agent tool call (or reviewer action) and whether it was allowed to run.
+    pub fn record_tool_call(
+        &self,
+        actor: &str,
+        project_root: &str,
+        run_id: &str,
+        tool: &str,
+        detail: &str,
+        approved: bool,
+    ) {
+        self.record(
+            "tool_call",
+            actor,
+            project_root,
+            run_id,
+            json!({ "tool": tool, "detail": detail, "approved": approved }),
+        );
     }
 
     pub fn query(&self, filter: &AuditFilter) -> Vec<AuditEntry> {

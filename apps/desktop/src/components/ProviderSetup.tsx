@@ -123,7 +123,7 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
 
         <div style={{ padding: 18, overflowY: "auto", display: "flex", flexDirection: "column", gap: 18 }}>
           <div className="sa-setting-desc">
-            Keys stay local in <code className="sa-mono">~/.config/super-agent/credentials.json</code>.
+            Keys stay local in your OS keyring, or in <code className="sa-mono">~/.config/super-agent/credentials.json</code> when none is available.
           </div>
 
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
