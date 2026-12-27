@@ -1,5 +1,5 @@
 //! executor: file/shell tools for the implement step.
-//! Everything is audited; everything is scoped to the project root.
+//! Everything is scoped to the project root; callers audit each call.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -21,14 +21,6 @@ pub enum ApprovalMode {
     Ask,
     AutoEdit,
     FullAuto,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AuditEntry {
-    pub ts_unix_ms: u64,
-    pub action: String,
-    pub detail: String,
-    pub approved: bool,
 }
 
 /// Resolve `rel` against `root`, rejecting any escape (../, symlink breakout).
@@ -181,6 +173,7 @@ mod tests {
             "scripts/run.sh",
             ".speckit-desktop/audit.jsonl",
             ".aix/static/policy.toml",
+            ".super-agent/audit.jsonl",
             "./.GIT/config",
         ] {
             assert!(is_protected_path(p), "{p} should be protected");
@@ -439,8 +432,10 @@ pub fn is_protected_path(rel: &str) -> bool {
     let Some(file) = parts.last() else {
         return false;
     };
-    const DIRS: [&str; 6] = [
+    const DIRS: [&str; 7] = [
         ".git",
+        // Project policy rules; also the daemon home (audit log) if the root is $HOME.
+        ".super-agent",
         ".aix",
         ".speckit-desktop",
         ".vscode",
@@ -708,32 +703,6 @@ pub async fn execute_tool(
             ))
         }
         other => Err(ExecutorError::Denied(format!("unknown tool: {other}"))),
-    }
-}
-
-/// Append one entry to the project audit log (.speckit-desktop/audit.jsonl).
-/// Best-effort: audit failure never blocks execution, but execution never skips auditing.
-pub fn audit_append(root: &Path, action: &str, detail: &str, approved: bool) {
-    let dir = root.join(".speckit-desktop");
-    let _ = std::fs::create_dir_all(&dir);
-    let entry = AuditEntry {
-        ts_unix_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0),
-        action: action.into(),
-        detail: detail.into(),
-        approved,
-    };
-    if let Ok(line) = serde_json::to_string(&entry) {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("audit.jsonl"))
-        {
-            let _ = writeln!(f, "{line}");
-        }
     }
 }
 

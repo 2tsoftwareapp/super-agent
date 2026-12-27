@@ -843,12 +843,6 @@ impl acp_client::PermissionHandler for DaemonPermissions<'_> {
                 &self.run_id,
                 serde_json::json!({ "tool": request.tool_name, "detail": request.detail, "reason": reason }),
             );
-            executor::audit_append(
-                self.project_root,
-                &request.tool_name,
-                &request.detail,
-                false,
-            );
             return Behavior(RejectOnce);
         }
         let chooser = request.is_chooser();
@@ -895,8 +889,10 @@ impl acp_client::PermissionHandler for DaemonPermissions<'_> {
                 .iter()
                 .any(|o| &o.option_id == id && o.is_allow()),
         };
-        executor::audit_append(
-            self.project_root,
+        self.runs.audit().record_tool_call(
+            "agent",
+            &self.project_root.to_string_lossy(),
+            &self.run_id,
             &request.tool_name,
             &request.detail,
             approved,
@@ -1508,7 +1504,6 @@ async fn run_step_inner(
                     &self.run_id,
                     serde_json::json!({ "tool": call.name, "detail": detail, "reason": reason }),
                 );
-                executor::audit_append(self.project_root, &call.name, &detail, false);
                 return ToolResult {
                     tool_call_id: call.id.clone(),
                     content: reason,
@@ -1568,7 +1563,14 @@ async fn run_step_inner(
                 true
             };
 
-            executor::audit_append(self.project_root, &call.name, &detail, approved);
+            self.runs.audit().record_tool_call(
+                "agent",
+                &self.project_root.to_string_lossy(),
+                &self.run_id,
+                &call.name,
+                &detail,
+                approved,
+            );
             if !approved {
                 return ToolResult {
                     tool_call_id: call.id.clone(),
@@ -2047,6 +2049,7 @@ pub fn flip_checklist_item(
     rel_path: String,
     line_index: usize,
     checked: bool,
+    audit: &crate::audit::AuditLog,
 ) -> Result<(), String> {
     let root = PathBuf::from(&project_root);
     let base = root.join("specs").join(&feature_slug);
@@ -2055,8 +2058,10 @@ pub fn flip_checklist_item(
     let flipped = speckit_core::runner::flip_checkbox(&content, line_index, checked)
         .map_err(|e| e.to_string())?;
     std::fs::write(&path, flipped).map_err(|e| e.to_string())?;
-    executor::audit_append(
-        &root,
+    audit.record_tool_call(
+        "user",
+        &project_root,
+        "",
         "reviewer_checkbox_flip",
         &format!("{rel_path}:{line_index} → {checked}"),
         true,

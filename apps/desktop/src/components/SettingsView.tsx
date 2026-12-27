@@ -334,7 +334,7 @@ export function SettingsView({
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <h1 className="sa-doc-h1">Providers & Embeddings</h1>
               <p className="sa-setting-desc">
-                API keys stay local in ~/.config/super-agent/credentials.json for the Built-in ACP Adapter and semantic vector embeddings.
+                API keys stay local, in the OS keyring (or ~/.config/super-agent/credentials.json when no keyring is available), for the Built-in ACP Adapter and semantic vector embeddings.
               </p>
             </div>
             <section className="sa-settings-group">

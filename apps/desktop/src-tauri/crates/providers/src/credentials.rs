@@ -1,5 +1,11 @@
-//! Credential storage in a local JSON config file. Secrets never touch logs.
+//! Credential storage in the OS keyring (Keychain, Credential Manager, Secret Service), with
+//! a 0600 JSON config file as the fallback when no keyring is usable. Secrets never touch logs.
 //! Env vars remain as a fallback for headless/CI shells.
+//!
+//! An entry in the file is always newer than the keyring's: it only exists when the keyring
+//! rejected the write or has not received it yet. So reads check the file first and move what
+//! they find into the keyring.
+//! Set `SUPER_AGENT_KEYRING=off` to keep everything in the file (headless servers, tests).
 
 use thiserror::Error;
 
@@ -75,9 +81,68 @@ fn write_store(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), C
     Ok(())
 }
 
+const KEYRING_SERVICE: &str = "super-agent";
+
+/// The secret backend. Errors are strings so they never carry the secret itself.
+trait SecretStore {
+    fn get(&self, id: &str) -> Option<String>;
+    fn set(&self, id: &str, secret: &str) -> Result<(), String>;
+    fn remove(&self, id: &str) -> Result<(), String>;
+}
+
+struct OsKeyring;
+
+impl OsKeyring {
+    fn entry(id: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(KEYRING_SERVICE, id).map_err(|e| e.to_string())
+    }
+}
+
+impl SecretStore for OsKeyring {
+    fn get(&self, id: &str) -> Option<String> {
+        Self::entry(id).ok()?.get_password().ok()
+    }
+
+    fn set(&self, id: &str, secret: &str) -> Result<(), String> {
+        Self::entry(id)?
+            .set_password(secret)
+            .map_err(|e| e.to_string())
+    }
+
+    fn remove(&self, id: &str) -> Result<(), String> {
+        match Self::entry(id)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            // No keyring on this machine, so there is nothing to remove.
+            Err(keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_)) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+fn os_keyring() -> Option<&'static dyn SecretStore> {
+    // Unit tests must never touch the developer's real keyring.
+    let off = cfg!(test) || std::env::var("SUPER_AGENT_KEYRING").is_ok_and(|v| v == "off");
+    (!off).then_some(&OsKeyring as &dyn SecretStore)
+}
+
 /// Store a secret. Returns a reference string persisted in app state.
 pub fn store(provider_id: &str, secret: &str) -> Result<String, CredentialError> {
+    store_in(os_keyring(), provider_id, secret)
+}
+
+fn store_in(
+    keyring: Option<&dyn SecretStore>,
+    provider_id: &str,
+    secret: &str,
+) -> Result<String, CredentialError> {
     let mut map = read_store();
+    if keyring.is_some_and(|k| k.set(provider_id, secret).is_ok()) {
+        // Drop any older plaintext copy, which would otherwise shadow the keyring.
+        if map.remove(provider_id).is_some() {
+            write_store(&map)?;
+        }
+        return Ok(format!("keyring:{KEYRING_SERVICE}/{provider_id}"));
+    }
     map.insert(
         provider_id.to_string(),
         serde_json::Value::String(secret.to_string()),
@@ -102,31 +167,150 @@ fn env_fallback(provider_id: &str) -> Option<String> {
 
 /// Retrieve a secret for use in an Authorization header. Never log the return value.
 pub fn retrieve(provider_id: &str) -> Result<String, CredentialError> {
-    let file_result = read_store()
+    retrieve_in(os_keyring(), provider_id)
+}
+
+fn retrieve_in(
+    keyring: Option<&dyn SecretStore>,
+    provider_id: &str,
+) -> Result<String, CredentialError> {
+    let mut map = read_store();
+    let from_file = map
         .get(provider_id)
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
-        .map(|s| s.to_string())
-        .ok_or_else(|| CredentialError::Missing(provider_id.to_string()));
-    match file_result {
-        Ok(secret) => Ok(secret),
-        Err(e) => env_fallback(provider_id).ok_or(e),
+        .map(str::to_string);
+    if let Some(secret) = from_file {
+        // Migrate out of plaintext; the file copy stays if either step fails.
+        if keyring.is_some_and(|k| k.set(provider_id, &secret).is_ok()) {
+            map.remove(provider_id);
+            let _ = write_store(&map);
+        }
+        return Ok(secret);
     }
+    keyring
+        .and_then(|k| k.get(provider_id))
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| env_fallback(provider_id))
+        .ok_or_else(|| CredentialError::Missing(provider_id.to_string()))
 }
 
-/// True when a key is retrievable from either the config file or env fallback.
+/// True when a key is retrievable from the keyring, the config file or the env fallback.
 pub fn available(provider_id: &str) -> bool {
     retrieve(provider_id).is_ok()
 }
 
 pub fn delete(provider_id: &str) -> Result<(), CredentialError> {
+    delete_in(os_keyring(), provider_id)
+}
+
+fn delete_in(keyring: Option<&dyn SecretStore>, provider_id: &str) -> Result<(), CredentialError> {
     let mut map = read_store();
     map.remove(provider_id);
-    write_store(&map)
+    write_store(&map)?;
+    match keyring {
+        Some(k) => k.remove(provider_id).map_err(CredentialError::Storage),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    /// Tests below share `XDG_CONFIG_HOME`, so they take turns.
+    static CONFIG_HOME: Mutex<()> = Mutex::new(());
+
+    #[derive(Default)]
+    struct FakeKeyring {
+        entries: Mutex<HashMap<String, String>>,
+        locked: std::sync::atomic::AtomicBool,
+    }
+
+    impl SecretStore for FakeKeyring {
+        fn get(&self, id: &str) -> Option<String> {
+            self.entries.lock().unwrap().get(id).cloned()
+        }
+        fn set(&self, id: &str, secret: &str) -> Result<(), String> {
+            if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("locked".into());
+            }
+            self.entries
+                .lock()
+                .unwrap()
+                .insert(id.into(), secret.into());
+            Ok(())
+        }
+        fn remove(&self, id: &str) -> Result<(), String> {
+            self.entries.lock().unwrap().remove(id);
+            Ok(())
+        }
+    }
+
+    fn with_config_home(test: impl FnOnce()) {
+        let _guard = CONFIG_HOME.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("super-agent-cred-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+        test();
+        std::env::remove_var("XDG_CONFIG_HOME");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn file_text() -> String {
+        std::fs::read_to_string(store_path()).unwrap_or_default()
+    }
+
+    /// Touches the real OS keyring, so run it by hand: `cargo test -p providers -- --ignored`.
+    #[test]
+    #[ignore = "needs a desktop keyring"]
+    fn os_keyring_roundtrip() {
+        let id = "super-agent-selftest";
+        OsKeyring.set(id, "sk-selftest").unwrap();
+        assert_eq!(OsKeyring.get(id).as_deref(), Some("sk-selftest"));
+        OsKeyring.remove(id).unwrap();
+        assert_eq!(OsKeyring.get(id), None);
+        OsKeyring.remove(id).unwrap();
+    }
+
+    #[test]
+    fn keyring_keeps_the_key_out_of_the_file() {
+        with_config_home(|| {
+            let k = FakeKeyring::default();
+            store_in(Some(&k), "kprov", "sk-secret").unwrap();
+            assert!(!file_text().contains("sk-secret"));
+            assert_eq!(retrieve_in(Some(&k), "kprov").unwrap(), "sk-secret");
+            delete_in(Some(&k), "kprov").unwrap();
+            assert!(retrieve_in(Some(&k), "kprov").is_err());
+        });
+    }
+
+    #[test]
+    fn plaintext_key_migrates_into_the_keyring() {
+        with_config_home(|| {
+            store_in(None, "old", "sk-old").unwrap();
+            assert!(file_text().contains("sk-old"));
+            let k = FakeKeyring::default();
+            assert_eq!(retrieve_in(Some(&k), "old").unwrap(), "sk-old");
+            assert!(!file_text().contains("sk-old"));
+            assert_eq!(k.get("old").as_deref(), Some("sk-old"));
+        });
+    }
+
+    #[test]
+    fn locked_keyring_falls_back_to_the_file_without_serving_a_stale_key() {
+        with_config_home(|| {
+            let k = FakeKeyring::default();
+            store_in(Some(&k), "rot", "sk-v1").unwrap();
+            k.locked.store(true, std::sync::atomic::Ordering::SeqCst);
+            store_in(Some(&k), "rot", "sk-v2").unwrap();
+            assert_eq!(retrieve_in(Some(&k), "rot").unwrap(), "sk-v2");
+            assert!(file_text().contains("sk-v2"));
+        });
+    }
+
     #[test]
     fn env_fallback_reads_uppercased_provider_var() {
         std::env::set_var("TESTPROVIDER_API_KEY", "sk-test-123");
@@ -147,20 +331,17 @@ mod tests {
 
     #[test]
     fn json_roundtrip() {
-        let dir =
-            std::env::temp_dir().join(format!("super-agent-cred-test-{}", std::process::id()));
-        std::env::set_var("XDG_CONFIG_HOME", &dir);
-        super::store("roundtripprov", "sk-roundtrip").unwrap();
-        assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-roundtrip");
-        // overwrite
-        super::store("roundtripprov", "sk-v2").unwrap();
-        assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-v2");
-        assert!(super::available("roundtripprov"));
-        // persists across reads (fresh parse each time — no in-process caching)
-        assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-v2");
-        super::delete("roundtripprov").unwrap();
-        assert!(super::retrieve("roundtripprov").is_err());
-        std::env::remove_var("XDG_CONFIG_HOME");
-        let _ = std::fs::remove_dir_all(&dir);
+        with_config_home(|| {
+            super::store("roundtripprov", "sk-roundtrip").unwrap();
+            assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-roundtrip");
+            // overwrite
+            super::store("roundtripprov", "sk-v2").unwrap();
+            assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-v2");
+            assert!(super::available("roundtripprov"));
+            // persists across reads (fresh parse each time — no in-process caching)
+            assert_eq!(super::retrieve("roundtripprov").unwrap(), "sk-v2");
+            super::delete("roundtripprov").unwrap();
+            assert!(super::retrieve("roundtripprov").is_err());
+        });
     }
 }

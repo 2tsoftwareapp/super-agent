@@ -332,7 +332,7 @@ impl ProjectIndex {
         let searcher = self.reader.searcher();
         let parser = QueryParser::for_index(&self.index, vec![self.f_content, self.f_path]);
         let query = parser.parse_query(query_text)?;
-        let top = searcher.search(&query, &TopDocs::with_limit(limit))?;
+        let top = searcher.search(&query, &TopDocs::with_limit(limit).order_by_score())?;
 
         let mut hits = Vec::new();
         for (score, addr) in top {

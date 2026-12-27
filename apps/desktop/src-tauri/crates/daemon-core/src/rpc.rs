@@ -349,6 +349,7 @@ pub async fn dispatch_rpc(
                 a.rel_path,
                 a.line_index,
                 a.checked,
+                state.runs.audit(),
             )?;
             Ok(Value::Null)
         }
