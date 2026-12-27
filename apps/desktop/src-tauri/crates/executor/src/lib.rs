@@ -1,6 +1,9 @@
 //! executor: file/shell tools for the implement step.
 //! Everything is scoped to the project root; callers audit each call.
 
+pub mod sandbox;
+
+pub use sandbox::Sandbox;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -404,6 +407,7 @@ pub fn tool_defs() -> Vec<providers::ToolDef> {
                 "properties": {
                     "command": { "type": "string" },
                     "timeout_secs": { "type": "integer", "description": "Max seconds, default 120" },
+                    "unsandboxed": { "type": "boolean", "description": "Set only when the command cannot work inside the project sandbox (git commit or push, publish, network). The user must approve it." },
                 },
                 "required": ["command"],
             }),
@@ -533,6 +537,27 @@ pub async fn execute_tool(
     input: &Value,
     denylist: &[String],
 ) -> Result<String, ExecutorError> {
+    execute_tool_in(root, name, input, denylist, None).await
+}
+
+/// The sandbox a call runs in, if any: `run_shell` calls that did not ask to leave it.
+pub fn sandbox_for_call<'a>(
+    name: &str,
+    input: &Value,
+    sandbox: Option<&'a Sandbox>,
+) -> Option<&'a Sandbox> {
+    let unsandboxed = input.get("unsandboxed").and_then(Value::as_bool) == Some(true);
+    sandbox.filter(|_| name == "run_shell" && !unsandboxed)
+}
+
+/// [`execute_tool`], with `run_shell` contained by `sandbox` (see [`sandbox_for_call`]).
+pub async fn execute_tool_in(
+    root: &Path,
+    name: &str,
+    input: &Value,
+    denylist: &[String],
+    sandbox: Option<&Sandbox>,
+) -> Result<String, ExecutorError> {
     match name {
         "read_file" => {
             let rel = input.get("path").and_then(Value::as_str).unwrap_or("");
@@ -636,7 +661,13 @@ pub async fn execute_tool(
                 .get("timeout_secs")
                 .and_then(Value::as_u64)
                 .unwrap_or(120);
-            let mut command = shell_command(cmd);
+            let (mut command, run) = match sandbox_for_call(name, input, sandbox) {
+                Some(sandbox) => {
+                    let (command, run) = sandbox.command(cmd)?;
+                    (command, Some(run))
+                }
+                None => (shell_command(cmd), None),
+            };
             command
                 .current_dir(root)
                 .stdin(std::process::Stdio::null())
@@ -659,12 +690,12 @@ pub async fn execute_tool(
             }
             let child = command.spawn().map_err(ExecutorError::Io)?;
             let pid = child.id();
-            let out = match tokio::time::timeout(
+            let waited = tokio::time::timeout(
                 std::time::Duration::from_secs(timeout),
                 child.wait_with_output(),
             )
-            .await
-            {
+            .await;
+            let out = match waited {
                 Ok(res) => res.map_err(ExecutorError::Io)?,
                 Err(_) => {
                     // The future (and its direct child) is dropped; also reap grandchildren.
@@ -691,6 +722,13 @@ pub async fn execute_tool(
             }
             if text.len() > 50_000 {
                 text = format!("{}…\n[truncated]", truncate_utf8(&text, 50_000));
+            }
+            let blocked = run.map(|r| r.finish()).unwrap_or_default();
+            if !blocked.is_empty() {
+                text.push_str(&format!(
+                    "\n[sandbox] renamed auto-run paths this command created (suffix .sandbox-blocked): {}",
+                    blocked.join(", ")
+                ));
             }
             Ok(format!(
                 "exit {}: {}",

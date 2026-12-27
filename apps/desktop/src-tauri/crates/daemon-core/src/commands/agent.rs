@@ -852,6 +852,7 @@ pub(super) async fn run_step_inner(
         embedding_config: Option<&'a providers::embeddings::EmbeddingConfig>,
         lsp: &'a ::lsp::LspManager,
         policy: crate::policy::Policy,
+        sandbox: Option<executor::Sandbox>,
     }
 
     #[async_trait::async_trait]
@@ -890,12 +891,25 @@ pub(super) async fn run_step_inner(
                     is_error: true,
                 };
             }
-            let approved = if executor::tool_call_requires_approval(
-                self.project_root,
-                &call.name,
-                &call.input,
-                self.mode,
-            ) {
+            let sandbox =
+                executor::sandbox_for_call(&call.name, &call.input, self.sandbox.as_ref());
+            // Full auto trusts the sandbox; every other command still asks.
+            let contained = sandbox.is_some() && self.mode == executor::ApprovalMode::FullAuto;
+            let needs_approval = !contained
+                && executor::tool_call_requires_approval(
+                    self.project_root,
+                    &call.name,
+                    &call.input,
+                    self.mode,
+                );
+            let audit_detail = match sandbox {
+                Some(s) => format!("{detail} [{}]", s.describe()),
+                None if call.name == "run_shell" && self.sandbox.is_some() => {
+                    format!("{detail} [outside the sandbox]")
+                }
+                None => detail.clone(),
+            };
+            let approved = if needs_approval {
                 let approval_id = uuid_simple();
                 let preview = if call.name == "write_file" {
                     call.input
@@ -918,7 +932,7 @@ pub(super) async fn run_step_inner(
                     approval_id: approval_id.clone(),
                     run_id: self.run_id.clone(),
                     tool: call.name.clone(),
-                    detail: detail.clone(),
+                    detail: audit_detail.clone(),
                     preview,
                     options: Vec::new(),
                     chooser: false,
@@ -948,7 +962,7 @@ pub(super) async fn run_step_inner(
                 &self.project_root.to_string_lossy(),
                 &self.run_id,
                 &call.name,
-                &detail,
+                &audit_detail,
                 approved,
             );
             if !approved {
@@ -958,8 +972,14 @@ pub(super) async fn run_step_inner(
                     is_error: true,
                 };
             }
-            match executor::execute_tool(self.project_root, &call.name, &call.input, self.denylist)
-                .await
+            match executor::execute_tool_in(
+                self.project_root,
+                &call.name,
+                &call.input,
+                self.denylist,
+                sandbox,
+            )
+            .await
             {
                 Ok(out) => {
                     self.runs.emit_stream(
@@ -1025,6 +1045,19 @@ pub(super) async fn run_step_inner(
         embedding_config: embedding_config.as_ref(),
         lsp: lsp_manager.as_ref(),
         policy: policy.clone(),
+        sandbox: if is_implement && policy.sandbox.enabled {
+            executor::Sandbox::new(
+                &project_root,
+                policy.sandbox.network == crate::policy::SandboxNetwork::On,
+                &policy.protected_paths,
+            )
+            .map_err(|reason| {
+                tracing::warn!(%reason, "sandbox unavailable; shell commands will ask for approval")
+            })
+            .ok()
+        } else {
+            None
+        },
     };
     let loop_config = agent_loop::LoopConfig {
         model: input.model.clone(),

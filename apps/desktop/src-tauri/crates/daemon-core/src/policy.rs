@@ -11,9 +11,13 @@
 //!   "allowed_agents": ["claude-code", "agy"],
 //!   "deny_commands": ["curl ", "npm publish"],
 //!   "protected_paths": [".github/", ".env", "secrets/"],
-//!   "allow_remote_approval": false
+//!   "allow_remote_approval": false,
+//!   "sandbox": { "enabled": true, "network": "off" }
 //! }
 //! ```
+//!
+//! With `sandbox.enabled`, the built-in agent's shell commands run inside an OS sandbox
+//! (see `executor::sandbox`) and full auto stops asking before them.
 //!
 //! Enforcement points: run start (agent allow-list, approval-mode ceiling), every approval request
 //! of the built-in agent and of ACP agents (denied commands, protected paths) and remote approval.
@@ -39,6 +43,23 @@ pub struct Policy {
     pub protected_paths: Vec<String>,
     /// Whether approvals for this project may be answered from a remote device.
     pub allow_remote_approval: bool,
+    /// OS sandbox for the built-in agent's shell commands.
+    pub sandbox: SandboxPolicy,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SandboxPolicy {
+    pub enabled: bool,
+    pub network: SandboxNetwork,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxNetwork {
+    #[default]
+    Off,
+    On,
 }
 
 impl Default for Policy {
@@ -49,6 +70,7 @@ impl Default for Policy {
             deny_commands: Vec::new(),
             protected_paths: Vec::new(),
             allow_remote_approval: true,
+            sandbox: SandboxPolicy::default(),
         }
     }
 }
@@ -242,6 +264,10 @@ mod tests {
         assert!(Policy::parse(r#"{"max_approval_mode":"yolo"}"#).is_err());
         assert!(Policy::parse("not json").is_err());
         assert_eq!(Policy::parse("{}").unwrap(), Policy::default());
+        assert!(!Policy::default().sandbox.enabled);
+        let p = Policy::parse(r#"{"sandbox":{"enabled":true}}"#).unwrap();
+        assert_eq!(p.sandbox.network, SandboxNetwork::Off);
+        assert!(Policy::parse(r#"{"sandbox":{"network":"some"}}"#).is_err());
     }
 
     #[test]

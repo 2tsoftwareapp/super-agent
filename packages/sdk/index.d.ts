@@ -13,6 +13,7 @@ export type StreamEvent =
 export interface Policy {
   max_approval_mode: RunMode | null; allowed_agents: string[]; deny_commands: string[];
   protected_paths: string[]; allow_remote_approval: boolean;
+  sandbox?: { enabled: boolean; network: "off" | "on" };
 }
 export interface AuditEntry {
   seq: number; ts_ms: number; kind: string; actor: string; project_root: string; run_id: string;
