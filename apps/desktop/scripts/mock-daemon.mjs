@@ -592,6 +592,10 @@ async function handleRpc(method, params) {
       MOCK_ARTIFACTS.set(`${slug}::${rel}`, params.content);
       return null;
     }
+    case "export_bundle":
+      return `${params.projectRoot}/specs/${params.featureSlug}/export/${params.featureSlug}.${params.format}`;
+    case "publish_github_deliverable":
+      return "https://github.com/example/repo/issues/1";
     case "flip_checklist_item":
       return null;
     case "search_memory_pages":

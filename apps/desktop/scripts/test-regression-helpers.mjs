@@ -32,6 +32,36 @@ const { stripMarkdownComments } = loadTsModule(new URL("../src/lib/markdown.ts",
 }
 
 
+{
+  // export: linked TOC, fence-aware anchors, GitHub issue / PR drafts
+  const { outline, markdownBundle, githubDraft } = loadTsModule(new URL("../src/lib/deliverables.ts", import.meta.url));
+  const spec = "# Feature Specification: Đăng nhập\n\n## Requirements\n\n- **FR-001**: log in\n\n```sh\n## not a heading\n```\n\n## Requirements\n";
+  const tasks = "# Tasks\n\n## Phase 1\n\n- [x] T001 setup\n- [ ] T002 ship\n";
+  assert.deepEqual(
+    outline("spec", spec).map((h) => h.id),
+    ["spec-feature-specification-đăng-nhập", "spec-requirements", "spec-requirements-2"],
+    "headings inside fences are ignored and repeated ids stay unique",
+  );
+  const bundle = markdownBundle("001-login", [
+    { key: "spec", title: "Spec", content: spec },
+    { key: "tasks", title: "Tasks", content: tasks },
+  ]);
+  assert.match(bundle, /- \[Spec\]\(#spec\)/);
+  assert.match(bundle, /  - \[Requirements\]\(#spec-requirements\)/);
+  assert.match(bundle, /<a id="spec-requirements-2"><\/a>/);
+  assert.match(bundle, /- \[x\] T001 setup/, "task checklist survives");
+  assert.match(bundle, /```sh\n## not a heading\n```/, "code blocks survive verbatim");
+
+  const issue = githubDraft("issue", "001-login", spec, tasks);
+  assert.equal(issue.title, "Đăng nhập");
+  assert.match(issue.body, /- \*\*FR-001\*\*: log in/);
+  assert.match(issue.body, /- \[ \] T002 ship/);
+  assert.equal(githubDraft("pr", "001-login", spec, tasks).title, "feat: Đăng nhập");
+  assert.equal(githubDraft("issue", "001-login", null, null).title, "001-login");
+  const huge = githubDraft("issue", "x", null, "- [ ] task\n".repeat(10_000));
+  assert.ok(huge.body.length <= 65_536, "body fits GitHub's limit");
+}
+
 const workspaceModulePath = new URL("../src/lib/workspaceSessions.ts", import.meta.url);
 const {
   workspaceKey,

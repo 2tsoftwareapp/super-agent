@@ -204,6 +204,26 @@ pub fn write_artifact(
     std::fs::write(&path, content).map_err(|e| e.to_string())
 }
 
+/// Write a standalone spec bundle to `specs/<feature>/export/` and return its path.
+pub fn export_bundle(
+    project_root: String,
+    feature_slug: String,
+    format: String,
+    content: String,
+) -> Result<String, String> {
+    if !matches!(format.as_str(), "md" | "html") {
+        return Err(format!("unsupported export format: {format}"));
+    }
+    let specs = PathBuf::from(&project_root).join("specs");
+    let rel = format!("{feature_slug}/export/{feature_slug}.{format}");
+    let path = executor::resolve_scoped(&specs, &rel).map_err(|e| e.to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 /// Reviewer-only checkbox flip on a checklist artifact. This is the sole path
 /// by which checklist items become checked — agents cannot reach it through any
 /// tool, and their prose approvals are stripped at the write boundary.

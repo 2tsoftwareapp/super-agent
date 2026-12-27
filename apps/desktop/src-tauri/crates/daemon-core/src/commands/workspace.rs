@@ -6,6 +6,16 @@ pub fn detect_forge(project_root: String) -> team_sync::ForgeInfo {
     team_sync::detect_forge(Path::new(&project_root))
 }
 
+pub fn publish_github_deliverable(
+    project_root: String,
+    kind: String,
+    title: String,
+    body: String,
+    labels: Vec<String>,
+) -> Result<String, String> {
+    team_sync::publish_deliverable(Path::new(&project_root), &kind, &title, &body, &labels)
+}
+
 pub fn list_pull_requests(
     project_root: String,
 ) -> Result<Vec<team_sync::PullRequestSummary>, String> {

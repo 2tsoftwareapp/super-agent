@@ -512,6 +512,52 @@ pub fn submit_pr_review(
     }
 }
 
+/// `gh` arguments for publishing a previewed deliverable; `kind` is `issue` or `pr`.
+pub fn publish_args(
+    kind: &str,
+    title: &str,
+    body: &str,
+    labels: &[String],
+) -> Result<Vec<String>, String> {
+    if kind != "issue" && kind != "pr" {
+        return Err(format!("unknown deliverable kind: {kind}"));
+    }
+    if title.trim().is_empty() {
+        return Err("title is required".into());
+    }
+    let mut args: Vec<String> = [kind, "create", "--title", title, "--body", body]
+        .map(String::from)
+        .to_vec();
+    for label in labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+        args.extend(["--label".to_string(), label.to_string()]);
+    }
+    Ok(args)
+}
+
+/// Open a GitHub issue, or a pull request from the current (already pushed) branch.
+/// Nothing is committed or pushed. Returns the URL.
+pub fn publish_deliverable(
+    project_root: &Path,
+    kind: &str,
+    title: &str,
+    body: &str,
+    labels: &[String],
+) -> Result<String, String> {
+    let args = publish_args(kind, title, body, labels)?;
+    if detect_forge(project_root).kind != ForgeKind::Github {
+        return Err("publishing needs a GitHub `origin` remote".into());
+    }
+    let out = Command::new("gh")
+        .args(&args)
+        .current_dir(project_root)
+        .output()
+        .map_err(|e| format!("gh: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 /// Commit any pending changes in `worktree`, push its branch to `origin` and open a pull/merge
 /// request against `base` (the repo's default branch when `None`). Returns the PR URL.
 pub fn create_pull_request(
@@ -589,5 +635,22 @@ pub fn create_pull_request(
             }
             run("glab", args)
         }
+    }
+}
+
+#[cfg(test)]
+mod publish_tests {
+    use super::publish_args;
+
+    #[test]
+    fn builds_gh_arguments_and_rejects_bad_input() {
+        let labels = ["spec".to_string(), " ".to_string()];
+        let args = publish_args("issue", "T", "B", &labels).unwrap();
+        assert_eq!(
+            args,
+            ["issue", "create", "--title", "T", "--body", "B", "--label", "spec"]
+        );
+        assert!(publish_args("repo", "T", "B", &[]).is_err());
+        assert!(publish_args("pr", "  ", "B", &[]).is_err());
     }
 }

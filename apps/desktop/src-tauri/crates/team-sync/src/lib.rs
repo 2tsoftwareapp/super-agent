@@ -17,8 +17,8 @@ pub use continuity::{
 pub use forge::{
     create_pull_request, detect_forge, format_review_body_with_checklist, get_pull_request_detail,
     list_pull_requests, parse_github_pr_list_json, parse_gitlab_mr_list_json, parse_remote_url,
-    submit_pr_review, ChecklistSignOffItem, DraftInlineComment, ForgeInfo, ForgeKind,
-    PrCommentThread, PullRequestDetail, PullRequestSummary, ReviewVerdict,
+    publish_deliverable, submit_pr_review, ChecklistSignOffItem, DraftInlineComment, ForgeInfo,
+    ForgeKind, PrCommentThread, PullRequestDetail, PullRequestSummary, ReviewVerdict,
 };
 pub use knowledge::{
     build_knowledge_graph, promote_to_team_memory, search_graph, KnowledgeEdge, KnowledgeGraph,

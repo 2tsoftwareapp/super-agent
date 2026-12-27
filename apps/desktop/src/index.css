@@ -1009,3 +1009,11 @@ body.sa-resizing * { cursor: col-resize !important; }
 .sa-diff-cell.del { background: rgba(244, 63, 94, 0.085); }
 .sa-diff-cell.add .sa-diff-sign { color: var(--sa-ok); }
 .sa-diff-cell.del .sa-diff-sign { color: var(--sa-danger); }
+
+.sa-export-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px;
+  display: flex; flex-direction: column; align-items: stretch; padding: 4px;
+  background: var(--sa-surface-popover); border: 1px solid var(--sa-line-subtle); border-radius: 8px;
+  box-shadow: var(--sa-shadow-popover);
+}
+.sa-export-menu button { justify-content: flex-start; white-space: nowrap; }

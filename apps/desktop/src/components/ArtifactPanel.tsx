@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { Check, ClipboardCheck, Copy } from "lucide-react";
 import { ArtifactDiff } from "./ArtifactDiff";
+import { ExportMenu } from "./ExportMenu";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 import { useAppToast } from "../lib/toast";
 import { stripMarkdownComments } from "../lib/markdown";
@@ -277,6 +278,9 @@ export function ArtifactPanel({
             {displayPath || "Artifact"}
           </span>
           <div className="sa-art-actions">
+            {projectRoot && featureSlug && (
+              <ExportMenu projectRoot={projectRoot} featureSlug={featureSlug} checklists={checklists} />
+            )}
             {dirty && (
               <button
                 type="button"
