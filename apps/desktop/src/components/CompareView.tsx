@@ -6,6 +6,7 @@ import { useAppToast } from "../lib/toast";
 import { registerRun, updateWorkspace, useWorkspaces } from "../lib/workspaceStore";
 import { sessionKey, type ApprovalReq, type WorkspaceContext } from "../lib/workspaceSessions";
 import { worktreeSlug } from "../lib/worktrees";
+import { DEFAULT_MODEL } from "../lib/modelIds";
 
 interface AgentEntry {
   id: string;
@@ -38,7 +39,7 @@ function loadSaved(): { prompt: string; lanes: Lane[] } {
 const saved = loadSaved();
 
 function modelFor(agentId: string): string {
-  if (agentId === "builtin") return localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5";
+  if (agentId === "builtin") return localStorage.getItem("super-agent-model") ?? DEFAULT_MODEL;
   try {
     return JSON.parse(localStorage.getItem("super-agent-acp-models") ?? "{}")[agentId] ?? "";
   } catch {

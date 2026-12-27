@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Loader2, WandSparkles } from "lucide-react";
 import { rpc } from "../lib/daemon";
 import { useAppToast } from "../lib/toast";
+import { DEFAULT_MODEL } from "../lib/modelIds";
 
 export const WAND_AGENT_KEY = "super-agent-wand-agent";
 export const WAND_FOLLOW_CHAT = "chat";
@@ -16,7 +17,7 @@ function currentAgentChoice() {
   const agentId = pref === WAND_FOLLOW_CHAT ? chatAgent : pref;
   let model = "";
   if (agentId === "builtin") {
-    model = localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5";
+    model = localStorage.getItem("super-agent-model") ?? DEFAULT_MODEL;
   } else {
     try {
       model = JSON.parse(localStorage.getItem("super-agent-acp-models") ?? "{}")[agentId] ?? "";

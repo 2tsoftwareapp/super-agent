@@ -196,7 +196,7 @@ impl Default for AgentsConfig {
             "coder".into(),
             RoleProfileTarget {
                 agent_id: "builtin".into(),
-                model: Some("claude-sonnet-4-5".into()),
+                model: Some("claude-sonnet-5-6".into()),
                 mode: Some("code".into()),
             },
         );
@@ -204,7 +204,7 @@ impl Default for AgentsConfig {
             "reasoning".into(),
             RoleProfileTarget {
                 agent_id: "builtin".into(),
-                model: Some("claude-sonnet-4-5".into()),
+                model: Some("claude-sonnet-5-6".into()),
                 mode: Some("plan".into()),
             },
         );
@@ -212,7 +212,7 @@ impl Default for AgentsConfig {
             "reviewer".into(),
             RoleProfileTarget {
                 agent_id: "builtin".into(),
-                model: Some("claude-sonnet-4-5".into()),
+                model: Some("claude-sonnet-5-6".into()),
                 mode: Some("read-only".into()),
             },
         );
@@ -220,7 +220,7 @@ impl Default for AgentsConfig {
             "handoff".into(),
             RoleProfileTarget {
                 agent_id: "builtin".into(),
-                model: Some("claude-sonnet-4-5".into()),
+                model: Some("claude-sonnet-5-6".into()),
                 mode: Some("fast".into()),
             },
         );
@@ -244,7 +244,7 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             kind: AgentKind::Builtin,
             command: None,
             args: vec![],
-            default_model: Some("claude-sonnet-4-5".into()),
+            default_model: Some("claude-sonnet-5-6".into()),
             detected: true,
             mode_args: BTreeMap::new(),
         },
@@ -255,7 +255,7 @@ pub fn default_agents() -> Vec<AcpAgentEntry> {
             // The `claude` CLI has no ACP mode; Anthropic's adapter wraps the Agent SDK behind ACP.
             command: Some("npx".into()),
             args: vec!["-y".into(), "@agentclientprotocol/claude-agent-acp".into()],
-            default_model: Some("claude-sonnet-4-5".into()),
+            default_model: Some("claude-sonnet-5-6".into()),
             detected: false,
             mode_args: BTreeMap::new(),
         },
@@ -377,6 +377,21 @@ impl AgentsConfig {
     /// Bring configs saved by older versions up to date: add default agents that did not exist
     /// yet, and replace the old `codex` entry (the codex CLI has no ACP mode).
     fn migrate_defaults(&mut self) {
+        let claude = |id: &str| id == "builtin" || id == "claude-code";
+        let saved_models = self
+            .agents
+            .iter_mut()
+            .filter(|a| claude(&a.id))
+            .map(|a| &mut a.default_model)
+            .chain(
+                self.profiles
+                    .values_mut()
+                    .filter(|p| claude(&p.agent_id))
+                    .map(|p| &mut p.model),
+            );
+        for model in saved_models.flatten() {
+            *model = providers::anthropic::replace_retired_model(model).to_string();
+        }
         for def in default_agents() {
             match self.agents.iter_mut().find(|a| a.id == def.id) {
                 None => self.agents.push(def),
@@ -433,6 +448,17 @@ impl AgentsConfig {
 #[cfg(test)]
 mod mode_args_tests {
     use super::*;
+
+    #[test]
+    fn retired_claude_models_in_saved_configs_migrate() {
+        let mut old = AgentsConfig::default();
+        old.profiles.get_mut("coder").unwrap().model = Some("claude-sonnet-4-5".into());
+        old.migrate_defaults();
+        assert_eq!(
+            old.profiles["coder"].model.as_deref(),
+            Some("claude-sonnet-5-6")
+        );
+    }
 
     #[test]
     fn codex_uses_acp_adapter_and_old_entries_migrate() {

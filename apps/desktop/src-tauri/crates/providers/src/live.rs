@@ -53,9 +53,9 @@ impl Provider for AnthropicProvider {
 
     async fn list_models(&self) -> Result<Vec<String>, ProviderError> {
         Ok(vec![
-            "claude-opus-4-5".into(),
-            "claude-sonnet-4-5".into(),
-            "claude-haiku-4-5".into(),
+            "claude-sonnet-5-6".into(),
+            "claude-opus-5-6".into(),
+            "claude-haiku-5-5".into(),
         ])
     }
 }
