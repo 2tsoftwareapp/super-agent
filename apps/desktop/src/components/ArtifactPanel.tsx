@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
-import { Check, ClipboardCheck, Copy, Eye, Pencil } from "lucide-react";
+import { Check, ClipboardCheck, Copy } from "lucide-react";
+import { ArtifactDiff } from "./ArtifactDiff";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 import { useAppToast } from "../lib/toast";
 import { stripMarkdownComments } from "../lib/markdown";
+import { acceptHunk, diffLines, rejectHunk } from "../lib/lineDiff";
+import {
+  artifactSnapshot,
+  decideArtifact,
+  observeArtifact,
+  recordReviewerEdit,
+  undoArtifactDecision,
+  type ArtifactVersions,
+} from "../lib/workspaceSessions";
 import type { StepId } from "../types";
 
 const ARTIFACT_FOR_STEP: Partial<Record<StepId, string>> = {
@@ -17,6 +27,12 @@ const ARTIFACT_FOR_STEP: Partial<Record<StepId, string>> = {
   implement: "tasks.md",
   converge: "tasks.md",
 };
+
+const VIEWS = [
+  { id: "rendered", label: "Rendered" },
+  { id: "raw", label: "Raw" },
+  { id: "diff", label: "Diff" },
+] as const;
 
 const TABS = [
   { rel: "spec.md", label: "spec" },
@@ -63,7 +79,8 @@ export function ArtifactPanel({
   const [buffer, setBuffer] = useState<ArtifactBuffer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [view, setView] = useState<(typeof VIEWS)[number]["id"]>("rendered");
+  const [deciding, setDeciding] = useState(false);
   const [copied, setCopied] = useState(false);
   const bufferRef = useRef<ArtifactBuffer | null>(null);
   const draftsRef = useRef(new Map<string, string>());
@@ -125,6 +142,7 @@ export function ArtifactPanel({
         relPath: rel,
       });
       if (loadGenerationRef.current !== generation) return;
+      observeArtifact(identity.key, text);
       setBuffer({ ...identity, content: text, dirty: false });
     } catch (e) {
       if (loadGenerationRef.current !== generation) return;
@@ -149,6 +167,8 @@ export function ArtifactPanel({
         content: target.content,
       });
       draftsRef.current.delete(target.key);
+      const saved = artifactSnapshot(target.key);
+      recordReviewerEdit(target.key, saved?.current ?? target.content, target.content);
       setBuffer((current) => {
         if (current?.key !== target.key) return current;
         const stillDirty = current.content !== target.content;
@@ -174,6 +194,52 @@ export function ArtifactPanel({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [save]);
+
+  const snapshot = identityKey ? artifactSnapshot(identityKey) : undefined;
+  const changes = snapshot
+    ? diffLines(snapshot.baseline, snapshot.current).filter((s) => s.type === "change").length
+    : 0;
+
+  /** Writes `next.current` if it differs from disk, refusing when the file moved under the diff. */
+  const decide = async (next: ArtifactVersions, record: () => void) => {
+    const target = bufferRef.current;
+    const reviewed = identityKey ? artifactSnapshot(identityKey) : undefined;
+    if (!target || target.key !== identityKey || target.dirty || !reviewed) return;
+    const file = {
+      projectRoot: target.projectRoot,
+      featureSlug: target.featureSlug,
+      relPath: target.relPath,
+    };
+    setDeciding(true);
+    try {
+      if (next.current !== reviewed.current) {
+        const disk = await invoke<string>("read_artifact", file);
+        if (disk !== reviewed.current) {
+          toast.error("File changed on disk", "The diff is refreshed. Review it again.");
+          await load();
+          return;
+        }
+        await invoke("write_artifact", { ...file, content: next.current });
+      }
+      record();
+      setBuffer((current) =>
+        current?.key === target.key && !current.dirty ? { ...current, content: next.current } : current,
+      );
+    } catch (e) {
+      toast.error("Review action failed", String(e));
+    } finally {
+      setDeciding(false);
+    }
+  };
+
+  const applyDecision = (next: ArtifactVersions) => {
+    if (identityKey) void decide(next, () => decideArtifact(identityKey, next));
+  };
+
+  const undoDecision = () => {
+    const undo = snapshot?.undo;
+    if (identityKey && undo) void decide(undo, () => undoArtifactDecision(identityKey));
+  };
 
   const copyContent = async () => {
     if (content === null) return;
@@ -211,7 +277,7 @@ export function ArtifactPanel({
             {displayPath || "Artifact"}
           </span>
           <div className="sa-art-actions">
-            {editing && dirty && (
+            {dirty && (
               <button
                 type="button"
                 className="sa-btn-primary sa-btn-sm"
@@ -232,21 +298,26 @@ export function ArtifactPanel({
                 >
                   {copied ? <Check size={15} /> : <Copy size={15} />}
                 </button>
-                {!isChecklist && (
-                  <button
-                    type="button"
-                    className="sa-icon-btn"
-                    aria-label={editing ? "Preview" : "Edit"}
-                    title={editing ? "Preview" : "Edit"}
-                    onClick={() => setEditing((v) => !v)}
-                  >
-                    {editing ? <Eye size={15} /> : <Pencil size={15} />}
-                  </button>
-                )}
               </>
             )}
           </div>
         </div>
+        {content !== null && (
+          <div className="sa-seg-control sa-art-views" role="group" aria-label="Artifact view">
+            {VIEWS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`sa-seg-btn${view === option.id ? " active" : ""}`}
+                aria-pressed={view === option.id}
+                onClick={() => setView(option.id)}
+              >
+                {option.label}
+                {option.id === "diff" && changes > 0 ? ` (${changes})` : ""}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="sa-art-pills" role="tablist" aria-label="Artifact files">
           {artifactTabs.map((tab) => (
             <button
@@ -265,7 +336,30 @@ export function ArtifactPanel({
 
       {!projectRoot ? (
         <div className="sa-empty-note">Open a repository to view specs, plans, tasks, and checklists.</div>
-      ) : content !== null && isChecklist ? (
+      ) : content !== null && view === "diff" && snapshot ? (
+        <ArtifactDiff
+          before={snapshot.baseline}
+          after={snapshot.current}
+          disabled={deciding || dirty}
+          notice={dirty ? "Save your edits before reviewing changes." : null}
+          canUndo={snapshot.undo !== undefined}
+          onAccept={(hunk) =>
+            applyDecision({
+              baseline: acceptHunk(snapshot.baseline, snapshot.current, hunk),
+              current: snapshot.current,
+            })
+          }
+          onReject={(hunk) =>
+            applyDecision({
+              baseline: snapshot.baseline,
+              current: rejectHunk(snapshot.baseline, snapshot.current, hunk),
+            })
+          }
+          onAcceptAll={() => applyDecision({ baseline: snapshot.current, current: snapshot.current })}
+          onRevert={() => applyDecision({ baseline: snapshot.baseline, current: snapshot.baseline })}
+          onUndo={undoDecision}
+        />
+      ) : content !== null && isChecklist && view === "rendered" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span className="sa-status-inline">
@@ -284,6 +378,7 @@ export function ArtifactPanel({
                     checked={item.checked}
                     onChange={async (e) => {
                       try {
+                        const before = content;
                         await invoke("flip_checklist_item", {
                           projectRoot,
                           featureSlug,
@@ -291,6 +386,8 @@ export function ArtifactPanel({
                           lineIndex: index,
                           checked: e.target.checked,
                         });
+                        const after = await invoke<string>("read_artifact", { projectRoot, featureSlug, relPath: rel });
+                        if (identityKey) recordReviewerEdit(identityKey, before, after);
                         await load();
                       } catch (err) {
                         toast.error("Flip failed", String(err));
@@ -303,11 +400,13 @@ export function ArtifactPanel({
             })}
           </div>
         </div>
-      ) : content !== null && editing ? (
+      ) : content !== null && view === "raw" ? (
         <textarea
           className="sa-textarea sa-mono"
           style={{ flex: 1, minHeight: 360 }}
           value={content}
+          readOnly={isChecklist}
+          aria-label="Raw artifact content"
           spellCheck={false}
           onChange={(e) => {
             const value = e.target.value;

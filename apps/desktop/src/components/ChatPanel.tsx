@@ -33,6 +33,7 @@ import { useKeyStatus, useVendorConfigs } from "../lib/providerKeys";
 import { useStepGates, blockedTarget } from "../lib/stepGates";
 import {
   appendMessage,
+  captureArtifactSnapshots,
   sessionKey,
   stepWorkspaceMatches,
   type ApprovalReq,
@@ -561,6 +562,9 @@ export function ChatPanel({
       authorTag: runAuthor,
     }));
     try {
+      await captureArtifactSnapshots(projectRoot, featureSlug, (relPath) =>
+        invoke<string>("read_artifact", { projectRoot, featureSlug, relPath }),
+      );
       await invoke("run_step", {
         input: {
           step: effectiveStep,
