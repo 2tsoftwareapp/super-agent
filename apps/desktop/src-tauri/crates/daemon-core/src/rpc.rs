@@ -356,6 +356,43 @@ pub async fn dispatch_rpc(
             )?;
             Ok(Value::Null)
         }
+        "trace_matrix" | "trace_export" | "trace_decide" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                #[serde(alias = "feature_slug")]
+                feature_slug: String,
+                #[serde(default)]
+                format: Option<String>,
+                #[serde(default)]
+                decision: Option<commands::TraceDecision>,
+            }
+            let a: A = decode(params)?;
+            match method {
+                "trace_matrix" => {
+                    ok_json(commands::trace_matrix(a.project_root, a.feature_slug).await?)
+                }
+                "trace_export" => ok_json(
+                    commands::trace_export(
+                        a.project_root,
+                        a.feature_slug,
+                        a.format.unwrap_or_else(|| "md".into()),
+                    )
+                    .await?,
+                ),
+                _ => ok_json(
+                    commands::trace_decide(
+                        a.project_root,
+                        a.feature_slug,
+                        a.decision.ok_or("invalid params: missing decision")?,
+                        state.runs.audit(),
+                    )
+                    .await?,
+                ),
+            }
+        }
         "template_count" => ok_json(commands::template_count()?),
         "get_embedding_settings" => ok_json(commands::get_embedding_settings(&state)?),
         "get_search_index_status" => {

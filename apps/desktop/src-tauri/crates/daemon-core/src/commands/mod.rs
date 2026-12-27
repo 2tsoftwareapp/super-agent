@@ -20,6 +20,7 @@ mod lsp;
 mod memory;
 mod pipeline;
 mod search;
+mod trace;
 mod workspace;
 
 pub use self::agent::*;
@@ -27,6 +28,7 @@ pub use self::lsp::*;
 pub use self::memory::*;
 pub use self::pipeline::*;
 pub use self::search::*;
+pub use self::trace::*;
 pub use self::workspace::*;
 
 pub fn store_provider_key(provider_id: String, key: String) -> Result<String, String> {

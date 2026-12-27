@@ -2,6 +2,7 @@
 members = [
     ".",
     "crates/speckit-core",
+    "crates/traceability",
     "crates/providers",
     "crates/executor",
     "crates/app-state",
