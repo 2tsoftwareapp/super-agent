@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { rpc as invoke } from "../lib/daemon";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
-import { useKeyStatus, useVendorConfigs, storeKey, deleteKey } from "../lib/providerKeys";
+import { useKeyStatus, useVendorConfigs, storeKey, deleteKey, refreshKeyStatus } from "../lib/providerKeys";
 import { useAppToast } from "../lib/toast";
 
 interface EmbeddingSettings {
@@ -23,6 +23,38 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
   const [embeddingBusy, setEmbeddingBusy] = useState(false);
 
   const vendor = vendors.find((v) => v.id === vendorId) ?? vendors[0] ?? null;
+  const [baseUrl, setBaseUrl] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<{ ok: boolean; latency_ms: number; models: string[]; detail: string } | null>(null);
+
+  useEffect(() => {
+    setBaseUrl(vendor?.base_url ?? "");
+    setTest(null);
+  }, [vendor?.id, vendor?.base_url]);
+
+  const runTest = async () => {
+    if (!vendor) return;
+    setTesting(true);
+    setTest(null);
+    try {
+      setTest(await invoke("test_provider_connection", { providerId: vendor.id, baseUrl: vendor.keyless ? baseUrl : null }));
+    } catch (error) {
+      setTest({ ok: false, latency_ms: 0, models: [], detail: String(error) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const saveEndpoint = async () => {
+    if (!vendor) return;
+    try {
+      await invoke("save_provider_endpoint", { providerId: vendor.id, baseUrl });
+      await refreshKeyStatus();
+      toast.success(`${vendor.display} endpoint saved`, "provider active");
+    } catch (error) {
+      toast.error("Couldn't save endpoint", String(error));
+    }
+  };
   const configuredVendors = vendors.filter((v) => keyStatus[v.id]);
 
   useEffect(() => {
@@ -133,30 +165,62 @@ export function ProviderSetup({ isOpen, onClose }: { isOpen: boolean; onClose: (
               options={vendorOptions}
               onChange={setVendorId}
             />
-            <input
-              className="sa-kb-input"
-              aria-label="API key"
-              type="password"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void save();
-              }}
-              placeholder={vendor ? vendor.placeholder || "paste key…" : "select a provider"}
-            />
-            <button
-              type="button"
-              className="sa-btn-primary sa-btn-field"
-              disabled={!vendor || !key.trim() || busy}
-              onClick={() => void save()}
-            >
-              {busy ? "Saving..." : "Save"}
+            {vendor?.keyless ? (
+              <>
+                <input
+                  className="sa-kb-input sa-mono"
+                  aria-label="Base URL"
+                  value={baseUrl}
+                  onChange={(e) => {
+                    setBaseUrl(e.target.value);
+                    setTest(null);
+                  }}
+                />
+                <button type="button" className="sa-btn-primary sa-btn-field" onClick={() => void saveEndpoint()}>
+                  Save
+                </button>
+              </>
+            ) : (
+              <>
+                <input
+                  className="sa-kb-input"
+                  aria-label="API key"
+                  type="password"
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void save();
+                  }}
+                  placeholder={vendor ? vendor.placeholder || "paste key…" : "select a provider"}
+                />
+                <button
+                  type="button"
+                  className="sa-btn-primary sa-btn-field"
+                  disabled={!vendor || !key.trim() || busy}
+                  onClick={() => void save()}
+                >
+                  {busy ? "Saving..." : "Save"}
+                </button>
+              </>
+            )}
+            <button type="button" className="sa-btn-secondary sa-btn-field" disabled={!vendor || testing} onClick={() => void runTest()}>
+              {testing ? "Testing…" : "Test connection"}
             </button>
           </div>
 
+          {test && (
+            <div className="sa-setting-desc" role="status">
+              <span className={`sa-chip${test.ok ? " ok" : ""}`}>{test.ok ? "reachable" : "failed"}</span>{" "}
+              {test.detail} {test.ok && `· ${test.latency_ms}ms`}
+              {test.models.length > 0 && (
+                <div className="sa-mono" style={{ maxHeight: 96, overflowY: "auto" }}>{test.models.join(", ")}</div>
+              )}
+            </div>
+          )}
+
           {vendor && (
             <div className="sa-setting-desc">
-              Key portal: <code className="sa-mono">{vendor.source}</code> · env fallback:{" "}
+              {vendor.keyless ? "Start the server first, then test and save:" : "Key portal:"} <code className="sa-mono">{vendor.source}</code> · env fallback:{" "}
               <code className="sa-mono">{vendor.env}</code>
             </div>
           )}

@@ -492,6 +492,28 @@ pub async fn dispatch_rpc(
                 a.model,
             )?)
         }
+        "save_provider_endpoint" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                provider_id: String,
+                base_url: String,
+            }
+            let a: A = decode(params)?;
+            commands::save_provider_endpoint(a.provider_id, a.base_url)?;
+            Ok(Value::Null)
+        }
+        "test_provider_connection" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                provider_id: String,
+                #[serde(default)]
+                base_url: Option<String>,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::test_provider_connection(a.provider_id, a.base_url).await?)
+        }
         "list_models" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]

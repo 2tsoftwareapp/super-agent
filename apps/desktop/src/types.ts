@@ -109,9 +109,21 @@ export interface ForgePreferences {
   checklist_signoff_target: string;
 }
 
+export interface ModelRef {
+  provider_id: string;
+  model: string;
+}
+
+export interface StepPreset {
+  provider_id?: string | null;
+  model?: string | null;
+  fallbacks: ModelRef[];
+}
+
 export interface AgentsConfig {
   agents: AcpAgentEntry[];
   profiles: Record<string, RoleProfileTarget>;
+  steps?: Record<string, StepPreset>;
   guards: GuardPreferences;
   knowledge: KnowledgePreferences;
   mcp?: McpPreferences;

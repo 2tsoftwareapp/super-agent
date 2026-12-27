@@ -32,6 +32,16 @@ const { stripMarkdownComments } = loadTsModule(new URL("../src/lib/markdown.ts",
 }
 
 
+{
+  const { parseModelRefs, formatModelRefs } = loadTsModule(new URL("../src/lib/modelRefs.ts", import.meta.url));
+  const refs = parseModelRefs("openai:gpt-5, ollama:llama3:8b, broken, :x");
+  assert.deepEqual(refs, [
+    { provider_id: "openai", model: "gpt-5" },
+    { provider_id: "ollama", model: "llama3:8b" },
+  ]);
+  assert.equal(formatModelRefs(refs), "openai:gpt-5, ollama:llama3:8b");
+}
+
 const workspaceModulePath = new URL("../src/lib/workspaceSessions.ts", import.meta.url);
 const {
   workspaceKey,

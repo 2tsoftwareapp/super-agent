@@ -9,7 +9,7 @@ pub mod transport;
 
 pub use config::{
     augmented_path, AcpAgentEntry, AgentKind, AgentsConfig, ForgePreferences, GuardPreferences,
-    McpPreferences, RoleProfileTarget,
+    McpPreferences, ModelRef, RoleProfileTarget, StepPreset,
 };
 pub use external::{
     probe_external_agent, run_external_turn, AgentProbe, DenyAll, ExternalTurn, ModelChoice,

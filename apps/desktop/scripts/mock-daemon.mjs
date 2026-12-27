@@ -440,6 +440,10 @@ async function handleRpc(method, params) {
       return "stored";
     case "delete_provider_key":
       return null;
+    case "save_provider_endpoint":
+      return null;
+    case "test_provider_connection":
+      return { ok: true, latency_ms: 12, models: ["llama3:8b"], detail: "1 model(s) available" };
     case "list_models":
       return [
         { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },

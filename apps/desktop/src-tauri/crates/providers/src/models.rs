@@ -63,6 +63,15 @@ pub async fn fetch_models(
     provider_id: &str,
     client: &reqwest::Client,
 ) -> Result<Vec<ModelInfo>, crate::ProviderError> {
+    fetch_models_from(provider_id, client, None).await
+}
+
+/// [`fetch_models`], optionally against an unsaved base URL (local endpoints only).
+pub async fn fetch_models_from(
+    provider_id: &str,
+    client: &reqwest::Client,
+    base_url: Option<&str>,
+) -> Result<Vec<ModelInfo>, crate::ProviderError> {
     let cfg = crate::vendor::vendor(provider_id).ok_or_else(|| crate::ProviderError::Api {
         status: 400,
         body: format!("unknown provider: {provider_id}"),
@@ -102,12 +111,16 @@ pub async fn fetch_models(
 
     // openai_compat: one shape across every vendor
     let key = crate::credentials::retrieve(provider_id).ok();
-    if key.is_none() && provider_id != "openrouter" {
+    if key.is_none() && provider_id != "openrouter" && !cfg.keyless {
         return Err(crate::ProviderError::Auth(format!(
             "no credential stored for {provider_id}"
         )));
     }
-    let mut request = client.get(format!("{}/models", cfg.resolved_base_url()));
+    let base = match base_url.filter(|_| cfg.keyless) {
+        Some(url) => url.to_string(),
+        None => cfg.resolved_base_url(),
+    };
+    let mut request = client.get(format!("{base}/models"));
     if let Some(key) = key {
         request = request.bearer_auth(key);
     }

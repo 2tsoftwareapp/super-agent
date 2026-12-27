@@ -41,6 +41,56 @@ pub struct VendorConfig {
     pub model_prefixes: Vec<String>,
     #[serde(default)]
     pub note: Option<String>,
+    /// A local server: usable without an API key, and its base URL is user-editable.
+    #[serde(default)]
+    pub keyless: bool,
+}
+
+fn endpoints_path() -> std::path::PathBuf {
+    user_override_path().with_file_name("endpoints.json")
+}
+
+fn read_endpoints(path: &std::path::Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Base URL the user saved for a local server.
+pub fn saved_endpoint(id: &str) -> Option<String> {
+    read_endpoints(&endpoints_path()).remove(id)
+}
+
+/// Trim and require an http(s) URL.
+pub fn normalize_base_url(url: &str) -> Result<String, String> {
+    let url = url.trim().trim_end_matches('/');
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"));
+    match rest {
+        Some(rest) if !rest.is_empty() => Ok(url.to_string()),
+        _ => Err("base URL must start with http:// or https://".into()),
+    }
+}
+
+/// Save (`Some`) or forget (`None`) a local server's base URL. Only keyless vendors can be
+/// re-pointed this way, so a stored API key is never sent to an edited address.
+pub fn set_endpoint(id: &str, url: Option<&str>) -> Result<(), String> {
+    if !vendor(id).is_some_and(|v| v.keyless) {
+        return Err(format!("{id} is not a local endpoint"));
+    }
+    let path = endpoints_path();
+    let mut all = read_endpoints(&path);
+    match url {
+        Some(url) => all.insert(id.to_string(), normalize_base_url(url)?),
+        None => all.remove(id),
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,6 +140,11 @@ pub fn vendor(id: &str) -> Option<&'static VendorConfig> {
 impl VendorConfig {
     /// Effective base URL — env override wins when set.
     pub fn resolved_base_url(&self) -> String {
+        if self.keyless {
+            if let Some(url) = saved_endpoint(&self.id) {
+                return url;
+            }
+        }
         if let Some(var) = &self.base_url_env {
             if let Ok(v) = std::env::var(var) {
                 if !v.is_empty() {

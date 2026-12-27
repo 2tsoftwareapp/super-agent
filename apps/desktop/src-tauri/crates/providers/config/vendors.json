@@ -223,6 +223,36 @@
       "source": "fireworks.ai",
       "model_prefixes": [],
       "extra_headers": {}
+    },
+    {
+      "id": "ollama",
+      "display": "Ollama",
+      "kind": "openai_compat",
+      "base_url": "http://localhost:11434/v1",
+      "env": "OLLAMA_API_KEY",
+      "keyless": true,
+      "source": "local server",
+      "note": "Local OpenAI-compatible server — no API key needed."
+    },
+    {
+      "id": "lmstudio",
+      "display": "LM Studio",
+      "kind": "openai_compat",
+      "base_url": "http://localhost:1234/v1",
+      "env": "LMSTUDIO_API_KEY",
+      "keyless": true,
+      "source": "local server",
+      "note": "Local OpenAI-compatible server — no API key needed."
+    },
+    {
+      "id": "vllm",
+      "display": "vLLM",
+      "kind": "openai_compat",
+      "base_url": "http://localhost:8000/v1",
+      "env": "VLLM_API_KEY",
+      "keyless": true,
+      "source": "local server",
+      "note": "Local OpenAI-compatible server — no API key needed."
     }
   ]
 }
