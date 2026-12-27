@@ -15,6 +15,7 @@ import {
   X,
   GitPullRequest,
   LayoutGrid,
+  LayoutTemplate,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -41,6 +42,7 @@ const NAV: Array<{ id: PrimaryView; label: string; icon: typeof LayoutGrid; hint
   { id: "reviews", label: "Reviews", icon: GitPullRequest, hint: "Reviews · GitHub / GitLab PRs" },
   { id: "compare", label: "Compare", icon: GitCompare, hint: "Compare · Run one task on several agents" },
   { id: "automations", label: "Automations", icon: Timer, hint: "Automations · Scheduled agent runs" },
+  { id: "templates", label: "Templates", icon: LayoutTemplate, hint: "Templates · Spec Kit templates for this workspace" },
   { id: "knowledge", label: "Knowledge", icon: Share2, hint: "Knowledge Base · Graph + Vector" },
 ];
 

@@ -38,6 +38,7 @@ export function CommandPalette({
         shortcut: "G R",
         run: () => onSelectView("reviews"),
       },
+      { id: "templates", label: "Manage Spec Kit Templates", run: () => onSelectView("templates") },
       { id: "knowledge", label: "Search Knowledge Graph & Vector", shortcut: "G K", run: () => onSelectView("knowledge") },
       { id: "settings", label: "Open Settings (ACP, Forge, MCP, Graph)", shortcut: "G S", run: () => onSelectView("settings") },
       { id: "open-project", label: "Open Project Directory…", shortcut: "⌘O", run: onOpenProject },
