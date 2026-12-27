@@ -364,6 +364,43 @@ pub async fn dispatch_rpc(
             commands::write_artifact(a.project_root, a.feature_slug, a.rel_path, a.content)?;
             Ok(Value::Null)
         }
+        "export_bundle" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                project_root: String,
+                feature_slug: String,
+                format: String,
+                content: String,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::export_bundle(
+                a.project_root,
+                a.feature_slug,
+                a.format,
+                a.content,
+            )?)
+        }
+        "publish_github_deliverable" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                project_root: String,
+                kind: String,
+                title: String,
+                body: String,
+                #[serde(default)]
+                labels: Vec<String>,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::publish_github_deliverable(
+                a.project_root,
+                a.kind,
+                a.title,
+                a.body,
+                a.labels,
+            )?)
+        }
         "flip_checklist_item" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
