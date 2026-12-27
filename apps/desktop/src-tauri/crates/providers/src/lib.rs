@@ -4,6 +4,7 @@
 pub mod anthropic;
 pub mod credentials;
 pub mod embeddings;
+pub mod fallback;
 pub mod http;
 pub mod live;
 pub mod models;

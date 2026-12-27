@@ -200,6 +200,9 @@ export function applyStepStreamToWorkspace(
       text: `Saved ${shortArtifactPath(p.path)}`,
     });
   }
+  if (p.kind === "provider_notice") {
+    return appendMessage(workspace, { role: "system", variant: "info", text: p.message });
+  }
   if (p.kind === "gate_blocked") {
     return {
       ...appendMessage(workspace, { role: "system", variant: "warning", text: p.reason }),

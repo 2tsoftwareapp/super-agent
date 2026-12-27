@@ -53,6 +53,44 @@ pub struct RoleProfileTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelRef {
+    pub provider_id: String,
+    pub model: String,
+}
+
+/// Built-in agent routing for one workflow step. Unset provider or model inherits the composer's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepPreset {
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub fallbacks: Vec<ModelRef>,
+}
+
+impl StepPreset {
+    /// Routes to try in order, starting from the preset or the inherited default.
+    pub fn routes(&self, provider_id: &str, model: &str) -> Vec<ModelRef> {
+        // A provider and its model only make sense together.
+        let primary = match (&self.provider_id, &self.model) {
+            (Some(p), Some(m)) if !p.is_empty() && !m.is_empty() => (p.as_str(), m.as_str()),
+            _ => (provider_id, model),
+        };
+        let mut routes = vec![ModelRef {
+            provider_id: primary.0.into(),
+            model: primary.1.into(),
+        }];
+        for fallback in &self.fallbacks {
+            if !routes.contains(fallback) {
+                routes.push(fallback.clone());
+            }
+        }
+        routes
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuardPreferences {
     #[serde(default = "default_true")]
     pub acp_permission_intercept: bool,
@@ -179,6 +217,9 @@ impl Default for ForgePreferences {
 pub struct AgentsConfig {
     pub agents: Vec<AcpAgentEntry>,
     pub profiles: BTreeMap<String, RoleProfileTarget>,
+    /// Keyed by step id (`specify`, `plan`, ..., `chat`).
+    #[serde(default)]
+    pub steps: BTreeMap<String, StepPreset>,
     #[serde(default)]
     pub guards: GuardPreferences,
     #[serde(default)]
@@ -228,6 +269,7 @@ impl Default for AgentsConfig {
         Self {
             agents: default_agents(),
             profiles,
+            steps: BTreeMap::new(),
             guards: GuardPreferences::default(),
             knowledge: KnowledgePreferences::default(),
             mcp: McpPreferences::default(),
@@ -392,6 +434,18 @@ impl AgentsConfig {
         for model in saved_models.flatten() {
             *model = providers::anthropic::replace_retired_model(model).to_string();
         }
+        for preset in self.steps.values_mut() {
+            let primary = preset.provider_id.as_deref().zip(preset.model.as_mut());
+            let fallbacks = preset
+                .fallbacks
+                .iter_mut()
+                .map(|f| (f.provider_id.as_str(), &mut f.model));
+            for (provider, model) in primary.into_iter().chain(fallbacks) {
+                if provider == "anthropic" {
+                    *model = providers::anthropic::replace_retired_model(model).to_string();
+                }
+            }
+        }
         for def in default_agents() {
             match self.agents.iter_mut().find(|a| a.id == def.id) {
                 None => self.agents.push(def),
@@ -448,6 +502,24 @@ impl AgentsConfig {
 #[cfg(test)]
 mod mode_args_tests {
     use super::*;
+
+    #[test]
+    fn step_preset_overrides_or_inherits_the_default() {
+        let fallback = ModelRef {
+            provider_id: "openai".into(),
+            model: "gpt-5".into(),
+        };
+        let mut preset = StepPreset {
+            fallbacks: vec![fallback.clone()],
+            ..Default::default()
+        };
+        let inherited = preset.routes("anthropic", "claude-sonnet-5-6");
+        assert_eq!(inherited[0].model, "claude-sonnet-5-6");
+        assert_eq!(inherited[1], fallback);
+        preset.provider_id = Some("ollama".into());
+        preset.model = Some("llama3:8b".into());
+        assert_eq!(preset.routes("anthropic", "x")[0].provider_id, "ollama");
+    }
 
     #[test]
     fn retired_claude_models_in_saved_configs_migrate() {

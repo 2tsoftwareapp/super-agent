@@ -6,6 +6,7 @@ import { WAND_AGENT_KEY, WAND_FOLLOW_CHAT } from "./WandField";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { useAppToast } from "../lib/toast";
 import { useKeyStatus } from "../lib/providerKeys";
+import { StepPresets } from "./StepPresets";
 import type {
   AgentsConfig,
   BuiltinMcpStatus,
@@ -326,6 +327,8 @@ export function SettingsView({
                 ))}
               </div>
             </section>
+
+            <StepPresets config={config} onSave={(next, message) => void persistConfig(next, message)} />
           </div>
         )}
 

@@ -6,6 +6,7 @@
 use crate::events::{now_ms, ApprovalOption, ApprovalRequestInfo, StepStreamPayload};
 use crate::runs::{RunAuthor, RunManager, RunMeta, RunStatus};
 use crate::DaemonState;
+use providers::fallback::{FallbackProvider, Route};
 use providers::live::{AnthropicProvider, OpenAiCompatProvider};
 use providers::{Credential, Provider, ToolResult};
 use serde::{Deserialize, Serialize};
@@ -40,11 +41,19 @@ pub fn store_provider_key(provider_id: String, key: String) -> Result<String, St
 }
 
 pub fn delete_provider_key(provider_id: String) -> Result<(), String> {
+    if providers::vendor::vendor(&provider_id).is_some_and(|v| v.keyless) {
+        providers::vendor::set_endpoint(&provider_id, None)?;
+        return Ok(());
+    }
     providers::credentials::delete(&provider_id).map_err(|e| e.to_string())
 }
 
 pub fn has_provider_key(provider_id: String) -> bool {
-    providers::credentials::retrieve(&provider_id).is_ok()
+    // A local server counts as connected once its endpoint is saved.
+    match providers::vendor::vendor(&provider_id) {
+        Some(v) if v.keyless => providers::vendor::saved_endpoint(&provider_id).is_some(),
+        _ => providers::credentials::retrieve(&provider_id).is_ok(),
+    }
 }
 
 pub async fn list_models(provider_id: String) -> Result<Vec<providers::models::ModelInfo>, String> {
@@ -52,6 +61,51 @@ pub async fn list_models(provider_id: String) -> Result<Vec<providers::models::M
     providers::models::fetch_models(&provider_id, &client)
         .await
         .map_err(|e| e.to_string())
+}
+
+pub fn save_provider_endpoint(provider_id: String, base_url: String) -> Result<(), String> {
+    providers::vendor::set_endpoint(&provider_id, Some(&base_url))
+}
+
+#[derive(serde::Serialize)]
+pub struct ConnectionTest {
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub models: Vec<String>,
+    pub detail: String,
+}
+
+/// Check a provider is reachable and list its models. `base_url` applies to local endpoints only.
+pub async fn test_provider_connection(
+    provider_id: String,
+    base_url: Option<String>,
+) -> Result<ConnectionTest, String> {
+    let base_url = base_url
+        .filter(|u| !u.trim().is_empty())
+        .map(|u| providers::vendor::normalize_base_url(&u))
+        .transpose()?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let started = std::time::Instant::now();
+    let result =
+        providers::models::fetch_models_from(&provider_id, &client, base_url.as_deref()).await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    Ok(match result {
+        Ok(models) => ConnectionTest {
+            ok: true,
+            latency_ms,
+            detail: format!("{} model(s) available", models.len()),
+            models: models.into_iter().map(|m| m.id).collect(),
+        },
+        Err(e) => ConnectionTest {
+            ok: false,
+            latency_ms,
+            models: Vec::new(),
+            detail: e.to_string(),
+        },
+    })
 }
 
 /// Serializable vendor metadata for the settings UI — no secrets, just
@@ -65,6 +119,8 @@ pub struct VendorInfo {
     pub placeholder: String,
     pub source: String,
     pub note: Option<String>,
+    pub keyless: bool,
+    pub base_url: String,
 }
 
 pub fn list_vendor_configs() -> Vec<VendorInfo> {
@@ -78,6 +134,8 @@ pub fn list_vendor_configs() -> Vec<VendorInfo> {
             placeholder: v.placeholder.clone(),
             source: v.source.clone(),
             note: v.note.clone(),
+            keyless: v.keyless,
+            base_url: v.resolved_base_url(),
         })
         .collect()
 }

@@ -34,6 +34,10 @@ pub enum StepStreamPayload {
         input_tokens: u64,
         output_tokens: u64,
     },
+    /// Which model serves the run, when it is not simply the composer's pick.
+    ProviderNotice {
+        message: String,
+    },
     GateBlocked {
         reason: String,
     },

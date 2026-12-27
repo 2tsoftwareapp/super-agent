@@ -100,10 +100,10 @@ impl Provider for OpenAiCompatProvider {
 
     async fn complete(&self, req: CompletionRequest) -> Result<EventStream, ProviderError> {
         let body = openai_compat::build_request_body(&req);
-        let mut headers = vec![
-            ("authorization".into(), format!("Bearer {}", self.api_key)),
-            ("accept".into(), "text/event-stream".into()),
-        ];
+        let mut headers = vec![("accept".into(), "text/event-stream".into())];
+        if !self.api_key.is_empty() {
+            headers.push(("authorization".into(), format!("Bearer {}", self.api_key)));
+        }
         headers.extend(self.extra_headers.clone());
         http::post_sse(
             &self.client,

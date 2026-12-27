@@ -81,8 +81,12 @@ pub(super) fn session_meta(
 }
 
 pub(super) fn make_provider(provider_id: &str) -> Result<Box<dyn Provider>, String> {
-    let key = providers::credentials::retrieve(provider_id)
-        .map_err(|e| format!("no API key stored for {provider_id}: {e}"))?;
+    let keyless = providers::vendor::vendor(provider_id).is_some_and(|v| v.keyless);
+    let key = match providers::credentials::retrieve(provider_id) {
+        Ok(key) => key,
+        Err(_) if keyless => String::new(),
+        Err(e) => return Err(format!("no API key stored for {provider_id}: {e}")),
+    };
     if provider_id == "anthropic" {
         return Ok(Box::new(AnthropicProvider::new(key)));
     }
@@ -103,6 +107,62 @@ pub(super) fn make_provider(provider_id: &str) -> Result<Box<dyn Provider>, Stri
         ));
     }
     Ok(Box::new(OpenAiCompatProvider::from_vendor(key, cfg)))
+}
+
+/// The provider chain for a built-in run: the step preset if there is one, else the composer's pick.
+fn routed_provider(
+    daemon: &Arc<DaemonState>,
+    run_id: &str,
+    step: &str,
+    preset: Option<&acp_client::StepPreset>,
+    provider_id: &str,
+    model: &str,
+) -> Result<FallbackProvider, String> {
+    let notice = {
+        let daemon = Arc::clone(daemon);
+        let run_id = run_id.to_string();
+        move |message: String| {
+            daemon
+                .runs
+                .emit_stream(&run_id, StepStreamPayload::ProviderNotice { message });
+        }
+    };
+    let wanted = preset
+        .cloned()
+        .unwrap_or_default()
+        .routes(provider_id, model);
+    let mut routes = Vec::new();
+    let mut unavailable = None;
+    for target in &wanted {
+        match make_provider(&target.provider_id) {
+            Ok(provider) => routes.push(Route {
+                provider,
+                model: target.model.clone(),
+            }),
+            Err(e) => {
+                if wanted.len() > 1 {
+                    notice(format!("Skipping {}: {e}", target.provider_id));
+                }
+                unavailable = Some(e);
+            }
+        }
+    }
+    let Some(first) = routes.first() else {
+        return Err(unavailable.unwrap_or_else(|| "no provider configured".into()));
+    };
+    if first.model != model || first.provider.id() != provider_id {
+        notice(format!(
+            "{step} runs on {} · {}",
+            first.provider.display_name(),
+            first.model
+        ));
+    }
+    Ok(FallbackProvider::new(
+        routes,
+        Box::new(move |from, to, reason| {
+            notice(format!("{from} failed ({reason}). Switched to {to}."))
+        }),
+    ))
 }
 
 #[cfg(test)]
@@ -1142,6 +1202,21 @@ pub(super) async fn run_step_inner(
         return Ok(RunStatus::Error);
     };
 
+    // The built-in loop may move to a fallback model mid-run; usage is priced per model.
+    let routed = match agent.kind {
+        acp_client::AgentKind::Builtin => {
+            let step = input.step.to_ascii_lowercase();
+            Some(routed_provider(
+                &daemon,
+                &run_id,
+                &step,
+                agents_cfg.steps.get(&step),
+                &input.provider_id,
+                &input.model,
+            )?)
+        }
+        acp_client::AgentKind::ExternalStdio => None,
+    };
     let emit_ref = &emit;
     let forward = |update: acp_client::SessionUpdate, relay_tool_results: bool| match update {
         acp_client::SessionUpdate::AgentMessageChunk { text } => {
@@ -1161,12 +1236,15 @@ pub(super) async fn run_step_inner(
             ok: !is_error,
             detail,
         }),
-        // Only the built-in loop reports usage, and it runs `loop_config.model`.
+        // Only the built-in loop reports usage.
         acp_client::SessionUpdate::Usage {
             input_tokens,
             output_tokens,
         } if input_tokens + output_tokens > 0 => emit_ref(StepStreamPayload::Usage {
-            model: loop_config.model.clone(),
+            model: routed
+                .as_ref()
+                .map_or(loop_config.model.as_str(), |p| p.active_model())
+                .to_string(),
             input_tokens,
             output_tokens,
         }),
@@ -1175,11 +1253,11 @@ pub(super) async fn run_step_inner(
 
     let turn_result = match agent.kind {
         acp_client::AgentKind::Builtin => {
-            let provider = make_provider(&input.provider_id)?;
+            let provider = routed.as_ref().expect("built-in runs are routed");
             acp_client::run_builtin_turn(
                 &project_root,
                 &write_policy,
-                provider.as_ref(),
+                provider,
                 &loop_config,
                 user_msg,
                 &daemon_executor,

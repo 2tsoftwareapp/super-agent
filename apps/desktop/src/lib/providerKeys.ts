@@ -12,6 +12,9 @@ export interface VendorInfo {
   placeholder: string;
   source: string;
   note: string | null;
+  /** Local OpenAI-compatible server: no key, editable base URL. */
+  keyless?: boolean;
+  base_url?: string;
 }
 
 /** @deprecated use useVendorConfigs / vendorIds — kept for migration */
