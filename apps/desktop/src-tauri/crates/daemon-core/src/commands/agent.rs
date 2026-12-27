@@ -793,9 +793,10 @@ pub(super) async fn run_step_inner(
             .prepare(step, &input.user_input, context)
             .map_err(|e| e.to_string())?;
 
+        let template_override = super::templates::override_prompt(&input.project_root, step)?;
         let system = format!(
             "You are executing the Spec Kit step `/speckit.{step}` strictly according to these instructions. \
-             Follow them exactly; do not improvise process steps.\n\n{template}\n\n\
+             Follow them exactly; do not improvise process steps.\n\n{template}{template_override}\n\n\
              IMPORTANT OUTPUT CONTRACT: Output ONLY the final artifact content in markdown, \
              or for analysis/report steps, the report. Do not narrate your process.",
             step = input.step.to_lowercase(),

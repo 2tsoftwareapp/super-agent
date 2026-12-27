@@ -21,6 +21,7 @@ mod memory;
 mod parallel;
 mod pipeline;
 mod search;
+mod templates;
 mod trace;
 mod workspace;
 
@@ -30,6 +31,7 @@ pub use self::memory::*;
 pub use self::parallel::*;
 pub use self::pipeline::*;
 pub use self::search::*;
+pub use self::templates::*;
 pub use self::trace::*;
 pub use self::workspace::*;
 

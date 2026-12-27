@@ -56,6 +56,39 @@ pub async fn dispatch_rpc(
                 a.feature_slug,
             )?)
         }
+        "list_templates" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::list_templates(a.project_root)?)
+        }
+        "save_template" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                name: String,
+                content: String,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::save_template(a.project_root, a.name, a.content)?)
+        }
+        "reset_template" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                name: String,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::reset_template(a.project_root, a.name)?)
+        }
         "suggest_text" => {
             #[derive(Deserialize)]
             struct A {
