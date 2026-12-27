@@ -18,6 +18,7 @@ super-agent: drive coding agents through the Super Agent daemon
 
 USAGE
   super-agent status
+  super-agent trace [--project DIR] [--feature SLUG] [--check | --accept] [--format md|csv] [--out FILE]
   super-agent run [--project DIR] [--agent ID] [--model M] [--mode ask|auto-edit|full-auto] [--isolate] PROMPT...
   super-agent runs [--project DIR]
   super-agent approvals
@@ -29,7 +30,9 @@ USAGE
   super-agent automations list | run ID
   super-agent approver add NAME | list | revoke ID
 
-The daemon must be running (`super-agentd serve`, or open the desktop app).
+The daemon must be running (`super-agentd serve`, or open the desktop app), except for `trace`,
+which reads the project directly so that it works in CI.
+`trace --check` fails when a functional requirement has no linked test or its code changed.
 `run` streams the agent's reply; in `ask` mode it asks you to approve each risky action.
 Exit code: 0 done, 1 failed or cancelled, 2 usage error.";
 
@@ -160,7 +163,53 @@ pub async fn run(mut args: Vec<String>) -> i32 {
     }
 }
 
+/// `super-agent trace`: no daemon, so CI needs only the binary and the checkout.
+fn trace(mut args: Vec<String>) -> Result<i32, String> {
+    let project = PathBuf::from(project_dir(&mut args)?);
+    let feature = take_opt(&mut args, "--feature");
+    let format = take_opt(&mut args, "--format").unwrap_or_else(|| "md".into());
+    let out = take_opt(&mut args, "--out");
+    let check = take_flag(&mut args, "--check");
+    let accept = take_flag(&mut args, "--accept");
+    if !args.is_empty() || (check && accept) || !matches!(format.as_str(), "md" | "csv") {
+        return Err("usage: super-agent trace [--project DIR] [--feature SLUG] [--check | --accept] [--format md|csv] [--out FILE]".into());
+    }
+    let build = || traceability::build(&project, feature.as_deref(), Default::default());
+    let mut matrices = build()?;
+    if matrices.iter().all(|m| m.rows.is_empty()) {
+        return Err("no requirements found under specs/*/spec.md".into());
+    }
+    if accept {
+        for matrix in &matrices {
+            traceability::accept(&project, &matrix.feature, None)?;
+        }
+        matrices = build()?;
+    }
+    let report = if format == "csv" {
+        traceability::to_csv(&matrices)
+    } else {
+        traceability::to_markdown(&matrices)
+    };
+    match &out {
+        Some(path) => std::fs::write(path, &report).map_err(|e| format!("{path}: {e}"))?,
+        None if !check => print!("{report}"),
+        None => {}
+    }
+    if !check {
+        return Ok(0);
+    }
+    let failures = traceability::check_failures(&matrices);
+    for failure in &failures {
+        println!("{failure}");
+    }
+    eprintln!("trace check: {} problem(s)", failures.len());
+    Ok(i32::from(!failures.is_empty()))
+}
+
 async fn dispatch(cmd: &str, mut args: Vec<String>) -> Result<i32, String> {
+    if cmd == "trace" {
+        return trace(args);
+    }
     let client = Client::connect()?;
     match cmd {
         "status" => {

@@ -749,6 +749,11 @@ pub(super) async fn run_step_inner(
             context.push(ctx);
         }
     }
+    if speckit_step == Some(Step::Analyze) {
+        if let Some(slug) = run_feature_slug.as_deref() {
+            context.extend(trace_context(&project_root, slug).await);
+        }
+    }
 
     let (system, mut user_msg) = if let Some(step) = speckit_step {
         // Verbatim template prompt for Spec Kit slash commands.

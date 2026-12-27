@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import { ChevronDown, ChevronRight, GitPullRequest, RefreshCw } from "lucide-react";
 import { ArtifactPanel } from "./ArtifactPanel";
+import { TracePanel } from "./TracePanel";
 import { WandField } from "./WandField";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { parseUnifiedDiff } from "../lib/diffParser";
@@ -28,7 +29,7 @@ export function WorkInspector({
   onOpenReviews: () => void;
 }) {
   const toast = useAppToast();
-  const [tab, setTab] = useState<"artifact" | "diff" | "checks">("artifact");
+  const [tab, setTab] = useState<"artifact" | "trace" | "diff" | "checks">("artifact");
   const [rawDiff, setRawDiff] = useState("");
   const [diffError, setDiffError] = useState<string | null>(null);
   const [drift, setDrift] = useState<SpecDriftReport | null>(null);
@@ -36,6 +37,7 @@ export function WorkInspector({
   const [prs, setPrs] = useState<PullRequestSummary[]>([]);
   const [prError, setPrError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [traceReloads, setTraceReloads] = useState(0);
   const [collapsedFiles, setCollapsedFiles] = useState<Record<string, boolean>>({});
   const [handoffSummary, setHandoffSummary] = useState("");
   const [handoffNext, setHandoffNext] = useState("");
@@ -156,6 +158,13 @@ export function WorkInspector({
           </button>
           <button
             type="button"
+            className={`sa-tab${tab === "trace" ? " active" : ""}`}
+            onClick={() => setTab("trace")}
+          >
+            Trace
+          </button>
+          <button
+            type="button"
             className={`sa-tab${tab === "diff" ? " active" : ""}`}
             onClick={() => setTab("diff")}
           >
@@ -177,7 +186,10 @@ export function WorkInspector({
           aria-label="Refresh inspector"
           title="Refresh diff & checks"
           disabled={!projectRoot || refreshing}
-          onClick={loadDiffAndChecks}
+          onClick={() => {
+            setTraceReloads((n) => n + 1);
+            loadDiffAndChecks();
+          }}
         >
           <RefreshCw size={14.5} strokeWidth={1.85} />
         </button>
@@ -191,6 +203,10 @@ export function WorkInspector({
           refreshToken={refreshToken}
           checklists={checklists}
         />
+      )}
+
+      {tab === "trace" && (
+        <TracePanel projectRoot={projectRoot} featureSlug={featureSlug} refreshToken={refreshToken + traceReloads} />
       )}
 
       {tab === "diff" && (

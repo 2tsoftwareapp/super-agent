@@ -37,6 +37,7 @@ skill-registry = { path = "../skill-registry" }
 workflow-engine = { path = "../workflow-engine" }
 super-agent-mcp = { path = "../super-agent-mcp" }
 team-sync = { path = "../team-sync" }
+traceability = { path = "../traceability" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -29,6 +29,35 @@ export interface FeatureArtifacts {
   };
 }
 
+export interface TraceTarget {
+  file: string;
+  symbol: string;
+  /** 1-based; 0 when the declaration is gone. */
+  line: number;
+  test: boolean;
+  snippet: string;
+}
+
+export interface TraceLink extends TraceTarget {
+  source: "tag" | "confirmed";
+  drifted: boolean;
+}
+
+export interface TraceRow {
+  id: string;
+  kind: "functional" | "success" | "story" | "scenario";
+  text: string;
+  status: "missing" | "implemented" | "tested" | "drifted";
+  has_test: boolean;
+  links: TraceLink[];
+  suggestions: TraceTarget[];
+}
+
+export interface TraceMatrix {
+  feature: string;
+  rows: TraceRow[];
+}
+
 export interface PipelineState {
   project_root: string;
   has_constitution: boolean;

@@ -18,6 +18,7 @@ path = "src/bin/super-agent.rs"
 
 [dependencies]
 daemon-core = { path = "../daemon-core" }
+traceability = { path = "../traceability" }
 axum = { version = "0.8", features = ["ws"] }
 tower-http = { version = "0.6", features = ["cors"] }
 serde = { workspace = true }
