@@ -465,3 +465,20 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
 }
 
 console.log("regression helper tests passed");
+
+{
+  const { migrateStoredModel } = loadTsModule(new URL("../src/lib/modelIds.ts", import.meta.url));
+  const run = (entries) => {
+    const map = new Map(Object.entries(entries));
+    migrateStoredModel({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) });
+    return map.get("super-agent-model");
+  };
+  assert.equal(run({ "super-agent-model": "claude-sonnet-4-5" }), "claude-sonnet-5-6", "retired default is replaced");
+  assert.equal(run({ "super-agent-model": "claude-opus-4-1" }), "claude-opus-5-6");
+  assert.equal(run({ "super-agent-model": "claude-opus-4-8" }), "claude-opus-4-8", "served ids are kept");
+  assert.equal(
+    run({ "super-agent-provider": "bedrock", "super-agent-model": "claude-sonnet-4-5" }),
+    "claude-sonnet-4-5",
+    "other providers keep their ids",
+  );
+}

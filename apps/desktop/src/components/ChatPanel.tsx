@@ -54,6 +54,7 @@ import {
 } from "../lib/workspaceStore";
 import { useAppToast } from "../lib/toast";
 import type { PipelineState, StepId } from "../types";
+import { ANTHROPIC_MODELS, DEFAULT_MODEL } from "../lib/modelIds";
 
 interface AcpAgent {
   id: string;
@@ -92,14 +93,14 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const MODEL_OPTIONS: Record<string, string[]> = {
-  anthropic: ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-7-sonnet-latest"],
+  anthropic: ANTHROPIC_MODELS,
   openai: ["gpt-5", "gpt-4.1", "o3-mini"],
   openrouter: ["anthropic/claude-sonnet-4.5", "openai/gpt-5", "google/gemini-2.5-pro"],
   gemini: ["gemini-2.5-pro", "gemini-2.5-flash"],
 };
 
 function staticModelsFor(providerId: string): string[] {
-  return MODEL_OPTIONS[providerId] ?? ["claude-sonnet-4-5"];
+  return MODEL_OPTIONS[providerId] ?? [DEFAULT_MODEL];
 }
 
 interface ToolItem {
@@ -300,7 +301,7 @@ export function ChatPanel({
   const workspaces = useWorkspaces();
   const stepGates = useStepGates(projectRoot, featureSlug, pipeline);
   const [providerId, setProviderId] = useState(() => localStorage.getItem("super-agent-provider") ?? "anthropic");
-  const [model, setModel] = useState(() => localStorage.getItem("super-agent-model") ?? "claude-sonnet-4-5");
+  const [model, setModel] = useState(() => localStorage.getItem("super-agent-model") ?? DEFAULT_MODEL);
   const [approvalMode, setApprovalMode] = useState(() => localStorage.getItem("super-agent-approval-mode") ?? "ask");
   const keyStatus = useKeyStatus();
   const vendorConfigs = useVendorConfigs();

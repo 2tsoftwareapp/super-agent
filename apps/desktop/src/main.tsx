@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./index.css";
 import { ToastProvider } from "./lib/toast";
+import { migrateStoredModel } from "./lib/modelIds";
 import { App } from "./App";
+
+migrateStoredModel(localStorage);
 
 function Root() {
   const [mode, setMode] = useState<"dark" | "light">(() => {
