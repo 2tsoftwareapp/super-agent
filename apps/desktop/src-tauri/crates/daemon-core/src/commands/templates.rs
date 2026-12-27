@@ -47,7 +47,11 @@ fn read_override(project_root: &str, name: &str) -> Result<Option<String>, Strin
 }
 
 pub fn list_templates(project_root: String) -> Result<Vec<TemplateInfo>, String> {
-    let store = TemplateStore::load_verified(template_root()).map_err(|e| e.to_string())?;
+    list_from(&template_root(), &project_root)
+}
+
+fn list_from(content_root: &Path, project_root: &str) -> Result<Vec<TemplateInfo>, String> {
+    let store = TemplateStore::load_verified(content_root).map_err(|e| e.to_string())?;
     TEMPLATE_NAMES
         .iter()
         .map(|&name| {
@@ -55,7 +59,7 @@ pub fn list_templates(project_root: String) -> Result<Vec<TemplateInfo>, String>
                 .get(&format!("templates/{name}.md"))
                 .map_err(|e| e.to_string())?
                 .to_string();
-            let (custom, error) = match read_override(&project_root, name) {
+            let (custom, error) = match read_override(project_root, name) {
                 Ok(custom) => (custom, None),
                 Err(e) => (None, Some(e)),
             };
@@ -114,17 +118,24 @@ pub(super) fn override_prompt(project_root: &str, step: Step) -> Result<String, 
 mod tests {
     use super::*;
 
+    /// The bundled templates, located from the crate so the tests do not depend
+    /// on where cargo puts the test binary.
+    fn list(root: &str) -> Vec<TemplateInfo> {
+        let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../speckit-templates");
+        list_from(&content, root).unwrap()
+    }
+
     #[test]
     fn override_lifecycle_leaves_built_ins_untouched() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().to_string_lossy().into_owned();
-        let builtin_before = list_templates(root.clone()).unwrap();
+        let builtin_before = list(&root);
         assert!(builtin_before.iter().all(|t| t.custom.is_none()));
         assert_eq!(override_prompt(&root, Step::Specify).unwrap(), "");
 
         save_template(root.clone(), "spec-template".into(), "# Our RFC\n".into()).unwrap();
         assert!(tmp.path().join(".aix/templates/spec-template.md").is_file());
-        let spec = &list_templates(root.clone()).unwrap()[1];
+        let spec = &list(&root)[1];
         assert_eq!(spec.custom.as_deref(), Some("# Our RFC\n"));
         assert_eq!(spec.warnings.len(), 3);
         assert_eq!(spec.builtin, builtin_before[1].builtin);
@@ -135,7 +146,7 @@ mod tests {
 
         reset_template(root.clone(), "spec-template".into()).unwrap();
         reset_template(root.clone(), "spec-template".into()).unwrap();
-        assert!(list_templates(root.clone()).unwrap()[1].custom.is_none());
+        assert!(list(&root)[1].custom.is_none());
         assert!(tmp
             .path()
             .join(".aix/templates/spec-template.md.bak")
@@ -159,6 +170,6 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), tmp.path().join(".aix/templates")).unwrap();
         let root = tmp.path().to_string_lossy().into_owned();
         assert!(override_prompt(&root, Step::Specify).is_err());
-        assert!(list_templates(root).unwrap()[1].error.is_some());
+        assert!(list(&root)[1].error.is_some());
     }
 }
