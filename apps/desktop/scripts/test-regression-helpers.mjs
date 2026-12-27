@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 
 function loadTsModule(path) {
@@ -120,8 +120,11 @@ const artifactPanelSource = readFileSync(new URL("../src/components/ArtifactPane
 
 
 const appSource = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+const commandsDir = new URL("../src-tauri/crates/daemon-core/src/commands/", import.meta.url);
 const commandsSource =
-  readFileSync(new URL("../src-tauri/crates/daemon-core/src/commands.rs", import.meta.url), "utf8") +
+  readdirSync(commandsDir)
+    .map((file) => readFileSync(new URL(file, commandsDir), "utf8"))
+    .join("\n") +
   "\n" +
   readFileSync(new URL("../src-tauri/crates/daemon-core/src/events.rs", import.meta.url), "utf8");
 {
