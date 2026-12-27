@@ -155,7 +155,8 @@ pub fn remove_worktree(project_root: &Path, worktree_path: &Path) -> Result<(), 
     Ok(())
 }
 
-pub(crate) fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
+/// Run git in `dir`, returning its trimmed stdout.
+pub fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)

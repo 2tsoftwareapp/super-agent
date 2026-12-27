@@ -356,6 +356,45 @@ pub async fn dispatch_rpc(
             )?;
             Ok(Value::Null)
         }
+        "parallel_start" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: commands::ParallelStartInput,
+            }
+            let a: A = decode(params)?;
+            ok_json(commands::parallel_start(state, a.input)?)
+        }
+        "parallel_plan" | "parallel_status" | "parallel_cancel" | "parallel_discard"
+        | "parallel_create_pr" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(alias = "project_root")]
+                project_root: String,
+                #[serde(alias = "feature_slug")]
+                feature_slug: String,
+            }
+            let a: A = decode(params)?;
+            let (root, slug) = (a.project_root, a.feature_slug);
+            match method {
+                "parallel_plan" => ok_json(commands::parallel_plan(root, slug)?),
+                "parallel_status" => ok_json(commands::parallel_status(&state, root, slug)),
+                "parallel_cancel" => {
+                    commands::parallel_cancel(&state, root, slug)?;
+                    ok_json(())
+                }
+                "parallel_discard" => {
+                    commands::parallel_discard(&state, root, slug)?;
+                    ok_json(())
+                }
+                // Pushes and calls the forge CLI: keep it off the async workers.
+                _ => tokio::task::spawn_blocking(move || {
+                    ok_json(commands::parallel_create_pr(&state, root, slug)?)
+                })
+                .await
+                .map_err(|e| e.to_string())?,
+            }
+        }
         "trace_matrix" | "trace_export" | "trace_decide" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]

@@ -8,6 +8,7 @@ pub mod gates;
 pub mod runner;
 pub mod state;
 pub mod steps;
+pub mod tasks;
 pub mod templates;
 
 pub use gates::{evaluate, GateVerdict};

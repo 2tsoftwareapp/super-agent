@@ -443,6 +443,7 @@ pub fn fire(state: &Arc<DaemonState>, automation: &Automation) -> Result<String,
             approval_mode: Some(automation.approval_mode.clone()),
             confirmed: None,
             author: None,
+            workdir: None,
         },
     )
 }
