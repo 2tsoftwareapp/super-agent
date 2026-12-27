@@ -261,3 +261,64 @@ export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
 
   return { workspaces, runWorkspaces, latestSeq };
 }
+
+export interface ArtifactVersions {
+  /** Last version the reviewer accepted: the "previous" side of the diff. */
+  baseline: string;
+  /** Latest version seen on disk: the "proposed" side. */
+  current: string;
+}
+
+export interface ArtifactSnapshot extends ArtifactVersions {
+  /** State before the last review decision, so it can be taken back. */
+  undo?: ArtifactVersions;
+}
+
+// Lives outside React so snapshots survive the inspector unmounting. Cleared on app restart.
+const artifactSnapshots = new Map<string, ArtifactSnapshot>();
+
+export function artifactKey(projectRoot: string, featureSlug: string | null, relPath: string): string {
+  return JSON.stringify([projectRoot, relPath.startsWith(".specify") ? null : featureSlug, relPath]);
+}
+
+export function artifactSnapshot(key: string): ArtifactSnapshot | undefined {
+  return artifactSnapshots.get(key);
+}
+
+/** Records what is on disk. The first sighting becomes the baseline. */
+export function observeArtifact(key: string, content: string): void {
+  const known = artifactSnapshots.get(key);
+  if (known?.current === content) return;
+  artifactSnapshots.set(key, { baseline: known?.baseline ?? content, current: content });
+}
+
+/** The reviewer's own edit is not a proposal, unless agent changes are still awaiting review. */
+export function recordReviewerEdit(key: string, before: string, after: string): void {
+  const known = artifactSnapshots.get(key);
+  const pending = known !== undefined && known.baseline !== before;
+  artifactSnapshots.set(key, { baseline: pending ? known.baseline : after, current: after });
+}
+
+export function decideArtifact(key: string, next: ArtifactVersions): void {
+  const known = artifactSnapshots.get(key);
+  const undo = known && { baseline: known.baseline, current: known.current };
+  artifactSnapshots.set(key, { baseline: next.baseline, current: next.current, undo });
+}
+
+export function undoArtifactDecision(key: string): void {
+  const undo = artifactSnapshots.get(key)?.undo;
+  if (undo) artifactSnapshots.set(key, { ...undo });
+}
+
+/** Snapshots the workflow artifacts before an agent run can revise them. */
+export async function captureArtifactSnapshots(
+  projectRoot: string,
+  featureSlug: string | null,
+  read: (relPath: string) => Promise<string>,
+): Promise<void> {
+  const paths = [".specify/memory/constitution.md"];
+  if (featureSlug) paths.push("spec.md", "plan.md", "tasks.md", "checklists/requirements.md");
+  await Promise.allSettled(
+    paths.map(async (relPath) => observeArtifact(artifactKey(projectRoot, featureSlug, relPath), await read(relPath))),
+  );
+}

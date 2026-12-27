@@ -367,4 +367,81 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.deepEqual(getRecents(), ["/ok"], "non-string entries are dropped");
 }
 
+{
+  // artifact diff: rendering, hunk decisions and snapshot history
+  const { createRequire } = await import("node:module");
+  const lineDiff = loadTsModule(new URL("../src/lib/lineDiff.ts", import.meta.url));
+  const { diffLines, unifiedRows, splitRows, acceptHunk, rejectHunk } = lineDiff;
+
+  const before = "keep\nold\nsame 1\nsame 2\ngone\ntail\n";
+  const after = "keep\nnew\nsame 1\nsame 2\ntail\nextra\n";
+
+  const require = createRequire(import.meta.url);
+  const compiled = ts.transpileModule(
+    readFileSync(new URL("../src/components/ArtifactDiff.tsx", import.meta.url), "utf8"),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } },
+  ).outputText;
+  const component = { exports: {} };
+  new Function("exports", "module", "require", compiled)(component.exports, component, (id) =>
+    id === "../lib/lineDiff" ? lineDiff : require(id),
+  );
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const noop = () => {};
+  const render = (a, b) =>
+    renderToStaticMarkup(
+      createElement(component.exports.ArtifactDiff, {
+        before: a, after: b, disabled: false, notice: null, canUndo: false,
+        onAccept: noop, onReject: noop, onAcceptAll: noop, onRevert: noop, onUndo: noop,
+      }),
+    );
+  const html = render(before, after);
+  assert.match(html, /sa-diff-row compact add.*?>new</, "added lines render as additions");
+  assert.match(html, /sa-diff-row compact del.*?>gone</, "removed lines render as removals");
+  assert.match(html, /sa-diff-row compact same.*?>same 1</, "unchanged lines render as context");
+  assert.match(html, /aria-label="Reject change 3"/, "every hunk has its own controls");
+  assert.match(render(before, before), /No changes since the previous snapshot/);
+
+  const segments = diffLines(before, after);
+  assert.equal(segments.filter((s) => s.type === "change").length, 3);
+  const pairs = splitRows(segments).filter((r) => r.kind === "pair");
+  assert.ok(pairs.some((r) => r.left?.text === "old" && r.right?.text === "new"), "side by side pairs replacements");
+  assert.ok(pairs.some((r) => r.left?.text === "gone" && r.right === null), "removals leave the right side empty");
+
+  const long = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+  const rows = unifiedRows(diffLines(long, long.replace("line 10", "changed")));
+  assert.deepEqual(rows.filter((r) => r.kind === "gap").map((r) => r.count), [7, 6], "long unchanged runs fold");
+  assert.equal(rows.find((r) => r.kind === "add").newLine, 11, "line numbers survive folding");
+
+  assert.equal(rejectHunk(before, after, 0), "keep\nold\nsame 1\nsame 2\ntail\nextra\n");
+  assert.equal(acceptHunk(before, after, 0), "keep\nnew\nsame 1\nsame 2\ngone\ntail\n");
+  for (const [a, b] of [["", "a\n"], ["a\n", ""], ["a", "a\n"], ["a\r\nb\r\n", "a\r\nc\r\n"]]) {
+    assert.equal(rejectHunk(a, b, 0), a, "rejecting the only hunk restores the exact previous bytes");
+    assert.equal(acceptHunk(a, b, 0), b, "accepting the only hunk yields the exact proposed bytes");
+  }
+
+  const history = loadTsModule(workspaceModulePath);
+  const key = history.artifactKey("/repo", "001", "spec.md");
+  history.observeArtifact(key, "v1");
+  history.observeArtifact(key, "v2");
+  history.observeArtifact(key, "v3");
+  assert.deepEqual(history.artifactSnapshot(key), { baseline: "v1", current: "v3" }, "diffs against the last accepted version");
+  history.recordReviewerEdit(key, "v3", "v4");
+  assert.equal(history.artifactSnapshot(key).baseline, "v1", "a reviewer edit keeps pending changes visible");
+  history.decideArtifact(key, { baseline: "v1", current: "v1" });
+  history.undoArtifactDecision(key);
+  assert.deepEqual(history.artifactSnapshot(key), { baseline: "v1", current: "v4" }, "a revert can be undone");
+  history.decideArtifact(key, { baseline: "v4", current: "v4" });
+  history.recordReviewerEdit(key, "v4", "v5");
+  assert.deepEqual(history.artifactSnapshot(key), { baseline: "v5", current: "v5" }, "own edits are not proposals");
+
+  await history.captureArtifactSnapshots("/repo", "002", async (rel) => {
+    if (rel === "plan.md") throw new Error("missing");
+    return `${rel} v1`;
+  });
+  assert.equal(history.artifactSnapshot(history.artifactKey("/repo", "002", "spec.md")).baseline, "spec.md v1");
+  assert.equal(history.artifactSnapshot(history.artifactKey("/repo", "002", "plan.md")), undefined);
+  assert.match(chatPanelSource, /await captureArtifactSnapshots[\s\S]*?invoke\("run_step"/, "snapshots are taken before a run starts");
+}
+
 console.log("regression helper tests passed");
