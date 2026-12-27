@@ -37,6 +37,10 @@ pub struct RunStepInput {
     pub confirmed: Option<bool>,
     #[serde(default)]
     pub author: Option<RunAuthor>,
+    /// Directory the agent works in when it is not the project itself (a parallel task's
+    /// worktree). Policy, memory and run listing stay with `project_root`.
+    #[serde(skip)]
+    pub workdir: Option<PathBuf>,
 }
 
 /// The agent's own permission mode for a Super Agent approval level. Agents run their own tools, so
@@ -574,7 +578,21 @@ pub async fn suggest_text(input: SuggestTextInput) -> Result<String, String> {
 
 /// Starts a step run in a detached background task owned by the daemon's `RunManager`
 /// and returns its `run_id` immediately.
-pub fn start_run_step(state: Arc<DaemonState>, mut input: RunStepInput) -> Result<String, String> {
+pub fn start_run_step(state: Arc<DaemonState>, input: RunStepInput) -> Result<String, String> {
+    let (run_id, input, cancel_token) = prepare_run(&state, input)?;
+    let spawned_run_id = run_id.clone();
+    tokio::spawn(async move {
+        // The outcome is already recorded on the run.
+        let _ = drive_run(state, spawned_run_id, input, cancel_token).await;
+    });
+    Ok(run_id)
+}
+
+/// Apply project policy and register the run; [`drive_run`] then executes it.
+pub(super) fn prepare_run(
+    state: &DaemonState,
+    mut input: RunStepInput,
+) -> Result<(String, RunStepInput, tokio_util::sync::CancellationToken), String> {
     if !input.step.eq_ignore_ascii_case("chat") {
         let _ = parse_step(&input.step)?;
     }
@@ -638,26 +656,35 @@ pub fn start_run_step(state: Arc<DaemonState>, mut input: RunStepInput) -> Resul
         finished_at_ms: None,
     };
     let cancel_token = state.runs.register_run(meta);
-    let spawned_run_id = run_id.clone();
-    tokio::spawn(async move {
-        match run_step_inner(
-            Arc::clone(&state),
-            spawned_run_id.clone(),
-            input,
-            cancel_token,
-        )
-        .await
-        {
-            Ok(status) => state.runs.finish_run(&spawned_run_id, status),
-            Err(message) => {
-                state
-                    .runs
-                    .emit_stream(&spawned_run_id, StepStreamPayload::Error { message });
-                state.runs.finish_run(&spawned_run_id, RunStatus::Error);
+    Ok((run_id, input, cancel_token))
+}
+
+/// Run a prepared step to completion and record how it ended.
+pub(super) async fn drive_run(
+    state: Arc<DaemonState>,
+    run_id: String,
+    input: RunStepInput,
+    cancel_token: tokio_util::sync::CancellationToken,
+) -> Result<(), String> {
+    match run_step_inner(Arc::clone(&state), run_id.clone(), input, cancel_token).await {
+        Ok(status) => {
+            state.runs.finish_run(&run_id, status);
+            match status {
+                RunStatus::Done => Ok(()),
+                _ => Err("the agent run did not finish; see its transcript".into()),
             }
         }
-    });
-    Ok(run_id)
+        Err(message) => {
+            state.runs.emit_stream(
+                &run_id,
+                StepStreamPayload::Error {
+                    message: message.clone(),
+                },
+            );
+            state.runs.finish_run(&run_id, RunStatus::Error);
+            Err(message)
+        }
+    }
 }
 
 pub(super) async fn run_step_inner(
@@ -677,7 +704,10 @@ pub(super) async fn run_step_inner(
     } else {
         Some(parse_step(&input.step)?)
     };
-    let project_root = PathBuf::from(&input.project_root);
+    let project_root = input
+        .workdir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(&input.project_root));
 
     // Gate evaluation — structural enforcement for Spec Kit slash commands; freeform chat is always allowed.
     let state = PipelineState::scan(&project_root);
@@ -801,7 +831,7 @@ pub(super) async fn run_step_inner(
 
     // Harness memory recall: inject relevant long-term memory as a bounded,
     // explicitly untrusted reference block before the run starts.
-    let project_key = project_root.to_string_lossy().to_string();
+    let project_key = input.project_root.clone();
     let recall_hint = format!(
         "{} {} {}",
         input.step.to_lowercase(),

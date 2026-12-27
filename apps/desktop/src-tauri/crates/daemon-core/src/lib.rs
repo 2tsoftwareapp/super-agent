@@ -10,6 +10,7 @@ pub mod commands;
 pub mod events;
 pub mod health;
 pub mod logging;
+pub mod parallel;
 pub mod paths;
 pub mod persist;
 pub mod policy;
@@ -35,6 +36,7 @@ pub struct DaemonState {
     pub automations: Arc<automations::AutomationStore>,
     pub approvers: Arc<approvers::ApproverStore>,
     pub search: Arc<search_service::SearchService>,
+    pub parallel: parallel::Jobs,
     pub started_at: Instant,
 }
 
@@ -62,6 +64,7 @@ impl DaemonState {
             automations,
             approvers,
             search,
+            parallel: Default::default(),
             started_at: Instant::now(),
         }))
     }

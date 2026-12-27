@@ -310,6 +310,7 @@ mod tests {
             approval_mode: Some("full-auto".into()),
             confirmed: None,
             author: None,
+            workdir: None,
         };
         policy().save(project.path()).unwrap();
         let err = start_run_step(state.clone(), input("codex")).unwrap_err();

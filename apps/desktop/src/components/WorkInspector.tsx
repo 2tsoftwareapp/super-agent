@@ -3,6 +3,7 @@ import { rpc as invoke } from "../lib/daemon";
 import { ChevronDown, ChevronRight, GitPullRequest, RefreshCw } from "lucide-react";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { TracePanel } from "./TracePanel";
+import { ParallelPanel } from "./ParallelPanel";
 import { WandField } from "./WandField";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { parseUnifiedDiff } from "../lib/diffParser";
@@ -29,7 +30,7 @@ export function WorkInspector({
   onOpenReviews: () => void;
 }) {
   const toast = useAppToast();
-  const [tab, setTab] = useState<"artifact" | "trace" | "diff" | "checks">("artifact");
+  const [tab, setTab] = useState<"artifact" | "trace" | "parallel" | "diff" | "checks">("artifact");
   const [rawDiff, setRawDiff] = useState("");
   const [diffError, setDiffError] = useState<string | null>(null);
   const [drift, setDrift] = useState<SpecDriftReport | null>(null);
@@ -165,6 +166,13 @@ export function WorkInspector({
           </button>
           <button
             type="button"
+            className={`sa-tab${tab === "parallel" ? " active" : ""}`}
+            onClick={() => setTab("parallel")}
+          >
+            Parallel
+          </button>
+          <button
+            type="button"
             className={`sa-tab${tab === "diff" ? " active" : ""}`}
             onClick={() => setTab("diff")}
           >
@@ -208,6 +216,8 @@ export function WorkInspector({
       {tab === "trace" && (
         <TracePanel projectRoot={projectRoot} featureSlug={featureSlug} refreshToken={refreshToken + traceReloads} />
       )}
+
+      {tab === "parallel" && <ParallelPanel projectRoot={projectRoot} featureSlug={featureSlug} />}
 
       {tab === "diff" && (
         <div className="sa-scroll-wrap">

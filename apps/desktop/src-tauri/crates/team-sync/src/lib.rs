@@ -25,8 +25,8 @@ pub use knowledge::{
     KnowledgeNode, KnowledgeNodeType,
 };
 pub use worktree::{
-    commit_all, create_worktree, list_worktrees, merge_worktree_branch, parse_worktree_porcelain,
-    remove_worktree, shared_cargo_target_dir, WorktreeInfo,
+    commit_all, create_worktree, git_in, list_worktrees, merge_worktree_branch,
+    parse_worktree_porcelain, remove_worktree, shared_cargo_target_dir, WorktreeInfo,
 };
 
 #[cfg(test)]

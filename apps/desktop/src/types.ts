@@ -271,3 +271,48 @@ export interface HandoffEntry {
   author: string;
   content: string;
 }
+
+export type ParallelTaskState =
+  | "queued"
+  | "running"
+  | "testing"
+  | "merging"
+  | "needs_review"
+  | "merged"
+  | "cancelled";
+
+export interface ParallelPlanTask {
+  id: string;
+  title: string;
+  parallel: boolean;
+  done: boolean;
+}
+
+export interface ParallelPlan {
+  tasks: ParallelPlanTask[];
+  estimated_tokens: number;
+  test_command: string;
+}
+
+export interface ParallelTask extends ParallelPlanTask {
+  state: ParallelTaskState;
+  attempts: number;
+  note: string | null;
+}
+
+export interface ParallelStatus {
+  branch: string;
+  state: "running" | "done" | "incomplete" | "cancelled";
+  tasks: ParallelTask[];
+  message: string | null;
+  pr_url: string | null;
+  approvals: {
+    approval: {
+      approval_id: string;
+      tool: string;
+      detail: string;
+      preview?: string | null;
+      options?: { option_id: string; name: string; kind: string }[];
+    };
+  }[];
+}
