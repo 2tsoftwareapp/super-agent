@@ -1,6 +1,7 @@
 //! `code_search` tool and embedding settings.
 
 use super::*;
+use crate::search_service::{EmbedStatus, SearchService};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct EmbeddingSettings {
@@ -76,8 +77,13 @@ pub fn save_embedding_settings(
     Ok(settings)
 }
 
+/// Background embedding progress for a project, for the UI progress bar.
+pub fn get_search_index_status(state: &DaemonState, project_root: String) -> Option<EmbedStatus> {
+    state.search.embed_status(Path::new(&project_root))
+}
+
 pub(super) async fn execute_code_search_tool(
-    data_dir: &Path,
+    service: &SearchService,
     project_root: &Path,
     call: &providers::ToolCall,
     embedding: Option<&providers::embeddings::EmbeddingConfig>,
@@ -101,115 +107,62 @@ pub(super) async fn execute_code_search_tool(
         };
     }
 
-    let data = data_dir.to_path_buf();
-    let root = project_root.to_path_buf();
-    let embedding_model = embedding.map(|cfg| cfg.model.clone());
-    // tantivy/sqlite are synchronous; keep indexing off the async runtime threads.
-    let prepared = tokio::task::spawn_blocking(move || {
-        let mut idx =
-            ::search::ProjectIndex::open_or_create(&data, &root).map_err(|e| e.to_string())?;
-        idx.index_project().map_err(|e| e.to_string())?;
-        match embedding_model {
-            Some(model) => idx.pending_embeddings(&model).map_err(|e| e.to_string()),
-            None => Ok(Vec::new()),
-        }
-    })
-    .await;
-
-    let pending = match prepared {
-        Err(e) => {
-            return ToolResult {
-                tool_call_id: call.id.clone(),
-                content: format!("code_search task failed: {e}"),
-                is_error: true,
-            }
-        }
-        Ok(Err(e)) => {
-            return ToolResult {
-                tool_call_id: call.id.clone(),
-                content: format!("code_search error: {e}"),
-                is_error: true,
-            }
-        }
-        Ok(Ok(pending)) => pending,
+    let error_result = |content: String| ToolResult {
+        tool_call_id: call.id.clone(),
+        content,
+        is_error: true,
+    };
+    let project = match service.project(project_root).await {
+        Ok(project) => project,
+        Err(e) => return error_result(format!("code_search error: {e}")),
     };
 
-    let mut semantic_error = None;
-    let mut embedded = None;
+    let mut notes = Vec::new();
+    let mut query_vector = None;
     if let Some(cfg) = embedding {
-        let mut seen = std::collections::HashSet::new();
-        let unique_pending = pending
-            .into_iter()
-            .filter(|chunk| seen.insert(chunk.content_hash.clone()))
-            .collect::<Vec<_>>();
-        let mut inputs = unique_pending
-            .iter()
-            .map(|chunk| chunk.content.clone())
-            .collect::<Vec<_>>();
-        inputs.push(query.clone());
-        match providers::embeddings::embed_texts(cfg, &inputs).await {
-            Ok(vectors) if vectors.len() == inputs.len() => {
-                let query_vector = vectors.last().cloned().unwrap_or_default();
-                let pairs = unique_pending
-                    .iter()
-                    .map(|chunk| chunk.content_hash.clone())
-                    .zip(vectors.iter().take(unique_pending.len()).cloned())
-                    .collect::<Vec<_>>();
-                embedded = Some((pairs, query_vector));
-            }
-            Ok(_) => semantic_error = Some("embedding response length mismatch".to_string()),
-            Err(e) => semantic_error = Some(e.to_string()),
+        // Chunk embedding runs in the background; only the query is embedded here.
+        let status = project.ensure_embeddings(cfg).await;
+        let policy = providers::http::HttpPolicy {
+            max_retries: 1,
+            first_byte_timeout: std::time::Duration::from_secs(20),
+            ..Default::default()
+        };
+        match providers::embeddings::embed_texts(cfg, std::slice::from_ref(&query), &policy).await {
+            Ok(mut vectors) => query_vector = vectors.pop().map(|v| (cfg.model.clone(), v)),
+            Err(e) => notes.push(format!(
+                "semantic search unavailable: {e}; lexical results only"
+            )),
+        }
+        match status {
+            Ok(s) if s.running => notes.push(format!(
+                "semantic index still building: {}/{} chunks embedded; results are partial",
+                s.done, s.total
+            )),
+            Ok(_) => {}
+            Err(e) => notes.push(format!("semantic indexing failed: {e}")),
         }
     }
 
-    let data = data_dir.to_path_buf();
-    let root = project_root.to_path_buf();
-    let model = embedding.map(|cfg| cfg.model.clone());
     let query_for_search = query.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        let mut idx =
-            ::search::ProjectIndex::open_or_create(&data, &root).map_err(|e| e.to_string())?;
-        let lexical = idx
-            .search(&query_for_search, limit)
-            .map_err(|e| e.to_string())?;
-        if let (Some(model), Some((pairs, query_vector))) = (model, embedded) {
-            idx.store_embeddings(&model, &pairs)
-                .map_err(|e| e.to_string())?;
-            let vector = idx
-                .vector_search(&model, &query_vector, limit)
-                .map_err(|e| e.to_string())?;
-            Ok::<Vec<::search::Hit>, String>(::search::reciprocal_rank_fusion(
-                &lexical, &vector, limit,
-            ))
-        } else {
-            Ok::<Vec<::search::Hit>, String>(lexical)
-        }
-    })
-    .await;
+    let result = project
+        .with_index(move |idx| {
+            let lexical = idx.search(&query_for_search, limit)?;
+            let Some((model, vector)) = query_vector else {
+                return Ok(lexical);
+            };
+            let vector = idx.vector_search(&model, &vector, limit)?;
+            Ok(::search::reciprocal_rank_fusion(&lexical, &vector, limit))
+        })
+        .await;
 
     let hits = match result {
-        Err(e) => {
-            return ToolResult {
-                tool_call_id: call.id.clone(),
-                content: format!("code_search task failed: {e}"),
-                is_error: true,
-            }
-        }
-        Ok(Err(e)) => {
-            return ToolResult {
-                tool_call_id: call.id.clone(),
-                content: format!("code_search error: {e}"),
-                is_error: true,
-            }
-        }
-        Ok(Ok(hits)) => hits,
+        Err(e) => return error_result(format!("code_search error: {e}")),
+        Ok(hits) => hits,
     };
 
     let mut out = String::new();
-    if let Some(error) = semantic_error {
-        out.push_str(&format!(
-            "[semantic search unavailable: {error}; lexical results only]\n\n"
-        ));
+    for note in notes {
+        out.push_str(&format!("[{note}]\n\n"));
     }
     if hits.is_empty() {
         out.push_str("no code matches");

@@ -15,6 +15,7 @@ pub mod persist;
 pub mod policy;
 pub mod rpc;
 pub mod runs;
+pub mod search_service;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -33,6 +34,7 @@ pub struct DaemonState {
     pub runs: Arc<RunManager>,
     pub automations: Arc<automations::AutomationStore>,
     pub approvers: Arc<approvers::ApproverStore>,
+    pub search: Arc<search_service::SearchService>,
     pub started_at: Instant,
 }
 
@@ -50,6 +52,7 @@ impl DaemonState {
         let approvers = Arc::new(approvers::ApproverStore::open(
             paths.home.join("approvers.json"),
         ));
+        let search = Arc::new(search_service::SearchService::new(paths.data_dir()));
         Ok(Arc::new(Self {
             paths,
             memory: Arc::new(memory),
@@ -58,6 +61,7 @@ impl DaemonState {
             runs,
             automations,
             approvers,
+            search,
             started_at: Instant::now(),
         }))
     }

@@ -1,5 +1,6 @@
 //! OpenAI-compatible embeddings client and vendor resolution.
 
+use crate::http::{backoff_delay, is_retryable_status, jitter, parse_retry_after, HttpPolicy};
 use crate::ProviderError;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -164,43 +165,77 @@ pub fn parse_embedding_response(
     Ok(out)
 }
 
-const EMBEDDING_BATCH_SIZE: usize = 64;
+pub const EMBEDDING_BATCH_SIZE: usize = 64;
 
 /// Embed texts through the OpenAI-compatible `/embeddings` endpoint. Inputs
 /// are batched so first-time project indexing does not create one request per
-/// chunk; callers persist the returned vectors by content hash.
+/// chunk; callers persist the returned vectors by content hash. Retryable
+/// statuses (429/5xx) and connect failures are retried per `policy`,
+/// honouring `Retry-After`.
 pub async fn embed_texts(
     config: &EmbeddingConfig,
     inputs: &[String],
+    policy: &HttpPolicy,
 ) -> Result<Vec<Vec<f32>>, ProviderError> {
-    if inputs.is_empty() {
-        return Ok(Vec::new());
-    }
     let client = crate::http::build_client();
-    let url = format!("{}/embeddings", config.base_url.trim_end_matches('/'));
     let mut out = Vec::with_capacity(inputs.len());
     for batch in inputs.chunks(EMBEDDING_BATCH_SIZE) {
-        let body = embedding_request_body(&config.model, batch);
-        let mut req = client.post(&url).bearer_auth(&config.api_key).json(&body);
+        out.extend(embed_batch(&client, config, batch, policy).await?);
+    }
+    Ok(out)
+}
+
+async fn embed_batch(
+    client: &reqwest::Client,
+    config: &EmbeddingConfig,
+    batch: &[String],
+    policy: &HttpPolicy,
+) -> Result<Vec<Vec<f32>>, ProviderError> {
+    let url = format!("{}/embeddings", config.base_url.trim_end_matches('/'));
+    let body = embedding_request_body(&config.model, batch);
+    let mut attempt = 0u32;
+    loop {
+        let mut req = client
+            .post(&url)
+            .bearer_auth(&config.api_key)
+            .timeout(policy.first_byte_timeout)
+            .json(&body);
         for (key, value) in &config.extra_headers {
             req = req.header(key, value);
         }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| ProviderError::Network(e.to_string()))?;
-        let status = resp.status().as_u16();
-        if !(200..300).contains(&status) {
-            let body = resp.text().await.unwrap_or_default();
-            return Err(crate::openai_compat::map_http_error(status, &body));
+        let (error, retry_after) = match req.send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let body = resp
+                    .json::<Value>()
+                    .await
+                    .map_err(|e| ProviderError::Network(e.to_string()))?;
+                return parse_embedding_response(body, batch.len());
+            }
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                let retry_after = parse_retry_after(resp.headers());
+                let text = resp.text().await.unwrap_or_default();
+                let error = crate::openai_compat::map_http_error(status, &text);
+                if !is_retryable_status(status) {
+                    return Err(error);
+                }
+                (error, retry_after)
+            }
+            Err(e) => {
+                let retryable = e.is_connect() || e.is_timeout();
+                let error = ProviderError::Network(e.to_string());
+                if !retryable {
+                    return Err(error);
+                }
+                (error, None)
+            }
+        };
+        if attempt >= policy.max_retries {
+            return Err(error);
         }
-        let body = resp
-            .json::<Value>()
-            .await
-            .map_err(|e| ProviderError::Network(e.to_string()))?;
-        out.extend(parse_embedding_response(body, batch.len())?);
+        tokio::time::sleep(backoff_delay(policy, attempt, retry_after, jitter())).await;
+        attempt += 1;
     }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -357,7 +392,9 @@ mod tests {
             extra_headers: Default::default(),
         };
         let inputs = (0..65).map(|i| format!("chunk {i}")).collect::<Vec<_>>();
-        let vectors = embed_texts(&cfg, &inputs).await.unwrap();
+        let vectors = embed_texts(&cfg, &inputs, &HttpPolicy::default())
+            .await
+            .unwrap();
         assert_eq!(vectors.len(), 65);
         assert_eq!(vectors[0], vec![0.0, 64.0]);
         assert_eq!(vectors[64], vec![0.0, 1.0]);

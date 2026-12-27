@@ -2,6 +2,36 @@ import { useEffect, useState } from "react";
 import { rpc as invoke } from "../lib/daemon";
 import type { HandoffEntry, SpecDriftReport } from "../types";
 
+interface SearchIndexStatus {
+  done: number;
+  total: number;
+  running: boolean;
+  error: string | null;
+}
+
+/** Indexing outlives the run that started it, so it is polled, not streamed. */
+function useSearchIndexStatus(projectRoot: string | null) {
+  const [status, setStatus] = useState<SearchIndexStatus | null>(null);
+
+  useEffect(() => {
+    setStatus(null);
+    if (!projectRoot) return;
+    let alive = true;
+    const poll = () =>
+      invoke<SearchIndexStatus | null>("get_search_index_status", { projectRoot })
+        .then((next) => alive && setStatus(next))
+        .catch(() => alive && setStatus(null));
+    void poll();
+    const timer = window.setInterval(poll, 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [projectRoot]);
+
+  return status;
+}
+
 export function WorkBanners({
   projectRoot,
   featureSlug,
@@ -29,13 +59,32 @@ export function WorkBanners({
       .catch(() => setDrift(null));
   }, [projectRoot, featureSlug]);
 
+  const index = useSearchIndexStatus(projectRoot);
+  const indexing = index?.running ? index : null;
   const showHandoff = handoff && dismissedHandoff !== handoff.rel_path;
   const showDrift = Boolean(drift?.drifted);
 
-  if (!showHandoff && !showDrift) return null;
+  if (!showHandoff && !showDrift && !indexing && !index?.error) return null;
 
   return (
     <div className="sa-banners-stack">
+      {(indexing || index?.error) && (
+        <div className="sa-banner">
+          <div className="sa-banner-text">
+            <span className={indexing ? "sa-dot accent" : "sa-dot warn"} />
+            {indexing ? (
+              <span>
+                <strong>Building semantic index</strong> {indexing.done}/{indexing.total} chunks{" "}
+                <progress value={indexing.done} max={indexing.total} />
+              </span>
+            ) : (
+              <span>
+                <strong>Semantic indexing stopped</strong> — {index?.error}. The next code search retries.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
       {showDrift && (
         <div className="sa-banner">
           <div className="sa-banner-text">

@@ -236,6 +236,9 @@ pub async fn dispatch_rpc(
                 runs_older_than_days: Option<u64>,
             }
             let a: A = decode(params)?;
+            if a.categories.iter().any(|c| c == "search") {
+                state.search.clear();
+            }
             let active: Vec<String> = state
                 .runs
                 .list_runs(None)
@@ -355,6 +358,15 @@ pub async fn dispatch_rpc(
         }
         "template_count" => ok_json(commands::template_count()?),
         "get_embedding_settings" => ok_json(commands::get_embedding_settings(&state)?),
+        "get_search_index_status" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args {
+                project_root: String,
+            }
+            let a: Args = decode(params)?;
+            ok_json(commands::get_search_index_status(&state, a.project_root))
+        }
         "save_embedding_settings" => {
             #[derive(Deserialize, Default)]
             #[serde(rename_all = "camelCase")]

@@ -284,7 +284,7 @@ pub(super) struct RunMcpTools {
     lsp: std::sync::Arc<::lsp::LspManager>,
     project_root: PathBuf,
     project_key: String,
-    data_dir: PathBuf,
+    search: Arc<crate::search_service::SearchService>,
     embedding: Option<providers::embeddings::EmbeddingConfig>,
 }
 
@@ -320,7 +320,7 @@ impl super_agent_mcp::McpToolHandler for RunMcpTools {
             }
             "code_search" => {
                 execute_code_search_tool(
-                    &self.data_dir,
+                    &self.search,
                     &self.project_root,
                     &call,
                     self.embedding.as_ref(),
@@ -848,7 +848,7 @@ pub(super) async fn run_step_inner(
         denylist: &'a [String],
         memory: &'a memory_bridge::MemoryBridge,
         project_key: &'a str,
-        data_dir: &'a Path,
+        search: &'a crate::search_service::SearchService,
         embedding_config: Option<&'a providers::embeddings::EmbeddingConfig>,
         lsp: &'a ::lsp::LspManager,
         policy: crate::policy::Policy,
@@ -868,7 +868,7 @@ pub(super) async fn run_step_inner(
             }
             if call.name == "code_search" {
                 return execute_code_search_tool(
-                    self.data_dir,
+                    self.search,
                     self.project_root,
                     call,
                     self.embedding_config,
@@ -1021,7 +1021,7 @@ pub(super) async fn run_step_inner(
         denylist: &denylist,
         memory: memory.as_ref(),
         project_key: &project_key,
-        data_dir: &search_data_dir,
+        search: &daemon.search,
         embedding_config: embedding_config.as_ref(),
         lsp: lsp_manager.as_ref(),
         policy: policy.clone(),
@@ -1151,7 +1151,7 @@ pub(super) async fn run_step_inner(
                     lsp: Arc::clone(&lsp_manager),
                     project_root: project_root.clone(),
                     project_key: project_key.clone(),
-                    data_dir: search_data_dir.clone(),
+                    search: Arc::clone(&daemon.search),
                     embedding: embedding_config.clone(),
                 }))
                 .await
