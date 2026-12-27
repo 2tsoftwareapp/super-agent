@@ -26,6 +26,7 @@ import {
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
 import { SimpleMarkdown } from "./SimpleMarkdown";
+import { UsageMeter } from "./UsageMeter";
 import { WorkBanners } from "./WorkBanners";
 import { STEP_ICONS, stepStatus } from "../lib/steps";
 import type { CatalogEntry } from "../lib/models";
@@ -1069,6 +1070,7 @@ export function ChatPanel({
                 onChange={setApprovalMode}
               />
             </div>
+            {workspace?.usage && <UsageMeter usage={workspace.usage} catalog={catalog} />}
             <span className="sa-composer-footer-hint">⏎ send · ⇧⏎ newline · / speckit</span>
           </div>
         </div>
