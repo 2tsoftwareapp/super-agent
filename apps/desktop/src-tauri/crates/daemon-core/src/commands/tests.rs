@@ -304,8 +304,9 @@ async fn code_search_without_embedding_config_remains_lexical() {
     let tmp = code_search_fixture();
     let root = tmp.path().join("proj");
     let data = tmp.path().join("data");
+    let service = crate::search_service::SearchService::new(&data);
     let result = super::execute_code_search_tool(
-        &data,
+        &service,
         &root,
         &providers::ToolCall {
             id: "cs".into(),
@@ -332,17 +333,21 @@ async fn hybrid_code_search_includes_semantic_hit_without_lexical_match() {
         api_key: "key".into(),
         extra_headers: Default::default(),
     };
-    let result = super::execute_code_search_tool(
-        &data,
-        &root,
-        &providers::ToolCall {
-            id: "cs".into(),
-            name: "code_search".into(),
-            input: serde_json::json!({"query": "adding numbers"}),
-        },
-        Some(&cfg),
-    )
-    .await;
+    let service = crate::search_service::SearchService::new(&data);
+    let call = providers::ToolCall {
+        id: "cs".into(),
+        name: "code_search".into(),
+        input: serde_json::json!({"query": "adding numbers"}),
+    };
+    // The first call starts the background embedding; wait for it to finish.
+    super::execute_code_search_tool(&service, &root, &call, Some(&cfg)).await;
+    for _ in 0..200 {
+        if !service.embed_status(&root).is_some_and(|s| s.running) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let result = super::execute_code_search_tool(&service, &root, &call, Some(&cfg)).await;
     server.abort();
     assert!(!result.is_error, "{}", result.content);
     assert!(

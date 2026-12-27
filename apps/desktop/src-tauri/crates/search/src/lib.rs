@@ -214,7 +214,8 @@ impl ProjectIndex {
     pub fn index_project(&mut self) -> Result<IndexStats, SearchError> {
         let mut stats = IndexStats::default();
         let mut meta = self.load_meta();
-        let mut writer: IndexWriter = self.index.writer(INDEX_WRITER_HEAP)?;
+        // Opened on the first change only: it allocates INDEX_WRITER_HEAP.
+        let mut writer: Option<IndexWriter> = None;
         let mut seen = std::collections::HashSet::new();
         let mut chunk_updates: Vec<(String, Vec<(u64, String)>)> = Vec::new();
         let mut chunk_stmt = self.db.prepare("SELECT DISTINCT path FROM chunks")?;
@@ -228,6 +229,7 @@ impl ProjectIndex {
             .git_ignore(true)
             .git_global(true)
             .git_exclude(true)
+            .filter_entry(|e| e.file_name() != ".git")
             .build();
 
         for entry in walker.flatten() {
@@ -252,7 +254,8 @@ impl ProjectIndex {
                 .modified()
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
+                // Nanoseconds: a watcher can reindex twice within one second.
+                .map(|d| d.as_nanos() as u64)
                 .unwrap_or(0);
             if meta.get(&rel) == Some(&mtime) && chunk_paths.contains(&rel) {
                 stats.files_unchanged += 1;
@@ -268,6 +271,10 @@ impl ProjectIndex {
             }
 
             // Replace previous chunks for this file, then add fresh ones.
+            let writer = match &mut writer {
+                Some(w) => w,
+                none => none.insert(self.index.writer(INDEX_WRITER_HEAP)?),
+            };
             writer.delete_term(tantivy::Term::from_field_text(self.f_path, &rel));
             let lines: Vec<&str> = content.lines().collect();
             let mut file_chunks = Vec::new();
@@ -299,13 +306,19 @@ impl ProjectIndex {
             .filter(|p| !seen.contains(*p))
             .cloned()
             .collect();
-        for rel in &stale {
-            writer.delete_term(tantivy::Term::from_field_text(self.f_path, rel));
-            meta.remove(rel);
+        if writer.is_none() && !stale.is_empty() {
+            writer = Some(self.index.writer(INDEX_WRITER_HEAP)?);
         }
-
-        writer.commit()?;
-        self.reader.reload()?;
+        if let Some(mut writer) = writer {
+            for rel in &stale {
+                writer.delete_term(tantivy::Term::from_field_text(self.f_path, rel));
+                meta.remove(rel);
+            }
+            writer.commit()?;
+            self.reader.reload()?;
+        } else {
+            return Ok(stats);
+        }
 
         let tx = self.db.transaction()?;
         for (rel, chunks) in &chunk_updates {
@@ -396,9 +409,13 @@ impl ProjectIndex {
         drop(stmt);
 
         let mut pending = Vec::new();
+        let mut file: (String, Option<String>) = Default::default();
         for (path, start_line, content_hash) in rows {
-            let full = self.root.join(&path);
-            let Ok(text) = fs::read_to_string(&full) else {
+            // Rows are ordered by path, so one cached file is enough.
+            if file.0 != path {
+                file = (path.clone(), fs::read_to_string(self.root.join(&path)).ok());
+            }
+            let Some(text) = &file.1 else {
                 continue;
             };
             let lines: Vec<&str> = text.lines().collect();
