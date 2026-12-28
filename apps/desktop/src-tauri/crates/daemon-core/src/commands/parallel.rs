@@ -3,8 +3,9 @@
 use super::*;
 
 use crate::parallel::{self, lock, JobState, JobStatus, TaskState, Worker};
-use crate::runs::PendingApprovalView;
+use crate::runs::{PendingApprovalView, Tokens};
 use speckit_core::tasks::{parse_tasks, Task};
+use std::collections::BTreeMap;
 use tokio_util::sync::CancellationToken;
 
 const TEST_TIMEOUT_SECS: u64 = 900;
@@ -50,6 +51,8 @@ pub struct ParallelStatus {
     pub job: JobStatus,
     /// Waiting on the user, from the job itself and its agents.
     pub approvals: Vec<PendingApprovalView>,
+    /// Task id to the tokens its agents used, per model.
+    pub usage: BTreeMap<String, BTreeMap<String, Tokens>>,
 }
 
 struct Feature {
@@ -364,6 +367,7 @@ pub fn parallel_start(
     Ok(ParallelStatus {
         job,
         approvals: Vec::new(),
+        usage: BTreeMap::new(),
     })
 }
 
@@ -380,7 +384,21 @@ pub fn parallel_status(
         .into_iter()
         .filter(|a| a.approval.run_id.starts_with(&job.job_id))
         .collect();
-    Some(ParallelStatus { job, approvals })
+    // Attempts and the integrator are separate runs named `<job>-<task>-…`.
+    let usage = job
+        .tasks
+        .iter()
+        .map(|t| {
+            let prefix = format!("{}-{}-", job.job_id, t.task.id);
+            (t.task.id.clone(), state.runs.usage_by_prefix(&prefix))
+        })
+        .filter(|(_, usage)| !usage.is_empty())
+        .collect();
+    Some(ParallelStatus {
+        job,
+        approvals,
+        usage,
+    })
 }
 
 pub fn parallel_cancel(

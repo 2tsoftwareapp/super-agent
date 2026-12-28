@@ -6,7 +6,7 @@ use crate::events::{
     now_ms, ApprovalRequestInfo, DaemonEvent, DaemonEventKind, EventBus, StepStreamPayload,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,6 +67,12 @@ pub struct RunSnapshot {
 pub struct ApprovalAnswer {
     pub approved: bool,
     pub option_id: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize)]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
 }
 
 struct PendingApproval {
@@ -361,6 +367,34 @@ impl RunManager {
             .find_map(|entry| entry.mcp_status.clone())
     }
 
+    /// Tokens per model, summed over the runs whose id starts with `prefix`.
+    pub fn usage_by_prefix(&self, prefix: &str) -> BTreeMap<String, Tokens> {
+        let mut usage: BTreeMap<String, Tokens> = BTreeMap::new();
+        let Ok(runs) = self.runs.lock() else {
+            return usage;
+        };
+        let events = runs
+            .iter()
+            .filter(|(id, _)| id.starts_with(prefix))
+            .flat_map(|(_, entry)| &entry.events);
+        for event in events {
+            if let DaemonEventKind::StepStream {
+                payload:
+                    StepStreamPayload::Usage {
+                        model,
+                        input_tokens,
+                        output_tokens,
+                    },
+            } = &event.kind
+            {
+                let total = usage.entry(model.clone()).or_default();
+                total.input += input_tokens;
+                total.output += output_tokens;
+            }
+        }
+        usage
+    }
+
     pub fn finish_run(&self, run_id: &str, status: RunStatus) {
         let mut removed_approvals = Vec::new();
         let meta_to_save = if let Ok(mut runs) = self.runs.lock() {
@@ -582,4 +616,44 @@ pub struct PendingApprovalView {
     pub approval: ApprovalRequestInfo,
     pub project_root: String,
     pub agent: String,
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn usage_adds_up_the_runs_of_one_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let runs = RunManager::new(dir.path().join("runs"), Arc::new(EventBus::default()));
+        for run_id in ["job-T1-1", "job-T1-integrate", "job-T10-1"] {
+            runs.register_run(RunMeta {
+                run_id: run_id.into(),
+                project_root: "/p".into(),
+                feature_slug: None,
+                chat_id: None,
+                step: "chat".into(),
+                user_input: String::new(),
+                author: None,
+                status: RunStatus::Running,
+                started_at_ms: 0,
+                finished_at_ms: None,
+            });
+            runs.emit_stream(
+                run_id,
+                StepStreamPayload::Usage {
+                    model: "m".into(),
+                    input_tokens: 10,
+                    output_tokens: 1,
+                },
+            );
+        }
+        assert_eq!(
+            runs.usage_by_prefix("job-T1-")["m"],
+            Tokens {
+                input: 20,
+                output: 2
+            }
+        );
+    }
 }

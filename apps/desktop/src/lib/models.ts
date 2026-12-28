@@ -78,6 +78,21 @@ export function estimateCost(
   return total;
 }
 
+/** Adds up per-model token counts. */
+export function sumUsage(
+  parts: Record<string, { input: number; output: number }>[],
+): Record<string, { input: number; output: number }> {
+  const total: Record<string, { input: number; output: number }> = {};
+  for (const part of parts) {
+    for (const [model, tokens] of Object.entries(part)) {
+      const sum = (total[model] ??= { input: 0, output: 0 });
+      sum.input += tokens.input;
+      sum.output += tokens.output;
+    }
+  }
+  return total;
+}
+
 /** "anthropic/claude-sonnet-4.5" → "anthropic"; bare ids → "" */
 export function vendorOf(id: string): string {
   const slash = id.indexOf("/");

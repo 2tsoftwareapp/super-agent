@@ -446,7 +446,7 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
 
 {
   const { applyStepStreamToWorkspace, mergeUsage } = loadTsModule(workspaceModulePath);
-  const { modelMeta, estimateCost, CONTEXT_WARN_RATIO } = loadTsModule(new URL("../src/lib/models.ts", import.meta.url));
+  const { modelMeta, estimateCost, sumUsage, CONTEXT_WARN_RATIO } = loadTsModule(new URL("../src/lib/models.ts", import.meta.url));
   let ws = emptyWorkspace({ projectRoot: "/repo", featureSlug: null, step: "plan" });
   const use = (model, input_tokens, output_tokens) => {
     ws = applyStepStreamToWorkspace(ws, { kind: "usage", model, input_tokens, output_tokens });
@@ -459,6 +459,11 @@ const stepsLibSource = readFileSync(new URL("../src/lib/steps.ts", import.meta.u
   assert.equal(modelMeta("claude-haiku-4-5-20251001").contextLength, 200000, "dated ids share the alias entry");
   const catalog = [{ id: "v/m", context_length: 1000, pricing: { prompt: "0.000001", completion: "0.000002" } }];
   assert.equal(estimateCost({ "v/m": { input: 10, output: 10 } }, catalog), (10 * 1 + 10 * 2) / 1e6);
+  assert.deepEqual(
+    sumUsage([{ a: { input: 1, output: 2 } }, { a: { input: 3, output: 4 }, b: { input: 5, output: 6 } }]),
+    { a: { input: 4, output: 6 }, b: { input: 5, output: 6 } },
+    "task usage adds up per model",
+  );
   assert.equal(estimateCost({ "v/unpriced": { input: 1, output: 1 } }, catalog), null, "no guessed prices");
   assert.equal(mergeUsage(ws.usage, ws.usage).byModel["claude-sonnet-4-5"].input, 8000);
   assert.ok(CONTEXT_WARN_RATIO < 0.85, "the warning comes before 85%");

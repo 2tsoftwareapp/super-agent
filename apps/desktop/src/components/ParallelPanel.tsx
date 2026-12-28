@@ -4,6 +4,7 @@ import { useAppToast } from "../lib/toast";
 import { CustomSelect } from "./CustomSelect";
 import type { ParallelPlan, ParallelStatus, ParallelTask, ParallelTaskState } from "../types";
 import { DEFAULT_MODEL } from "../lib/modelIds";
+import { estimateCost, sumUsage, type CatalogEntry } from "../lib/models";
 
 const COLUMNS: { label: string; dot: string; states: ParallelTaskState[] }[] = [
   { label: "Running", dot: "accent pulse", states: ["running"] },
@@ -33,7 +34,16 @@ function composerSettings() {
   };
 }
 
-function TaskCard({ task }: { task: ParallelTask }) {
+type Usage = NonNullable<ParallelStatus["usage"]>[string];
+
+/** "12,300 tokens · $0.04"; the price is left out when a model's is unknown. */
+function usageLabel(usage: Usage, catalog: CatalogEntry[]) {
+  const tokens = Object.values(usage).reduce((sum, t) => sum + t.input + t.output, 0);
+  const cost = estimateCost(usage, catalog);
+  return `${tokens.toLocaleString()} tokens${cost == null ? "" : ` · $${cost.toFixed(2)}`}`;
+}
+
+function TaskCard({ task, usage }: { task: ParallelTask; usage: string | null }) {
   return (
     <div className="sa-diff-card" style={{ padding: "8px 10px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -42,6 +52,7 @@ function TaskCard({ task }: { task: ParallelTask }) {
         </span>
         {task.attempts > 1 && <span className="sa-muted sa-tabular">try {task.attempts}</span>}
       </div>
+      {usage && <span className="sa-muted sa-tabular">{usage}</span>}
       {task.note && (
         <pre className="sa-mono" style={{ overflow: "auto", maxHeight: 160, fontSize: 12, whiteSpace: "pre-wrap" }}>
           {task.note}
@@ -66,6 +77,7 @@ export function ParallelPanel({
   const [maxAgents, setMaxAgents] = useState("3");
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
 
   const poll = useCallback(async () => {
     if (!projectRoot || !featureSlug) return;
@@ -98,6 +110,15 @@ export function ParallelPanel({
     return () => window.clearInterval(timer);
   }, [running, poll]);
 
+  // Only OpenRouter ids ("vendor/model") need the live catalog for prices.
+  const needsCatalog = Object.values(job?.usage ?? {}).some((u) => Object.keys(u).some((m) => m.includes("/")));
+  useEffect(() => {
+    if (!needsCatalog) return;
+    invoke<CatalogEntry[]>("list_models", { providerId: "openrouter" })
+      .then(setCatalog)
+      .catch(() => undefined);
+  }, [needsCatalog]);
+
   const act = async (title: string, action: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -116,6 +137,7 @@ export function ParallelPanel({
 
   const target = { projectRoot, featureSlug };
   const pending = plan?.tasks.filter((t) => !t.done).length ?? 0;
+  const taskUsage = Object.values(job?.usage ?? {});
 
   return (
     <div className="sa-inspector-body">
@@ -181,6 +203,9 @@ export function ParallelPanel({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div>
               <span className="sa-mono">{job.branch}</span> · {job.state}
+              {taskUsage.length > 0 && (
+                <span className="sa-muted sa-tabular"> · {usageLabel(sumUsage(taskUsage), catalog)}</span>
+              )}
             </div>
             {job.message && (
               <pre className="sa-mono" style={{ overflow: "auto", maxHeight: 160, fontSize: 12, whiteSpace: "pre-wrap" }}>
@@ -290,7 +315,11 @@ export function ParallelPanel({
                   {column.label} · {tasks.length}
                 </div>
                 {tasks.map((task) => (
-                  <TaskCard key={task.id} task={task} />
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    usage={job.usage?.[task.id] ? usageLabel(job.usage[task.id], catalog) : null}
+                  />
                 ))}
               </div>
             );
