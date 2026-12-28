@@ -306,6 +306,8 @@ export interface ParallelStatus {
   tasks: ParallelTask[];
   message: string | null;
   pr_url: string | null;
+  /** Task id → model → tokens its agents used. */
+  usage?: Record<string, Record<string, { input: number; output: number }>>;
   approvals: {
     approval: {
       approval_id: string;
