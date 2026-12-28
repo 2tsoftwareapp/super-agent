@@ -498,6 +498,39 @@ console.log("regression helper tests passed");
 }
 
 {
+  // forks keep their own session when specify creates a feature
+  const { forkSession, followsCreatedFeature } = loadTsModule(workspaceModulePath);
+  const source = emptyWorkspace({ projectRoot: "/repo", featureSlug: null, step: "specify" });
+  const fork = forkSession(sessionKey("/repo", null, "chat-1"), { ...source, messages: [] }, 0, "xyz");
+  const run = (chatId) => ({
+    run_id: `run-${chatId}`,
+    step: "specify",
+    project_root: "/repo",
+    feature_slug: "002-new", // as saved by the daemon after the feature was created
+    chat_id: chatId,
+    user_input: "add login",
+    status: "done",
+    events: [],
+    pending_approvals: [],
+  });
+
+  const restored = hydrateWorkspacesFromRuns([run(fork.chatId)], [fork]);
+  assert.deepEqual(Object.keys(restored.workspaces), [fork.key], "fork runs return to the fork after a restart");
+  assert.equal(restored.workspaces[fork.key].featureSlug, null);
+  assert.equal(restored.runWorkspaces[`run-${fork.chatId}`], fork.key);
+  assert.deepEqual(
+    Object.keys(hydrateWorkspacesFromRuns([run("chat-1")], [fork]).workspaces),
+    [sessionKey("/repo", "002-new")],
+    "a plain chat still moves to the feature it created",
+  );
+
+  assert.equal(followsCreatedFeature(fork.key), false, "a fork is not left when it creates a feature");
+  assert.equal(followsCreatedFeature(sessionKey("/repo", "002-new")), true);
+  assert.equal(followsCreatedFeature(sessionKey("/repo", null, "chat-1")), true);
+  assert.equal(followsCreatedFeature(null), true);
+}
+
+{
   // quick search: all terms must match, title hits rank first, fast on a large history
   const { searchDocs } = loadTsModule(new URL("../src/lib/quickSearch.ts", import.meta.url));
   const doc = (id, kind, title, body) => ({ id, kind, title, body, target: id });

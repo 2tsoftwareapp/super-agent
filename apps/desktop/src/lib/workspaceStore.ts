@@ -184,7 +184,7 @@ export function removeApprovalEverywhere(approvalId: string) {
  * (preserving any unsent draft text already typed by the user).
  */
 export function hydrateFromRuns(runs: RunSnapshot[]): number {
-  const hydrated = hydrateWorkspacesFromRuns(runs);
+  const hydrated = hydrateWorkspacesFromRuns(runs, Object.values(forks));
   const next: WorkspaceMap = { ...workspaces };
   for (const [k, ws] of Object.entries(hydrated.workspaces)) {
     const existing = next[k];

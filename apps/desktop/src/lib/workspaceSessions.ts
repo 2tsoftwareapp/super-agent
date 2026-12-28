@@ -243,7 +243,10 @@ export interface HydratedRuns {
  * Rebuilds workspace chat histories, active run indicators, and pending approval cards
  * from daemon `RunSnapshot`s after a UI restart or reconnect.
  */
-export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
+export function hydrateWorkspacesFromRuns(
+  runs: RunSnapshot[],
+  forks: Array<Pick<SessionRef, "chatId" | "featureSlug">> = [],
+): HydratedRuns {
   let workspaces: WorkspaceMap = {};
   const runWorkspaces: Record<string, string> = {};
   let latestSeq = 0;
@@ -251,9 +254,11 @@ export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
   for (const run of runs) {
     latestSeq = Math.max(latestSeq, run.latest_seq ?? 0);
     const step = (run.step === "chat" ? "specify" : run.step) as StepId;
+    // The daemon renames a run's feature when specify creates one. A fork keeps its own.
+    const fork = forks.find((f) => f.chatId === run.chat_id);
     const context: WorkspaceContext = {
       projectRoot: run.project_root,
-      featureSlug: run.feature_slug,
+      featureSlug: fork ? fork.featureSlug : run.feature_slug,
       step,
     };
     const key = sessionKey(context.projectRoot, context.featureSlug, run.chat_id ?? null);
@@ -430,4 +435,9 @@ export function listSessions(workspaces: WorkspaceMap): SessionInfo[] {
       return { key, ...ref, title: isFeature ? ref.featureSlug! : sessionTitle(workspace) };
     })
     .filter((session) => !session.chatId?.startsWith("parallel-"));
+}
+
+/** Whether the view should move to the feature a specify run created. A forked chat stays put. */
+export function followsCreatedFeature(key: string | null | undefined): boolean {
+  return !key || !isForkChatId(parseSessionKey(key).chatId);
 }
