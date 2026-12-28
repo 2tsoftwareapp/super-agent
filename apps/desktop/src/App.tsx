@@ -26,7 +26,7 @@ const CENTER_MIN = 520;
 import { chooseProjectDirectory } from "./lib/projectDialog";
 import { useAppToast } from "./lib/toast";
 import type { PipelineState, PrimaryView, PullRequestSummary, StepId } from "./types";
-import { sessionKey, type WorkspaceContext } from "./lib/workspaceSessions";
+import { isForkChatId, sessionKey, type SessionRef, type WorkspaceContext } from "./lib/workspaceSessions";
 
 function readInitialStep(): StepId {
   const saved = localStorage.getItem("super-agent-step") as StepId | null;
@@ -56,6 +56,7 @@ export function App({
   const [refreshToken, setRefreshToken] = useState(0);
   const [showSetup, setShowSetup] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
+  const [memoryPath, setMemoryPath] = useState<string | null>(null);
   const [showCmdPalette, setShowCmdPalette] = useState(false);
   const [openPrCount, setOpenPrCount] = useState(0);
   const [injectedPrompt, setInjectedPrompt] = useState<{ id: number; text: string } | null>(null);
@@ -117,6 +118,8 @@ export function App({
         setPipeline(state);
         setActiveFeature((current) => {
           if (selectNewest) return state.features[state.features.length - 1]?.slug ?? null;
+          // A fork of a feature session keeps its feature; other chats have none.
+          if (isForkChatId(activeChatIdRef.current)) return current;
           if (activeChatIdRef.current) return null;
           if (current && state.features.some((f) => f.slug === current)) return current;
           const remembered = localStorage.getItem("super-agent-feature");
@@ -156,6 +159,13 @@ export function App({
     setActiveFeature(featureSlug ?? null);
     setProjectRoot(path);
   }, [projectRoot]);
+
+  const openSession = useCallback((session: SessionRef) => {
+    openProject(session.projectRoot);
+    setActiveChatId(session.chatId);
+    setActiveFeature(session.featureSlug);
+    setActiveView("work");
+  }, [openProject]);
 
   const openProjectPicker = useCallback(async () => {
     try {
@@ -293,6 +303,8 @@ export function App({
           pipeline={pipeline}
           activeFeature={activeFeature}
           onSelectFeature={selectFeature}
+          activeChatId={activeChatId}
+          onOpenSession={openSession}
           onOpenMemory={() => setShowMemory(true)}
           onNewChat={startNewChat}
           activeView={activeView}
@@ -335,6 +347,7 @@ export function App({
                   injectedPrompt={injectedPrompt}
                   onOpenProject={openProjectPicker}
                   onOpenSetup={() => setShowSetup(true)}
+                  onOpenSession={openSession}
                 />
               </div>
               {!artifactCollapsed && (
@@ -400,9 +413,30 @@ export function App({
         onOpenProject={() => void openProjectPicker()}
         onInitTeamConfig={() => void handleInitTeamConfig()}
         pendingReviews={openPrCount}
+        projectRoot={projectRoot}
+        pipeline={pipeline}
+        onOpenSession={openSession}
+        onOpenArtifact={(featureSlug, step) => {
+          selectFeature(featureSlug);
+          setActiveStep(step);
+          setActiveView("work");
+          if (artifactCollapsed) toggleArtifact();
+        }}
+        onOpenMemory={(path) => {
+          setMemoryPath(path);
+          setShowMemory(true);
+        }}
       />
       <ProviderSetup isOpen={showSetup} onClose={() => setShowSetup(false)} />
-      <MemoryBrowser isOpen={showMemory} onClose={() => setShowMemory(false)} projectRoot={projectRoot} />
+      <MemoryBrowser
+        isOpen={showMemory}
+        onClose={() => {
+          setShowMemory(false);
+          setMemoryPath(null);
+        }}
+        projectRoot={projectRoot}
+        initialPath={memoryPath}
+      />
     </>
   );
 }

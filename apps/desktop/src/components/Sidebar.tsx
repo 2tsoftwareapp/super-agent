@@ -11,6 +11,9 @@ import {
   GitBranch,
   GitMerge,
   GitCompare,
+  GitFork,
+  MessageSquare,
+  Pin,
   Timer,
   X,
   GitPullRequest,
@@ -29,7 +32,14 @@ import { parseAgentWorktree, worktreeSlug } from "../lib/worktrees";
 import { Logo } from "./Logo";
 import { ResizeHandle } from "./ResizeHandle";
 import type { RepoInfo } from "../lib/repoInfo";
-import { useWorkspaces } from "../lib/workspaceStore";
+import { togglePin, usePins, useWorkspaces } from "../lib/workspaceStore";
+import {
+  isForkChatId,
+  listSessions,
+  parseSessionKey,
+  sessionKey,
+  type SessionRef,
+} from "../lib/workspaceSessions";
 import { useAppToast } from "../lib/toast";
 import type { KnowledgeGraph, PipelineState, PrimaryView } from "../types";
 
@@ -73,6 +83,8 @@ export function Sidebar({
   themeMode,
   onToggleTheme,
   onOpenCommandPalette,
+  activeChatId,
+  onOpenSession,
 }: {
   projectRoot: string | null;
   repo: RepoInfo;
@@ -96,6 +108,8 @@ export function Sidebar({
   themeMode: "dark" | "light";
   onToggleTheme: () => void;
   onOpenCommandPalette: () => void;
+  activeChatId: string | null;
+  onOpenSession: (session: SessionRef) => void;
 }) {
   const [handoffs, setHandoffs] = useState<Array<{ id: string; title: string; summary: string; rel_path: string }>>([]);
   const [handoffsOpen, setHandoffsOpen] = useState(false);
@@ -110,6 +124,7 @@ export function Sidebar({
   const [otherFeatures, setOtherFeatures] = useState<Record<string, Feature[] | "error">>({});
   const [, bumpRecents] = useState(0);
   const workspaces = useWorkspaces();
+  const pins = usePins();
   const [wtDraft, setWtDraft] = useState<string | null>(null);
   const [wtBusy, setWtBusy] = useState(false);
   const [wtError, setWtError] = useState<string | null>(null);
@@ -244,6 +259,42 @@ export function Sidebar({
   const ThemeIcon = themeMode === "dark" ? Sun : Moon;
   const themeLabel = themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode";
 
+  const sessions = listSessions(workspaces);
+  const activeKey = projectRoot ? sessionKey(projectRoot, activeFeature, activeChatId) : null;
+
+  const pinButton = (key: string, title: string) => (
+    <button
+      type="button"
+      className={`sa-icon-btn sa-proj-act${key in pins ? " pinned" : ""}`}
+      aria-label={`${key in pins ? "Unpin" : "Pin"} ${title}`}
+      aria-pressed={key in pins}
+      title={key in pins ? "Unpin session" : "Pin session"}
+      onClick={() => togglePin(key, title)}
+    >
+      <Pin size={14} strokeWidth={1.75} />
+    </button>
+  );
+
+  const sessionRow = (key: string, title: string, hint: string) => {
+    const ref = parseSessionKey(key);
+    const Icon = isForkChatId(ref.chatId) ? GitFork : MessageSquare;
+    const running = workspaces[key]?.running;
+    return (
+      <div key={key} className="sa-session-row">
+        <button
+          type="button"
+          className={`sa-wf-row${activeView === "work" && key === activeKey ? " active" : ""}`}
+          title={hint}
+          onClick={() => onOpenSession(ref)}
+        >
+          {running ? <span className="sa-dot accent pulse" aria-label="running" /> : <Icon size={13} strokeWidth={1.75} />}
+          <span className="sa-wf-title">{title}</span>
+        </button>
+        {pinButton(key, title)}
+      </div>
+    );
+  };
+
   if (collapsed) {
     return (
       <nav className="sa-rail" aria-label="Primary navigation">
@@ -371,6 +422,18 @@ export function Sidebar({
 
       <div className="sa-scroll-wrap">
       <div className="sa-sidebar-scroll" ref={sidebarScrollRef}>
+        {Object.keys(pins).length > 0 && (
+          <>
+            <div className="sa-nav-label">
+              <span>Pinned</span>
+            </div>
+            {Object.entries(pins).map(([key, title]) => {
+              const root = parseSessionKey(key).projectRoot;
+              return sessionRow(key, title, `${title}\n${root}`);
+            })}
+          </>
+        )}
+
         <div className="sa-nav-label">
           <span>Projects</span>
           <button
@@ -519,7 +582,7 @@ export function Sidebar({
                 <div className="sa-proj-sessions">
                   {list === undefined && <div className="sa-sidebar-empty">Loading…</div>}
                   {list === "error" && <div className="sa-sidebar-empty">Couldn't read this project.</div>}
-                  {Array.isArray(list) && list.length === 0 && (
+                  {Array.isArray(list) && list.length === 0 && !sessions.some((s) => s.projectRoot === path) && (
                     <div className="sa-sidebar-empty">
                       No features in specs/ yet.{" "}
                       {isCurrent ? "Click + to specify one." : (
@@ -548,10 +611,10 @@ export function Sidebar({
                           : total > 0
                             ? `${done}/${total}`
                             : `${docs}/3`;
-                      const isActive = isCurrent && activeView === "work" && f.slug === activeFeature;
+                      const isActive = isCurrent && activeView === "work" && f.slug === activeFeature && !activeChatId;
                       return (
+                        <div key={f.slug} className="sa-session-row">
                         <button
-                          key={f.slug}
                           type="button"
                           className={`sa-wf-row${isActive ? " active" : ""}`}
                           title={`${docs}/3 docs${total > 0 ? ` · ${done}/${total} tasks` : ""}`}
@@ -565,8 +628,13 @@ export function Sidebar({
                           <span className="sa-wf-title">{f.slug}</span>
                           <span className={`sa-wf-meta sa-tabular${hasApproval ? " warn" : ""}`}>{meta}</span>
                         </button>
+                        {pinButton(sessionKey(path, f.slug), f.slug)}
+                        </div>
                       );
                     })}
+                  {sessions
+                    .filter((s) => s.projectRoot === path && (s.chatId !== null || s.featureSlug === null))
+                    .map((s) => sessionRow(s.key, s.title, s.featureSlug ? `Fork of ${s.featureSlug}` : s.title))}
                 </div>
               )}
             </div>

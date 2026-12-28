@@ -14,6 +14,7 @@ import {
   FileText,
   FolderOpen,
   GitBranch,
+  GitFork,
   KeyRound,
   Sparkles,
   Square,
@@ -39,6 +40,7 @@ import {
   stepWorkspaceMatches,
   type ApprovalReq,
   type Msg,
+  type SessionRef,
   type WorkspaceContext,
 } from "../lib/workspaceSessions";
 import {
@@ -47,6 +49,7 @@ import {
   type SlashCommandDef,
 } from "../lib/slashCommands";
 import {
+  createFork,
   registerRun,
   updateRunWorkspace,
   updateWorkspace,
@@ -283,6 +286,7 @@ export function ChatPanel({
   onSelectStep,
   onOpenProject,
   onOpenSetup,
+  onOpenSession,
 }: {
   step: StepId;
   pipeline: PipelineState | null;
@@ -296,6 +300,7 @@ export function ChatPanel({
   onSelectStep: (s: StepId) => void;
   onOpenProject: () => Promise<void>;
   onOpenSetup: () => void;
+  onOpenSession: (session: SessionRef) => void;
 }) {
   const toast = useAppToast();
   const workspaces = useWorkspaces();
@@ -520,6 +525,26 @@ export function ChatPanel({
     }
   };
 
+  const forkFrom = (index: number) => {
+    if (!key) return;
+    const created = createFork(key, index);
+    if (!created) return;
+    if (!created.persisted) toast.error("Fork not saved", "Local storage is full; this branch is lost on restart.");
+    onOpenSession(created.fork);
+  };
+
+  const forkButton = (index: number) => (
+    <button
+      type="button"
+      className="sa-icon-btn sa-msg-fork"
+      aria-label="Fork from this message"
+      title="Fork from this message"
+      onClick={() => forkFrom(index)}
+    >
+      <GitFork size={14} strokeWidth={1.75} />
+    </button>
+  );
+
   const insertSlashCommand = (targetStep: StepId) => {
     const cmd = `/speckit.${targetStep} `;
     if (!key || !context) return;
@@ -572,7 +597,7 @@ export function ChatPanel({
           step: effectiveStep,
           project_root: projectRoot,
           feature_slug: featureSlug,
-          chat_id: featureSlug ? null : chatId ?? null,
+          chat_id: chatId ?? null,
           user_input: effectivePrompt,
           agent_id: isAuto ? AUTO_AGENT_ID : activeAgent?.id ?? BUILTIN_AGENT_ID,
           provider_id: providerId,
@@ -747,6 +772,7 @@ export function ChatPanel({
                   return (
                     <div key={b.idx} className="sa-msg user">
                       <SimpleMarkdown>{m.text}</SimpleMarkdown>
+                      {forkButton(b.idx)}
                     </div>
                   );
                 }
@@ -765,6 +791,7 @@ export function ChatPanel({
                       </span>
                       <strong>{m.author?.name ?? agentName}</strong>
                       <span className="sa-muted">{m.author?.detail ?? `${providerName(providerId)} · ${model}`}</span>
+                      {!(running && bi === blocks.length - 1) && forkButton(b.idx)}
                     </div>
                     <SimpleMarkdown>{m.text}</SimpleMarkdown>
                   </div>

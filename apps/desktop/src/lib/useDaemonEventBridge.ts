@@ -7,9 +7,11 @@ import {
   updateRunWorkspace,
   updateWorkspace,
   workspaceContextForRun,
+  workspaceKeyForRun,
 } from "./workspaceStore";
 import {
   applyStepStreamToWorkspace,
+  followsCreatedFeature,
   type ApprovalReq,
   type WorkspaceContext,
   type WorkspaceState,
@@ -61,7 +63,7 @@ export function useDaemonEventBridge(onStepDone: StepDone, getFallback: () => Fa
           if (p.kind === "done") wasSpecify = current.activeRunStep === "specify";
           return applyStepStreamToWorkspace(current, p);
         });
-        if (p.kind === "done") doneRef.current(doneContext, p.feature_slug, wasSpecify);
+        if (p.kind === "done") doneRef.current(doneContext, p.feature_slug, wasSpecify && followsCreatedFeature(workspaceKeyForRun(ev.run_id)));
         return;
       }
 

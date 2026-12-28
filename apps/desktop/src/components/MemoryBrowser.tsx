@@ -20,10 +20,12 @@ export function MemoryBrowser({
   isOpen,
   onClose,
   projectRoot,
+  initialPath = null,
 }: {
   isOpen: boolean;
   onClose: () => void;
   projectRoot: string | null;
+  initialPath?: string | null;
 }) {
   const toast = useAppToast();
   const [query, setQuery] = useState("");
@@ -41,8 +43,11 @@ export function MemoryBrowser({
     const trimmed = rawQuery.trim();
     if (!trimmed) {
       setHits([]);
-      setSelectedPath(null);
-      setPage(null);
+      // A page opened from quick search stays visible without a query here.
+      if (!initialPath) {
+        setSelectedPath(null);
+        setPage(null);
+      }
       setSearching(false);
       return;
     }
@@ -62,7 +67,7 @@ export function MemoryBrowser({
     } finally {
       if (generationRef.current === generation) setSearching(false);
     }
-  }, [projectRoot, toast]);
+  }, [projectRoot, toast, initialPath]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -93,6 +98,10 @@ export function MemoryBrowser({
       if (pageGenerationRef.current === generation) setLoadingPage(false);
     }
   }, [projectRoot, toast]);
+
+  useEffect(() => {
+    if (isOpen && initialPath) void openPage(initialPath);
+  }, [isOpen, initialPath, openPage]);
 
   if (!isOpen) return null;
 

@@ -845,7 +845,13 @@ a.sa-md-a:hover { text-decoration-color: currentColor; }
   width: 100%; padding: 16px 18.5px; background: transparent; color: var(--sa-ink-primary);
   border: none; border-bottom: 1px solid var(--sa-line-subtle); font-size: 16px; outline: none;
 }
-.sa-cmd-list { padding: 7px; display: flex; flex-direction: column; gap: 1px; overscroll-behavior: contain; }
+.sa-cmd-list {
+  padding: 7px; display: flex; flex-direction: column; gap: 1px;
+  max-height: 60vh; overflow-y: auto; overscroll-behavior: contain;
+}
+.sa-cmd-row { flex-shrink: 0; gap: 12px; }
+.sa-cmd-text { display: flex; flex-direction: column; min-width: 0; }
+.sa-cmd-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sa-cmd-row {
   width: 100%; padding: 9px 14px; border-radius: 7px; border: none; background: transparent;
   color: var(--sa-ink-primary); display: flex; align-items: center; justify-content: space-between;
@@ -918,6 +924,13 @@ body.sa-resizing * { cursor: col-resize !important; }
 .sa-proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sa-proj-act { width: 26px; height: 26px; margin-right: 3px; flex-shrink: 0; opacity: 0; }
 .sa-proj-head:hover .sa-proj-act, .sa-proj-act:focus-visible { opacity: 1; }
+.sa-session-row { display: flex; align-items: center; }
+.sa-session-row .sa-wf-row { flex: 1; min-width: 0; }
+.sa-session-row:hover .sa-proj-act, .sa-proj-act.pinned { opacity: 1; }
+.sa-proj-act.pinned { color: var(--sa-accent); }
+.sa-msg-fork { width: 24px; height: 24px; opacity: 0; }
+.sa-msg.user .sa-msg-fork { align-self: flex-end; margin: -6px -8px -6px 0; }
+.sa-msg:hover .sa-msg-fork, .sa-msg-fork:focus-visible { opacity: 1; }
 .sa-proj-sessions { margin: 2px 0 4px 15px; padding-left: 7px; border-left: 1px solid var(--sa-line-subtle); display: flex; flex-direction: column; gap: 1px; }
 .sa-proj-sessions .sa-wf-row { min-height: 31px; }
 .sa-link { background: none; border: none; padding: 0; color: var(--sa-accent); cursor: pointer; font: inherit; }

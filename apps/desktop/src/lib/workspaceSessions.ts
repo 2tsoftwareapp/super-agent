@@ -100,11 +100,11 @@ export function sessionKey(
   featureSlug: string | null,
   chatId?: string | null,
 ): string {
-  if (featureSlug) {
+  if (featureSlug && !isForkChatId(chatId)) {
     return JSON.stringify([projectRoot, featureSlug]);
   }
   if (chatId) {
-    return JSON.stringify([projectRoot, null, chatId]);
+    return JSON.stringify([projectRoot, featureSlug, chatId]);
   }
   return JSON.stringify([projectRoot, null]);
 }
@@ -243,7 +243,10 @@ export interface HydratedRuns {
  * Rebuilds workspace chat histories, active run indicators, and pending approval cards
  * from daemon `RunSnapshot`s after a UI restart or reconnect.
  */
-export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
+export function hydrateWorkspacesFromRuns(
+  runs: RunSnapshot[],
+  forks: Array<Pick<SessionRef, "chatId" | "featureSlug">> = [],
+): HydratedRuns {
   let workspaces: WorkspaceMap = {};
   const runWorkspaces: Record<string, string> = {};
   let latestSeq = 0;
@@ -251,9 +254,11 @@ export function hydrateWorkspacesFromRuns(runs: RunSnapshot[]): HydratedRuns {
   for (const run of runs) {
     latestSeq = Math.max(latestSeq, run.latest_seq ?? 0);
     const step = (run.step === "chat" ? "specify" : run.step) as StepId;
+    // The daemon renames a run's feature when specify creates one. A fork keeps its own.
+    const fork = forks.find((f) => f.chatId === run.chat_id);
     const context: WorkspaceContext = {
       projectRoot: run.project_root,
-      featureSlug: run.feature_slug,
+      featureSlug: fork ? fork.featureSlug : run.feature_slug,
       step,
     };
     const key = sessionKey(context.projectRoot, context.featureSlug, run.chat_id ?? null);
@@ -362,4 +367,77 @@ export async function captureArtifactSnapshots(
   await Promise.allSettled(
     paths.map(async (relPath) => observeArtifact(artifactKey(projectRoot, featureSlug, relPath), await read(relPath))),
   );
+}
+
+const FORK_PREFIX = "fork-";
+
+/** Forks get their own chat id, which also separates them from the feature session they came from. */
+export function isForkChatId(chatId: string | null | undefined): boolean {
+  return chatId?.startsWith(FORK_PREFIX) ?? false;
+}
+
+export interface SessionRef {
+  projectRoot: string;
+  featureSlug: string | null;
+  chatId: string | null;
+}
+
+export function parseSessionKey(key: string): SessionRef {
+  const [projectRoot, featureSlug, chatId] = JSON.parse(key) as [string, string | null, string?];
+  return { projectRoot, featureSlug, chatId: chatId ?? null };
+}
+
+export interface SessionFork extends SessionRef {
+  key: string;
+  parentKey: string;
+  step: StepId;
+  /** Transcript copied from the parent. Runs made in the fork are appended after it. */
+  base: Msg[];
+}
+
+/** Branches `source` after the message at `index`. The source is left untouched. */
+export function forkSession(sourceKey: string, source: WorkspaceState, index: number, id: string): SessionFork {
+  const { projectRoot, featureSlug } = parseSessionKey(sourceKey);
+  const chatId = `${FORK_PREFIX}${id}`;
+  return {
+    key: sessionKey(projectRoot, featureSlug, chatId),
+    parentKey: sourceKey,
+    projectRoot,
+    featureSlug,
+    chatId,
+    step: source.step,
+    base: source.messages.slice(0, index + 1).map((message) => ({ ...message })),
+  };
+}
+
+export function forkWorkspaceState(fork: SessionFork): WorkspaceState {
+  return { ...emptyWorkspace(fork), key: fork.key, featureSlug: fork.featureSlug, messages: fork.base };
+}
+
+export function sessionTitle(workspace: WorkspaceState | undefined): string {
+  const first = workspace?.messages.find((m) => m.role === "user")?.text.trim().split("\n")[0];
+  if (!first) return "Untitled chat";
+  return first.length > 60 ? `${first.slice(0, 60)}…` : first;
+}
+
+export interface SessionInfo extends SessionRef {
+  key: string;
+  title: string;
+}
+
+/** Every session that has a transcript. Parallel-task lanes are internal and left out. */
+export function listSessions(workspaces: WorkspaceMap): SessionInfo[] {
+  return Object.entries(workspaces)
+    .filter(([, workspace]) => workspace.messages.length > 0)
+    .map(([key, workspace]) => {
+      const ref = parseSessionKey(key);
+      const isFeature = ref.featureSlug !== null && ref.chatId === null;
+      return { key, ...ref, title: isFeature ? ref.featureSlug! : sessionTitle(workspace) };
+    })
+    .filter((session) => !session.chatId?.startsWith("parallel-"));
+}
+
+/** Whether the view should move to the feature a specify run created. A forked chat stays put. */
+export function followsCreatedFeature(key: string | null | undefined): boolean {
+  return !key || !isForkChatId(parseSessionKey(key).chatId);
 }
