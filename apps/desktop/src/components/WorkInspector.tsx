@@ -3,6 +3,7 @@ import { rpc as invoke } from "../lib/daemon";
 import { ChevronDown, ChevronRight, GitPullRequest, RefreshCw } from "lucide-react";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { TracePanel } from "./TracePanel";
+import { AuditPanel } from "./AuditPanel";
 import { ParallelPanel } from "./ParallelPanel";
 import { WandField } from "./WandField";
 import { ScrollJumpButtons } from "./ScrollJumpButtons";
@@ -30,7 +31,7 @@ export function WorkInspector({
   onOpenReviews: () => void;
 }) {
   const toast = useAppToast();
-  const [tab, setTab] = useState<"artifact" | "trace" | "parallel" | "diff" | "checks">("artifact");
+  const [tab, setTab] = useState<"artifact" | "trace" | "parallel" | "diff" | "checks" | "audit">("artifact");
   const [rawDiff, setRawDiff] = useState("");
   const [diffError, setDiffError] = useState<string | null>(null);
   const [drift, setDrift] = useState<SpecDriftReport | null>(null);
@@ -149,7 +150,7 @@ export function WorkInspector({
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
       <div className="sa-inspector-tabs">
-        <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ display: "flex", gap: 4, minWidth: 0, overflowX: "auto" }}>
           <button
             type="button"
             className={`sa-tab${tab === "artifact" ? " active" : ""}`}
@@ -187,6 +188,13 @@ export function WorkInspector({
             <span>Checks &amp; PR</span>
             {prs.length > 0 && <span className="sa-muted sa-tabular">{prs.length}</span>}
           </button>
+          <button
+            type="button"
+            className={`sa-tab${tab === "audit" ? " active" : ""}`}
+            onClick={() => setTab("audit")}
+          >
+            Audit
+          </button>
         </div>
         <button
           type="button"
@@ -218,6 +226,8 @@ export function WorkInspector({
       )}
 
       {tab === "parallel" && <ParallelPanel projectRoot={projectRoot} featureSlug={featureSlug} />}
+
+      {tab === "audit" && <AuditPanel projectRoot={projectRoot} />}
 
       {tab === "diff" && (
         <div className="sa-scroll-wrap">

@@ -32,6 +32,27 @@ const { stripMarkdownComments } = loadTsModule(new URL("../src/lib/markdown.ts",
 }
 
 
+{
+  const { auditRows } = loadTsModule(new URL("../src/lib/audit.ts", import.meta.url));
+  const entry = (seq, kind, detail) => ({ seq, ts_ms: seq, kind, actor: "agent", detail });
+  const rows = auditRows(
+    JSON.stringify([
+      entry(1, "run_started", {}),
+      entry(2, "tool_call", { tool: "run_shell", detail: "run `ls [a]` [sandbox, network off]", approved: true }),
+      entry(3, "tool_call", { tool: "run_shell", detail: "run `git push` [outside the sandbox]", approved: false }),
+      entry(4, "policy_denied", { tool: "write_file", detail: "write .env", reason: "protected" }),
+    ]),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.seq, r.outcome, r.sandbox, r.detail]),
+    [
+      [4, "blocked", null, "write .env"],
+      [3, "declined", "outside", "run `git push`"],
+      [2, "ran", "network off", "run `ls [a]`"],
+    ],
+  );
+}
+
 const workspaceModulePath = new URL("../src/lib/workspaceSessions.ts", import.meta.url);
 const {
   workspaceKey,
