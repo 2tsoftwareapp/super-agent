@@ -443,9 +443,9 @@ pub async fn dispatch_rpc(
             }
             let a: A = decode(params)?;
             match method {
-                "trace_matrix" => {
-                    ok_json(commands::trace_matrix(a.project_root, a.feature_slug).await?)
-                }
+                "trace_matrix" => ok_json(
+                    commands::trace_matrix(a.project_root, a.feature_slug, &state.lsp).await?,
+                ),
                 "trace_export" => ok_json(
                     commands::trace_export(
                         a.project_root,
