@@ -263,3 +263,56 @@ fn concurrent_views_do_not_fail_on_the_trace_file() {
         });
     }
 }
+
+#[test]
+fn callers_of_linked_code_are_suggested() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("specs/001-a/spec.md", "- **FR-001**: Zebra quokka.\n");
+    write("src/pay.rs", "// FR-001\npub fn charge() {}\n");
+    write(
+        "tests/flow.rs",
+        "#[test]\nfn end_to_end() {\n    charge();\n}\n",
+    );
+    let options = traceability::Options {
+        suggest: true,
+        record_new: false,
+    };
+    let mut matrix = traceability::build(dir.path(), None, options)
+        .unwrap()
+        .remove(0);
+
+    let queries = traceability::reference_queries(&matrix, 10);
+    assert_eq!(queries.len(), 1);
+    assert_eq!((queries[0].line, queries[0].column), (2, 8));
+
+    let at = |file: &str, line| traceability::Reference {
+        requirement: "FR-001".into(),
+        file: dir.path().join(file),
+        line,
+    };
+    // A use outside the project and a repeated one are ignored.
+    let outside = traceability::Reference {
+        file: std::env::current_exe().unwrap(),
+        ..at("tests/flow.rs", 1)
+    };
+    traceability::add_reference_suggestions(
+        dir.path(),
+        &mut matrix,
+        &[at("tests/flow.rs", 3), at("tests/flow.rs", 3), outside],
+    );
+    let suggested = &matrix.rows[0].suggestions;
+    assert_eq!(suggested[0].symbol, "end_to_end");
+    assert!(suggested[0].test);
+    assert_eq!(
+        suggested
+            .iter()
+            .filter(|s| s.symbol == "end_to_end")
+            .count(),
+        1
+    );
+}

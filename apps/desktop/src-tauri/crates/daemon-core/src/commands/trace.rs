@@ -3,6 +3,9 @@
 use super::*;
 use traceability::{Matrix, Options};
 
+const LSP_QUERIES: usize = 30;
+const LSP_BUDGET: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Walking and parsing the project blocks, so it runs off the async threads.
 async fn blocking<T: Send + 'static>(
     job: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -14,8 +17,13 @@ async fn blocking<T: Send + 'static>(
 
 /// The matrix shown in the app. Links seen for the first time are recorded, so
 /// that later changes to them count as drift.
-pub async fn trace_matrix(project_root: String, feature_slug: String) -> Result<Matrix, String> {
-    blocking(move || {
+pub async fn trace_matrix(
+    project_root: String,
+    feature_slug: String,
+    lsp: &::lsp::LspManager,
+) -> Result<Matrix, String> {
+    let root = PathBuf::from(&project_root);
+    let mut matrix = blocking(move || {
         let options = Options {
             suggest: true,
             record_new: true,
@@ -24,7 +32,54 @@ pub async fn trace_matrix(project_root: String, feature_slug: String) -> Result<
             .pop()
             .ok_or_else(|| format!("no spec.md for feature `{feature_slug}`"))
     })
+    .await?;
+    let references = references(&root, &matrix, lsp).await;
+    if references.is_empty() {
+        return Ok(matrix);
+    }
+    blocking(move || {
+        traceability::add_reference_suggestions(&root, &mut matrix, &references);
+        Ok(matrix)
+    })
     .await
+}
+
+/// Who calls the linked code. Best effort: a missing or slow language server
+/// only means fewer suggestions, and a server still indexing answers on a later
+/// refresh.
+async fn references(
+    root: &Path,
+    matrix: &Matrix,
+    lsp: &::lsp::LspManager,
+) -> Vec<traceability::Reference> {
+    let mut out = Vec::new();
+    // Do not restart a server that failed once for every query.
+    let mut unavailable = std::collections::HashSet::new();
+    let collect = async {
+        for query in traceability::reference_queries(matrix, LSP_QUERIES) {
+            let path = root.join(&query.file);
+            let extension = path.extension().map(|e| e.to_os_string());
+            if unavailable.contains(&extension) {
+                continue;
+            }
+            let Ok(client) = lsp.client_for_path(root, &path).await else {
+                unavailable.insert(extension);
+                continue;
+            };
+            let (line, column) = (query.line as u32, query.column as u32);
+            let Ok(locations) = client.find_references(&path, line, column, false).await else {
+                continue;
+            };
+            out.extend(locations.into_iter().map(|l| traceability::Reference {
+                requirement: query.requirement.clone(),
+                file: l.path,
+                line: l.line as usize,
+            }));
+        }
+    };
+    // What arrived before the deadline is still used.
+    let _ = tokio::time::timeout(LSP_BUDGET, collect).await;
+    out
 }
 
 /// The matrix as `md` or `csv`.

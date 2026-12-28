@@ -472,6 +472,129 @@ pub fn build(root: &Path, feature: Option<&str>, options: Options) -> Result<Vec
     Ok(out)
 }
 
+/// Where to ask a language server who uses a linked declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReferenceQuery {
+    pub requirement: String,
+    pub file: String,
+    /// 1-based, of the declaration's name.
+    pub line: usize,
+    /// 1-based, in UTF-16 units as language servers count.
+    pub column: usize,
+}
+
+/// A use of linked code, found by a language server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reference {
+    pub requirement: String,
+    /// Absolute, or relative to the project root.
+    pub file: PathBuf,
+    /// 1-based.
+    pub line: usize,
+}
+
+/// One query per linked piece of code, at most `limit`. Requirements without a
+/// test come first, since callers are where a missing test link is found.
+pub fn reference_queries(matrix: &Matrix, limit: usize) -> Vec<ReferenceQuery> {
+    let mut rows: Vec<&Row> = matrix.rows.iter().collect();
+    rows.sort_by_key(|r| r.has_test);
+    rows.iter()
+        .flat_map(|row| {
+            row.links
+                .iter()
+                .filter(|l| !l.test && l.line > 0 && !l.symbol.is_empty())
+                .filter_map(|link| {
+                    let declaration = link.snippet.lines().next()?;
+                    let name = Regex::new(&format!(r"\b{}\b", regex::escape(&link.symbol))).ok()?;
+                    let start = name.find(declaration)?.start();
+                    Some(ReferenceQuery {
+                        requirement: row.requirement.id.clone(),
+                        file: link.file.clone(),
+                        line: link.line,
+                        column: declaration[..start].encode_utf16().count() + 1,
+                    })
+                })
+        })
+        .take(limit)
+        .collect()
+}
+
+/// Suggest the declarations that use linked code, ahead of the text matches.
+pub fn add_reference_suggestions(root: &Path, matrix: &mut Matrix, references: &[Reference]) {
+    const PER_KIND: usize = 3;
+    let Ok(root) = root.canonicalize() else {
+        return;
+    };
+    let mut files: BTreeMap<PathBuf, Option<SourceFile>> = BTreeMap::new();
+    let mut found: BTreeMap<&str, Vec<Suggestion>> = BTreeMap::new();
+    for reference in references {
+        // Servers also report uses inside dependencies.
+        let Ok(path) = root.join(&reference.file).canonicalize() else {
+            continue;
+        };
+        let Ok(relative) = path.strip_prefix(&root) else {
+            continue;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        let file = files.entry(path.clone()).or_insert_with(|| {
+            let small = path.metadata().is_ok_and(|m| m.len() <= MAX_FILE_BYTES);
+            let text = small.then(|| fs::read_to_string(&path).ok()).flatten()?;
+            source::parse(&relative, &text)
+        });
+        let Some(file) = file else {
+            continue;
+        };
+        let Some(symbol) = reference
+            .line
+            .checked_sub(1)
+            .and_then(|i| file.symbol_for_line(i))
+        else {
+            continue;
+        };
+        let Some(t) = target(file, &symbol.name) else {
+            continue;
+        };
+        let list = found.entry(&reference.requirement).or_default();
+        if list
+            .iter()
+            .any(|s| s.file == file.path && s.symbol == symbol.name)
+        {
+            continue;
+        }
+        list.push(Suggestion {
+            file: file.path.clone(),
+            symbol: symbol.name.clone(),
+            line: t.line,
+            test: t.test,
+            score: 1.0,
+            snippet: t.snippet,
+        });
+    }
+
+    for row in &mut matrix.rows {
+        let Some(mut callers) = found.remove(row.requirement.id.as_str()) else {
+            continue;
+        };
+        callers.retain(|s| {
+            !row.links
+                .iter()
+                .any(|l| l.file == s.file && l.symbol == s.symbol)
+        });
+        row.suggestions.retain(|old| {
+            !callers
+                .iter()
+                .any(|s| s.file == old.file && s.symbol == old.symbol)
+        });
+        callers.append(&mut row.suggestions);
+        let mut kept = [0; 2];
+        callers.retain(|s| {
+            kept[usize::from(s.test)] += 1;
+            kept[usize::from(s.test)] <= PER_KIND
+        });
+        row.suggestions = callers;
+    }
+}
+
 fn feature_context(
     root: &Path,
     feature: &str,
